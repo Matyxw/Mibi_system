@@ -71,6 +71,7 @@ import {
   enviarPedidosACuentasDal,
   listarPedidosDal,
   marcarPedidoVistoDal,
+  normalizarDesgloseJson,
   obtenerPedidoPorIdDal,
   obtenerPedidosPorIdsDal,
   patchPedidoDal,
@@ -2904,5 +2905,20 @@ Mandar sin falta antes del viernes</text>
     expect(json200.ok).toBe(true);
     expect(json200.auditoria.unidadesLeidas).toBe(5);
     expect(json200.auditoria.estadoIntegridad).toBe('EXACTO');
+  });
+
+  it('83. normalizarDesgloseJson resiste arrays JSONB, strings doblemente serializados y payloads corruptos', () => {
+    const arr = [{ codigo: '6540', etiqueta: 'T1 (1-3 años)', cantidad: 2 }];
+    expect(normalizarDesgloseJson(arr)).toEqual(arr);
+
+    const onceString = JSON.stringify(arr);
+    expect(normalizarDesgloseJson(onceString)).toEqual(arr);
+
+    const twiceString = JSON.stringify(onceString);
+    expect(normalizarDesgloseJson(twiceString)).toEqual(arr);
+
+    expect(normalizarDesgloseJson('no-es-json')).toEqual([]);
+    expect(normalizarDesgloseJson(null)).toEqual([]);
+    expect(normalizarDesgloseJson({ invalido: true })).toEqual([]);
   });
 });

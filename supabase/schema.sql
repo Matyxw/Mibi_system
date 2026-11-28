@@ -108,6 +108,17 @@ CREATE TABLE IF NOT EXISTS public.pedido_lineas (
   desglose_json JSONB NOT NULL DEFAULT '[]'::jsonb
 );
 
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'pedido_lineas_desglose_json_is_array'
+  ) THEN
+    ALTER TABLE public.pedido_lineas
+      ADD CONSTRAINT pedido_lineas_desglose_json_is_array
+      CHECK (jsonb_typeof(desglose_json) = 'array');
+  END IF;
+END $$;
+
 -- 5. HISTORIAL DE AUDITORÍA (APPEND-ONLY)
 CREATE TABLE IF NOT EXISTS public.pedido_historial (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

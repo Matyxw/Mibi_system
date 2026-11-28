@@ -28,6 +28,7 @@ import {
   isDepositoRole,
   rolUsuarioToLabel,
   type CambioArticuloAjuste,
+  type DesgloseVariante,
   type EstadoArmado,
   type EstadoEnvio,
   type HistorialEvento,
@@ -339,6 +340,33 @@ const isPedidoVisibleForSession = (pedido: Pedido, session: SessionUser): boolea
   return false;
 };
 
+export const normalizarDesgloseJson = (raw: unknown): DesgloseVariante[] => {
+  let actual: unknown = raw;
+  for (let i = 0; i < 2 && typeof actual === 'string'; i++) {
+    const trimmed = actual.trim();
+    if (!trimmed) return [];
+    try {
+      actual = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(actual)) return [];
+
+  const result: DesgloseVariante[] = [];
+  for (const item of actual) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const codigo = typeof obj.codigo === 'string' ? obj.codigo.trim() : String(obj.codigo ?? '').trim();
+    const etiqueta = typeof obj.etiqueta === 'string' ? obj.etiqueta.trim() : String(obj.etiqueta ?? '').trim();
+    const qtyNum = Number(obj.cantidad ?? 0);
+    const cantidad = Number.isFinite(qtyNum) ? Math.max(0, Math.trunc(qtyNum)) : 0;
+    if (!codigo && !etiqueta) continue;
+    result.push({ codigo, etiqueta: etiqueta || 'Único', cantidad });
+  }
+  return result;
+};
+
 const mapDbRowsToPedidos = (
   pedidoRows: Array<typeof pedidos.$inferSelect>,
   lineasRows: Array<typeof pedidoLineas.$inferSelect>,
@@ -363,7 +391,7 @@ const mapDbRowsToPedidos = (
       estado: lr.estado,
       requiereRevision: lr.requiereRevision,
       motivoRevision: lr.motivoRevision ?? undefined,
-      desglose: lr.desgloseJson
+      desglose: normalizarDesgloseJson(lr.desgloseJson)
     });
     lineasByPedido.set(lr.pedidoId, arr);
   }
