@@ -15,8 +15,10 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   DesgloseVariante,
+  EstadoCheque,
   PrioridadAsignacion,
   RolUsuario,
+  TipoCheque,
   VarianteCatalogo
 } from '@/lib/types';
 
@@ -53,6 +55,7 @@ export const pedidos = pgTable('pedidos', {
   totalFacturadoOverride: numeric('total_facturado_override', { precision: 14, scale: 2 }),
   medioPago: text('medio_pago').$type<'Transferencia / Efectivo' | 'Cheque' | 'Sin pagar'>().notNull().default('Sin pagar'),
   montoAbonado: numeric('monto_abonado', { precision: 14, scale: 2 }).notNull().default('0.00'),
+  montoAbonadoDirecto: numeric('monto_abonado_directo', { precision: 14, scale: 2 }).notNull().default('0.00'),
   montoCheque: numeric('monto_cheque', { precision: 14, scale: 2 }).notNull().default('0.00'),
   chequeAcreditado: boolean('cheque_acreditado').notNull().default(false),
   fechaRecepcionCheque: date('fecha_recepcion_cheque', { mode: 'string' }),
@@ -144,3 +147,23 @@ export const pedidoAsignaciones = pgTable(
   },
   (t) => [uniqueIndex('pedido_asignaciones_pedido_id_usuario_id_key').on(t.pedidoId, t.usuarioId)]
 );
+
+export const pedidoCheques = pgTable('pedido_cheques', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  pedidoId: uuid('pedido_id')
+    .notNull()
+    .references(() => pedidos.id, { onDelete: 'cascade' }),
+  monto: numeric('monto', { precision: 14, scale: 2 }).notNull(),
+  tipo: text('tipo').$type<TipoCheque>().notNull().default('FISICO'),
+  numeroCheque: text('numero_cheque').notNull().default(''),
+  banco: text('banco').notNull().default(''),
+  emisor: text('emisor').notNull().default(''),
+  fechaRecepcion: date('fecha_recepcion', { mode: 'string' }).notNull(),
+  fechaAcreditacion: date('fecha_acreditacion', { mode: 'string' }).notNull(),
+  estado: text('estado').$type<EstadoCheque>().notNull().default('PENDIENTE'),
+  acreditadoAt: timestamp('acreditado_at', { withTimezone: true }),
+  motivoRechazo: text('motivo_rechazo').notNull().default(''),
+  observaciones: text('observaciones').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});

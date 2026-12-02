@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { MIBI_BRAND } from './catalogo-mibi';
 import { limpiarTextoInvisible } from './excel-parser';
-import { esDespachoAtrasado, formatShortDate, getTodayISO, round2 } from './finanzas';
+import { esDespachoAtrasado, formatShortDate, getTodayISO, resumirChequesPedido, round2 } from './finanzas';
 import type {
   CellPrimitive,
   Pedido,
@@ -49,6 +49,33 @@ const escapeXml = (str: string): string =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+
+const formatoColumnaEstadoChequeExcel = (p: Pedido): string | null => {
+  if (p.cheques && p.cheques.length > 0) {
+    const res = resumirChequesPedido(p.cheques);
+    if (res.cantidadPendientes > 0) {
+      if (res.cantidadPendientes === 1) {
+        const unico = p.cheques.find((c) => c.estado === 'PENDIENTE');
+        return (
+          p.detalleCheque ||
+          (unico?.fechaAcreditacion ? `Cheque (${formatShortDate(unico.fechaAcreditacion)})` : 'Cheque')
+        );
+      }
+      return `${res.cantidadPendientes} cheques${res.proximaFechaAcreditacion ? ` (próx. ${formatShortDate(res.proximaFechaAcreditacion)})` : ''}`;
+    }
+    if (res.cantidadRechazados > 0 && p.saldoPendiente > 0) {
+      return `${res.cantidadRechazados} cheque${res.cantidadRechazados === 1 ? '' : 's'} rechazado${res.cantidadRechazados === 1 ? '' : 's'}`;
+    }
+    return null;
+  }
+  if (p.medioPago === 'Cheque' && !p.chequeAcreditado) {
+    return (
+      p.detalleCheque ||
+      (p.fechaAcreditacionCheque ? `Cheque (${formatShortDate(p.fechaAcreditacionCheque)})` : 'Cheque')
+    );
+  }
+  return null;
+};
 
 export interface BufferHojaDepositoResult {
   success: boolean;
@@ -373,15 +400,10 @@ export const generarBufferTableroMaestro = async (
             ? `<c r="I${r}" s="${sI}"><f>${escapeXml(fI)}</f><v>${round2(p.saldoPendiente)}</v></c>`
             : `<c r="I${r}" s="${sI}" t="str"><f>${escapeXml(fI)}</f><v></v></c>`;
 
-        const cellJ =
-          p.medioPago === 'Cheque' && !p.chequeAcreditado
-            ? renderStrCell(
-                `J${r}`,
-                34,
-                p.detalleCheque ||
-                  (p.fechaAcreditacionCheque ? `Cheque (${formatShortDate(p.fechaAcreditacionCheque)})` : 'Cheque')
-              )
-            : `<c r="J${r}" s="${sJ}" t="str"><f>${escapeXml(fJ)}</f><v>${escapeXml(estadoPagoTxt)}</v></c>`;
+        const chequeColTxt = formatoColumnaEstadoChequeExcel(p);
+        const cellJ = chequeColTxt
+          ? renderStrCell(`J${r}`, 34, chequeColTxt)
+          : `<c r="J${r}" s="${sJ}" t="str"><f>${escapeXml(fJ)}</f><v>${escapeXml(estadoPagoTxt)}</v></c>`;
 
         const armadoTxt =
           p.estadoArmado === 'Por armar' && p.totalFacturado === 0 && p.lineas.length === 0 ? '' : p.estadoArmado;
@@ -482,11 +504,8 @@ export const generarBufferTableroMaestro = async (
     p.totalFacturado > 0 ? p.totalFacturado : null,
     p.montoAbonado > 0 ? p.montoAbonado : null,
     p.totalFacturado > 0 ? p.saldoPendiente : null,
-    p.medioPago === 'Cheque' && !p.chequeAcreditado
-      ? p.detalleCheque || `Cheque (${formatShortDate(p.fechaAcreditacionCheque)})`
-      : p.totalFacturado <= 0
-        ? 'Falta total'
-        : p.estadoPago,
+    formatoColumnaEstadoChequeExcel(p) ??
+      (p.totalFacturado <= 0 ? 'Falta total' : p.estadoPago),
     p.estadoArmado,
     p.estadoEnvio,
     isoToExcelSerial(p.fechaDespacho ?? '') ?? (p.fechaDespacho || ''),
@@ -506,7 +525,7 @@ export const generarBufferTableroMaestro = async (
       resumen.porArmar,
       'Cobrado en mano',
       resumen.cobradoEnMano,
-      'En cheques 30d',
+      'En cheques',
       resumen.enCheques,
       'Falta pago',
       resumen.faltaPago

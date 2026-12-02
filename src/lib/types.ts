@@ -4,8 +4,49 @@ export type EstadoArmado = 'Por armar' | 'En armado' | 'Listo' | 'Falta talle o 
 export type EstadoEnvio = 'Pendiente' | 'Despachado' | 'Entregado';
 export type EstadoLinea = 'OK' | 'REQUIERE_REVISION';
 export type AlertaCheque = 'VENCIDO' | 'VENCE_HOY' | 'EN_PLAZO' | null;
+export type TipoCheque = 'FISICO' | 'ECHEQ';
+export type EstadoCheque = 'PENDIENTE' | 'ACREDITADO' | 'RECHAZADO';
 export type VistaActiva = 'pedidos' | 'nuevo';
-export type DrawerFocusTarget = 'talles' | 'transporte' | 'derivacion' | null;
+export type DrawerFocusTarget = 'talles' | 'transporte' | 'derivacion' | 'cheques' | null;
+
+export interface ChequePedido {
+  id: string;
+  monto: number;
+  tipo: TipoCheque;
+  numeroCheque: string;
+  banco: string;
+  emisor: string;
+  fechaRecepcion: string;
+  fechaAcreditacion: string;
+  estado: EstadoCheque;
+  acreditadoAt?: string;
+  motivoRechazo: string;
+  observaciones: string;
+}
+
+export interface ChequeInput {
+  monto: number;
+  tipo: TipoCheque;
+  numeroCheque: string;
+  banco: string;
+  emisor: string;
+  fechaRecepcion: string;
+  fechaAcreditacion: string;
+  observaciones: string;
+}
+
+export interface ResumenChequesPedido {
+  totalCheques: number;
+  cantidadPendientes: number;
+  cantidadAcreditados: number;
+  cantidadRechazados: number;
+  cantidadAlCobro: number;
+  montoPendiente: number;
+  montoAcreditado: number;
+  montoAlCobro: number;
+  proximaFechaAcreditacion: string;
+  diasHastaProximoCobro: number | null;
+}
 export interface ClienteConocido {
   cliente: string;
   vendedor: string;
@@ -161,11 +202,13 @@ export interface PedidoBase {
   descuentoPorc: number;
   medioPago: MedioPago;
   montoAbonado: number;
+  montoAbonadoDirecto?: number;
   montoCheque: number;
   chequeAcreditado: boolean;
   fechaRecepcionCheque: string;
   fechaAcreditacionCheque: string;
   detalleCheque: string;
+  cheques?: ChequePedido[];
   estadoArmado: EstadoArmado;
   estadoEnvio: EstadoEnvio;
   fechaDespacho?: string;

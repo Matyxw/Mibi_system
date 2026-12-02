@@ -19,9 +19,14 @@ import {
 import { logoutAction } from '@/app/actions/auth-actions';
 import { listarProductosCustomAction } from '@/app/actions/catalogo-actions';
 import {
+  acreditarChequesVencidosPedidoAction,
   actualizarArticulosPedidoAction,
+  actualizarEstadoChequeAction,
+  agregarChequesPedidoAction,
   batchPedidosAction,
   crearPedidoAction,
+  editarChequePedidoAction,
+  eliminarChequePedidoAction,
   enviarPedidosACuentasAction,
   importarPlanillaAction,
   listarPedidosAction,
@@ -52,6 +57,7 @@ import {
   rolUsuarioToLabel,
   type AdvertenciaExcel,
   type BatchPanelActivo,
+  type ChequeInput,
   type ClienteConocido,
   type ControlImportacionBorrador,
   type DrawerFocusTarget,
@@ -514,6 +520,13 @@ export function ErpShell({
     return { porArmar, urgentes, enArmado, listosDespachar };
   }, [pedidos]);
 
+  const tieneChequesEnCartera = (p: Pedido): boolean => {
+    if (Array.isArray(p.cheques) && p.cheques.length > 0) {
+      return p.cheques.some((c) => c.estado === 'PENDIENTE' || c.estado === 'RECHAZADO');
+    }
+    return p.medioPago === 'Cheque' && !p.chequeAcreditado;
+  };
+
   const conteosFiltro = useMemo(() => {
     const sinEnviarDeposito = pedidos.filter(
       (p) =>
@@ -533,7 +546,7 @@ export function ErpShell({
       ).length,
       pagados: pedidos.filter((p) => p.estadoPago === 'Pagado').length,
       falta_talle: pedidos.filter((p) => p.faltantesVariante > 0).length,
-      cheques: pedidos.filter((p) => p.medioPago === 'Cheque' && !p.chequeAcreditado).length,
+      cheques: pedidos.filter(tieneChequesEnCartera).length,
       falta_pago: pedidos.filter((p) => p.estadoPago === 'Falta pago').length,
       listos: pedidos.filter((p) => p.estadoArmado === 'Listo').length,
       sin_enviar_deposito: sinEnviarDeposito,
@@ -558,7 +571,7 @@ export function ErpShell({
       }
       if (filtro === 'pagados' && p.estadoPago !== 'Pagado') return false;
       if (filtro === 'falta_talle' && p.faltantesVariante === 0) return false;
-      if (filtro === 'cheques' && !(p.medioPago === 'Cheque' && !p.chequeAcreditado)) return false;
+      if (filtro === 'cheques' && !tieneChequesEnCartera(p)) return false;
       if (filtro === 'falta_pago' && p.estadoPago !== 'Falta pago') return false;
       if (filtro === 'listos' && p.estadoArmado !== 'Listo') return false;
       if (
@@ -711,13 +724,157 @@ export function ErpShell({
     });
   };
 
+  const ejecutarMutacionCheque = async (
+    lockKey: string,
+    fn: () => Promise<{ ok: boolean; data?: Pedido; error?: string; conflict?: boolean }>,
+    msgExito: string,
+    msgFallbackError: string
+  ): Promise<boolean> => {
+    const ok = await withLock(lockKey, async () => {
+      const res = await fn();
+      if (!res.ok || !res.data) {
+        if (res.conflict) setConflictoVersion(true);
+        notify(res.error ?? msgFallbackError, 'red');
+        return false;
+      }
+      const updated = res.data;
+      setConflictoVersion(false);
+      setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      notify(msgExito, 'green');
+      return true;
+    });
+    return ok === true;
+  };
+
+  const handleAgregarChequesPedido = async (
+    pedido: Pedido,
+    cheques: ChequeInput[]
+  ): Promise<boolean> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede cargar cheques.', 'amber');
+      return false;
+    }
+    return ejecutarMutacionCheque(
+      `cheques:add:${pedido.id}`,
+      () =>
+        agregarChequesPedidoAction({
+          pedidoId: pedido.id,
+          expectedVersion: pedido.version,
+          cheques
+        }),
+      cheques.length === 1
+        ? `Cheque agregado al pedido #${pedido.numeroPedido}.`
+        : `${cheques.length} cheques agregados al pedido #${pedido.numeroPedido}.`,
+      'No se pudieron cargar los cheques.'
+    );
+  };
+
+  const handleActualizarEstadoCheque = async (
+    pedido: Pedido,
+    chequeId: string,
+    accion: 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
+    motivoRechazo?: string
+  ): Promise<boolean> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede modificar el estado de un cheque.', 'amber');
+      return false;
+    }
+    const label =
+      accion === 'ACREDITAR'
+        ? `Cheque acreditado en pedido #${pedido.numeroPedido}.`
+        : accion === 'RECHAZAR'
+          ? `Cheque marcado como rechazado en #${pedido.numeroPedido}.`
+          : `Cheque vuelto a Pendiente en #${pedido.numeroPedido}.`;
+    return ejecutarMutacionCheque(
+      `cheques:estado:${pedido.id}`,
+      () =>
+        actualizarEstadoChequeAction({
+          pedidoId: pedido.id,
+          chequeId,
+          expectedVersion: pedido.version,
+          accion,
+          ...(motivoRechazo ? { motivoRechazo } : {})
+        }),
+      label,
+      'No se pudo actualizar el estado del cheque.'
+    );
+  };
+
+  const handleAcreditarChequesVencidos = async (pedido: Pedido): Promise<boolean> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede acreditar cheques.', 'amber');
+      return false;
+    }
+    return ejecutarMutacionCheque(
+      `cheques:vencidos:${pedido.id}`,
+      () =>
+        acreditarChequesVencidosPedidoAction({
+          pedidoId: pedido.id,
+          expectedVersion: pedido.version
+        }),
+      `Cheque(s) al cobro acreditados en #${pedido.numeroPedido}.`,
+      'No se pudieron acreditar los cheques al cobro.'
+    );
+  };
+
+  const handleEditarCheque = async (
+    pedido: Pedido,
+    chequeId: string,
+    campos: Partial<ChequeInput>
+  ): Promise<boolean> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede editar cheques.', 'amber');
+      return false;
+    }
+    return ejecutarMutacionCheque(
+      `cheques:edit:${pedido.id}`,
+      () =>
+        editarChequePedidoAction({
+          pedidoId: pedido.id,
+          chequeId,
+          expectedVersion: pedido.version,
+          campos
+        }),
+      `Cheque actualizado en #${pedido.numeroPedido}.`,
+      'No se pudo editar el cheque.'
+    );
+  };
+
+  const handleEliminarCheque = async (
+    pedido: Pedido,
+    chequeId: string
+  ): Promise<boolean> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede eliminar cheques.', 'amber');
+      return false;
+    }
+    return ejecutarMutacionCheque(
+      `cheques:del:${pedido.id}`,
+      () =>
+        eliminarChequePedidoAction({
+          pedidoId: pedido.id,
+          chequeId,
+          expectedVersion: pedido.version
+        }),
+      `Cheque eliminado de #${pedido.numeroPedido}.`,
+      'No se pudo eliminar el cheque.'
+    );
+  };
+
   const handleConfirmarAcreditacion = async (pedido: Pedido): Promise<void> => {
     if (!esAdmin) {
       notify('Solo Administración puede confirmar acreditación de cheques.', 'amber');
       return;
     }
+    const hoy = getTodayISO();
+    const tieneVencidoEnCartera =
+      Array.isArray(pedido.cheques) &&
+      pedido.cheques.some((c) => c.estado === 'PENDIENTE' && (!c.fechaAcreditacion || c.fechaAcreditacion <= hoy));
+    if (tieneVencidoEnCartera) {
+      await handleAcreditarChequesVencidos(pedido);
+      return;
+    }
     await withLock(`acreditar:${pedido.id}`, async () => {
-      const hoy = getTodayISO();
       const nota = `Cheque acreditado el ${formatShortDate(hoy)}`;
       const ok = await handlePatchPedido(
         pedido.id,
@@ -1100,10 +1257,12 @@ export function ErpShell({
     descuentoPorc: number;
     medioPago: MedioPago;
     montoAbonado: number;
+    montoAbonadoDirecto?: number;
     montoCheque: number;
     fechaRecepcionCheque: string;
     fechaAcreditacionCheque: string;
     detalleCheque: string;
+    cheques?: ChequeInput[];
     lineas: LineaPedido[];
   }): Promise<void> => {
     if (guardandoPedido) return;
@@ -1633,7 +1792,7 @@ export function ErpShell({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">En cheques 30d</span>
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">En cheques</span>
                     {resumenFinanciero.chequesPorVencer > 0 && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200/70 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30 tabular-nums">
                         {resumenFinanciero.chequesPorVencer} al cobro
@@ -1871,6 +2030,11 @@ export function ErpShell({
           }}
           onPatch={handlePatchPedido}
           onConfirmarAcreditacion={handleConfirmarAcreditacion}
+          onAgregarCheques={handleAgregarChequesPedido}
+          onActualizarEstadoCheque={handleActualizarEstadoCheque}
+          onAcreditarChequesVencidos={handleAcreditarChequesVencidos}
+          onEditarCheque={handleEditarCheque}
+          onEliminarCheque={handleEliminarCheque}
           onResolverLinea={handleResolverEnDrawer}
           onActualizarArticulos={handleActualizarArticulos}
           onExportarHojaDeposito={handleExportarHojaDeposito}

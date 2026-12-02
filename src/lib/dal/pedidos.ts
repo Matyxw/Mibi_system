@@ -1,11 +1,12 @@
 import 'server-only';
 
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { CATALOGO_EXTENDIDO_BY_GRUPO } from '@/lib/catalogo-mibi';
 import { getDb, isLocalFallbackMode, readLocalStore, writeLocalStore } from '@/lib/db';
 import {
   pedidoAsignaciones,
+  pedidoCheques,
   pedidoHistorial,
   pedidoLineas,
   pedidos,
@@ -20,6 +21,7 @@ import {
   formatShortDate,
   fromCents,
   getTodayISO,
+  ordenarChequesPedido,
   recalcularPedido,
   round2,
   toCents
@@ -28,6 +30,8 @@ import {
   isDepositoRole,
   rolUsuarioToLabel,
   type CambioArticuloAjuste,
+  type ChequeInput,
+  type ChequePedido,
   type DesgloseVariante,
   type EstadoArmado,
   type EstadoEnvio,
@@ -56,10 +60,12 @@ export interface CrearPedidoInput {
   descuentoPorc: number;
   medioPago: MedioPago;
   montoAbonado: number;
+  montoAbonadoDirecto?: number;
   montoCheque: number;
   fechaRecepcionCheque: string;
   fechaAcreditacionCheque: string;
   detalleCheque: string;
+  cheques?: ChequeInput[];
   lineas: LineaPedido[];
 }
 
@@ -71,6 +77,7 @@ export interface PatchPedidoInput {
   descuentoPorc?: number;
   medioPago?: MedioPago;
   montoAbonado?: number;
+  montoAbonadoDirecto?: number;
   montoCheque?: number;
   chequeAcreditado?: boolean;
   fechaRecepcionCheque?: string;
@@ -84,6 +91,35 @@ export interface PatchPedidoInput {
   nroSeguimiento?: string;
   observaciones?: string;
   lineas?: LineaPedido[];
+}
+
+export interface AgregarChequesInput {
+  pedidoId: string;
+  expectedVersion: number;
+  cheques: ChequeInput[];
+}
+
+export type AccionEstadoCheque = 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR';
+
+export interface ActualizarEstadoChequeInput {
+  pedidoId: string;
+  chequeId: string;
+  expectedVersion: number;
+  accion: AccionEstadoCheque;
+  motivoRechazo?: string;
+}
+
+export interface EditarChequeInput {
+  pedidoId: string;
+  chequeId: string;
+  expectedVersion: number;
+  campos: Partial<ChequeInput>;
+}
+
+export interface EliminarChequeInput {
+  pedidoId: string;
+  chequeId: string;
+  expectedVersion: number;
 }
 
 export class ConflictError extends Error {
@@ -128,6 +164,7 @@ const ADMIN_ONLY_PATCH_KEYS: ReadonlyArray<keyof PatchPedidoInput> = [
   'descuentoPorc',
   'medioPago',
   'montoAbonado',
+  'montoAbonadoDirecto',
   'montoCheque',
   'chequeAcreditado',
   'fechaRecepcionCheque',
@@ -311,11 +348,13 @@ export const sanitizePedidoForRole = (pedido: Pedido, rol: RolUsuario, viewerUse
     totalFacturadoOverride: undefined,
     medioPago: 'Sin pagar',
     montoAbonado: 0,
+    montoAbonadoDirecto: 0,
     montoCheque: 0,
     chequeAcreditado: false,
     fechaRecepcionCheque: '',
     fechaAcreditacionCheque: '',
     detalleCheque: '',
+    cheques: [],
     saldoPendiente: 0,
     deudaSinRespaldo: 0,
     estadoPago: 'Falta pago',
@@ -375,7 +414,8 @@ const mapDbRowsToPedidos = (
     asig: typeof pedidoAsignaciones.$inferSelect;
     usuarioNombre: string | null;
     usuarioRol: RolUsuario | null;
-  }>
+  }>,
+  chequesRows: Array<typeof pedidoCheques.$inferSelect> = []
 ): Pedido[] => {
   const lineasByPedido = new Map<string, LineaPedido[]>();
   for (const lr of lineasRows) {
@@ -441,9 +481,39 @@ const mapDbRowsToPedidos = (
     asigByPedido.set(a.pedidoId, arr);
   }
 
+  const chequesByPedido = new Map<string, ChequePedido[]>();
+  for (const cr of chequesRows) {
+    const arr = chequesByPedido.get(cr.pedidoId) ?? [];
+    arr.push({
+      id: cr.id,
+      monto: fromNumericString(cr.monto),
+      tipo: cr.tipo === 'ECHEQ' ? 'ECHEQ' : 'FISICO',
+      numeroCheque: cr.numeroCheque,
+      banco: cr.banco,
+      emisor: cr.emisor,
+      fechaRecepcion: cr.fechaRecepcion,
+      fechaAcreditacion: cr.fechaAcreditacion,
+      estado: cr.estado,
+      acreditadoAt: cr.acreditadoAt ? cr.acreditadoAt.toISOString() : undefined,
+      motivoRechazo: cr.motivoRechazo,
+      observaciones: cr.observaciones
+    });
+    chequesByPedido.set(cr.pedidoId, arr);
+  }
+
   const result = pedidoRows.map((pr) => {
     const override =
       pr.totalFacturadoOverride !== null ? fromNumericString(pr.totalFacturadoOverride) : undefined;
+    const pedCheques = chequesByPedido.get(pr.id);
+    const legacyChequeAmt = fromNumericString(pr.montoCheque);
+    const useLegacyNoRows = (!pedCheques || pedCheques.length === 0) && legacyChequeAmt > 0;
+    const rawAbonado = fromNumericString(pr.montoAbonado);
+    const rawDirecto = fromNumericString(pr.montoAbonadoDirecto);
+    const directoFallback =
+      rawDirecto === 0 && rawAbonado > 0 && (!pedCheques || pedCheques.length === 0)
+        ? rawAbonado
+        : rawDirecto;
+
     const base: PedidoBase = {
       id: pr.id,
       numeroPedido: pr.numeroPedido,
@@ -457,12 +527,14 @@ const mapDbRowsToPedidos = (
       lineas: lineasByPedido.get(pr.id) ?? [],
       descuentoPorc: fromNumericString(pr.descuentoPorc),
       medioPago: pr.medioPago,
-      montoAbonado: fromNumericString(pr.montoAbonado),
-      montoCheque: fromNumericString(pr.montoCheque),
+      montoAbonado: rawAbonado,
+      montoAbonadoDirecto: directoFallback,
+      montoCheque: legacyChequeAmt,
       chequeAcreditado: pr.chequeAcreditado,
       fechaRecepcionCheque: pr.fechaRecepcionCheque ?? '',
       fechaAcreditacionCheque: pr.fechaAcreditacionCheque ?? '',
       detalleCheque: pr.detalleCheque,
+      ...(useLegacyNoRows ? {} : { cheques: pedCheques ?? [] }),
       estadoArmado: pr.estadoArmado,
       estadoEnvio: pr.estadoEnvio,
       transporte: pr.transporte,
@@ -487,6 +559,51 @@ const mapDbRowsToPedidos = (
   return sortPedidos(result);
 };
 
+type DbQueryExecutor = Pick<ReturnType<typeof getDb>, 'select'>;
+
+const fetchRelacionesPedidos = async (dbOrTx: DbQueryExecutor, ids: ReadonlyArray<string>) => {
+  if (ids.length === 0) {
+    return {
+      lineasRows: [] as Array<typeof pedidoLineas.$inferSelect>,
+      historialRows: [] as Array<typeof pedidoHistorial.$inferSelect>,
+      asignacionesRows: [] as Array<{
+        asig: typeof pedidoAsignaciones.$inferSelect;
+        usuarioNombre: string | null;
+        usuarioRol: RolUsuario | null;
+      }>,
+      chequesRows: [] as Array<typeof pedidoCheques.$inferSelect>
+    };
+  }
+  const idArr = [...ids];
+  const [lineasRows, historialRows, asignacionesRows, chequesRows] = await Promise.all([
+    dbOrTx.select().from(pedidoLineas).where(inArray(pedidoLineas.pedidoId, idArr)),
+    dbOrTx
+      .select()
+      .from(pedidoHistorial)
+      .where(inArray(pedidoHistorial.pedidoId, idArr))
+      .orderBy(desc(pedidoHistorial.createdAt)),
+    dbOrTx
+      .select({
+        asig: pedidoAsignaciones,
+        usuarioNombre: usuarios.nombre,
+        usuarioRol: usuarios.rol
+      })
+      .from(pedidoAsignaciones)
+      .leftJoin(usuarios, eq(pedidoAsignaciones.usuarioId, usuarios.id))
+      .where(inArray(pedidoAsignaciones.pedidoId, idArr)),
+    dbOrTx
+      .select()
+      .from(pedidoCheques)
+      .where(inArray(pedidoCheques.pedidoId, idArr))
+      .orderBy(
+        asc(pedidoCheques.estado),
+        asc(pedidoCheques.fechaAcreditacion),
+        asc(pedidoCheques.createdAt)
+      )
+  ]);
+  return { lineasRows, historialRows, asignacionesRows, chequesRows };
+};
+
 const attachLocalAsignaciones = (
   pedidosList: ReadonlyArray<Pedido>,
   allAsig: ReadonlyArray<PedidoAsignacion>
@@ -497,12 +614,31 @@ const attachLocalAsignaciones = (
     arr.push(a);
     byPedido.set(a.pedidoId, arr);
   }
-  return pedidosList.map((p) =>
-    recalcularPedido({
+  return pedidosList.map((p) => {
+    const tieneChequesArr = Array.isArray(p.cheques);
+    const useLegacyNoRows = !tieneChequesArr && p.montoCheque > 0;
+    const directo =
+      p.montoAbonadoDirecto !== undefined
+        ? p.montoAbonadoDirecto
+        : Math.max(
+            0,
+            p.montoAbonado -
+              (tieneChequesArr
+                ? fromCents(
+                    p.cheques!.reduce(
+                      (acc, c) => acc + (c.estado === 'ACREDITADO' ? toCents(c.monto) : 0),
+                      0
+                    )
+                  )
+                : 0)
+          );
+    return recalcularPedido({
       ...p,
+      montoAbonadoDirecto: directo,
+      ...(useLegacyNoRows ? {} : { cheques: p.cheques ?? [] }),
       asignaciones: byPedido.get(p.id) ?? []
-    })
-  );
+    });
+  });
 };
 
 export const listarPedidosDal = async (): Promise<Pedido[]> => {
@@ -530,25 +666,9 @@ export const listarPedidosDal = async (): Promise<Pedido[]> => {
   if (pedidoRows.length === 0) return [];
   const ids = pedidoRows.map((p) => p.id);
 
-  const [lineasRows, historialRows, asignacionesRows] = await Promise.all([
-    db.select().from(pedidoLineas).where(inArray(pedidoLineas.pedidoId, ids)),
-    db
-      .select()
-      .from(pedidoHistorial)
-      .where(inArray(pedidoHistorial.pedidoId, ids))
-      .orderBy(desc(pedidoHistorial.createdAt)),
-    db
-      .select({
-        asig: pedidoAsignaciones,
-        usuarioNombre: usuarios.nombre,
-        usuarioRol: usuarios.rol
-      })
-      .from(pedidoAsignaciones)
-      .leftJoin(usuarios, eq(pedidoAsignaciones.usuarioId, usuarios.id))
-      .where(inArray(pedidoAsignaciones.pedidoId, ids))
-  ]);
+  const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(db, ids);
 
-  const mapped = mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows);
+  const mapped = mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows, chequesRows);
   return mapped
     .filter((p) => isPedidoVisibleForSession(p, session))
     .map((p) => sanitizePedidoForRole(p, session.rol, session.userId));
@@ -576,25 +696,9 @@ export const obtenerPedidoPorIdDal = async (id: string): Promise<Pedido | null> 
     .limit(1);
 
   if (pedidoRows.length === 0) return null;
-  const [lineasRows, historialRows, asignacionesRows] = await Promise.all([
-    db.select().from(pedidoLineas).where(eq(pedidoLineas.pedidoId, id)),
-    db
-      .select()
-      .from(pedidoHistorial)
-      .where(eq(pedidoHistorial.pedidoId, id))
-      .orderBy(desc(pedidoHistorial.createdAt)),
-    db
-      .select({
-        asig: pedidoAsignaciones,
-        usuarioNombre: usuarios.nombre,
-        usuarioRol: usuarios.rol
-      })
-      .from(pedidoAsignaciones)
-      .leftJoin(usuarios, eq(pedidoAsignaciones.usuarioId, usuarios.id))
-      .where(eq(pedidoAsignaciones.pedidoId, id))
-  ]);
+  const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(db, [id]);
 
-  const ped = mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows)[0];
+  const ped = mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows, chequesRows)[0];
   if (!ped) return null;
   if (!isPedidoVisibleForSession(ped, session)) {
     throw new AuthError('No tenés acceso a este pedido.', 403);
@@ -629,25 +733,9 @@ export const obtenerPedidosPorIdsDal = async (ids: ReadonlyArray<string>): Promi
   if (pedidoRows.length === 0) return [];
 
   const foundIds = pedidoRows.map((p) => p.id);
-  const [lineasRows, historialRows, asignacionesRows] = await Promise.all([
-    db.select().from(pedidoLineas).where(inArray(pedidoLineas.pedidoId, foundIds)),
-    db
-      .select()
-      .from(pedidoHistorial)
-      .where(inArray(pedidoHistorial.pedidoId, foundIds))
-      .orderBy(desc(pedidoHistorial.createdAt)),
-    db
-      .select({
-        asig: pedidoAsignaciones,
-        usuarioNombre: usuarios.nombre,
-        usuarioRol: usuarios.rol
-      })
-      .from(pedidoAsignaciones)
-      .leftJoin(usuarios, eq(pedidoAsignaciones.usuarioId, usuarios.id))
-      .where(inArray(pedidoAsignaciones.pedidoId, foundIds))
-  ]);
+  const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(db, foundIds);
 
-  return mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows)
+  return mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows, chequesRows)
     .filter((p) => isPedidoVisibleForSession(p, session))
     .map((p) => sanitizePedidoForRole(p, session.rol, session.userId));
 };
@@ -669,13 +757,14 @@ export const getSyncStatusDal = async (): Promise<SyncStatusResult> => {
     );
     const maxCat = store.productosCustom.reduce((acc, c) => Math.max(acc, c.updatedAt), 0);
     const asigCount = visibles.reduce((acc, p) => acc + p.asignaciones.length, 0);
+    const chequesCount = visibles.reduce((acc, p) => acc + (p.cheques?.length ?? 0), 0);
     const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat);
-    const fingerprint = `${visibles.length}:${asigCount}:${store.productosCustom.length}:${maxUpdatedAt}`;
+    const fingerprint = `${visibles.length}:${asigCount}:${chequesCount}:${store.productosCustom.length}:${maxUpdatedAt}`;
     return { maxUpdatedAt, activeCount: visibles.length, fingerprint };
   }
 
   const db = getDb();
-  const [pedRows, asigRows, catRows] = await Promise.all([
+  const [pedRows, asigRows, catRows, chequeRows] = await Promise.all([
     db
       .select({
         maxUpdated: sql<Date | null>`max(${pedidos.updatedAt})`,
@@ -702,22 +791,109 @@ export const getSyncStatusDal = async (): Promise<SyncStatusResult> => {
         maxUpdated: sql<Date | null>`max(${productosCustom.updatedAt})`,
         count: sql<number>`count(*)::int`
       })
-      .from(productosCustom)
+      .from(productosCustom),
+    db
+      .select({
+        maxUpdated: sql<Date | null>`max(${pedidoCheques.updatedAt})`,
+        count: sql<number>`count(*)::int`
+      })
+      .from(pedidoCheques)
   ]);
 
   const maxPed = pedRows[0]?.maxUpdated ? new Date(pedRows[0].maxUpdated).getTime() : 0;
   const maxAsig = asigRows[0]?.maxUpdated ? new Date(asigRows[0].maxUpdated).getTime() : 0;
   const maxCat = catRows[0]?.maxUpdated ? new Date(catRows[0].maxUpdated).getTime() : 0;
-  const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat);
+  const maxChq = chequeRows[0]?.maxUpdated ? new Date(chequeRows[0].maxUpdated).getTime() : 0;
+  const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat, maxChq);
   const pCount = pedRows[0]?.count ?? 0;
   const aCount = asigRows[0]?.count ?? 0;
   const cCount = catRows[0]?.count ?? 0;
+  const qCount = chequeRows[0]?.count ?? 0;
   return {
     maxUpdatedAt,
     activeCount: pCount,
-    fingerprint: `${pCount}:${aCount}:${cCount}:${maxUpdatedAt}`
+    fingerprint: `${pCount}:${aCount}:${qCount}:${cCount}:${maxUpdatedAt}`
   };
 };
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+const normalizarChequeInput = (input: ChequeInput, hoy: string): ChequePedido => {
+  const montoCents = toCents(input.monto);
+  if (montoCents <= 0) {
+    throw new Error('Cada cheque debe tener un monto mayor a $0.');
+  }
+  const fechaRecepcion = (input.fechaRecepcion ?? '').trim() || hoy;
+  if (!ISO_DATE_REGEX.test(fechaRecepcion)) {
+    throw new Error(`Fecha de recepción de cheque inválida (${fechaRecepcion}).`);
+  }
+  const fechaAcreditacion = (input.fechaAcreditacion ?? '').trim() || addDaysISO(fechaRecepcion, 30);
+  if (!ISO_DATE_REGEX.test(fechaAcreditacion)) {
+    throw new Error(`Fecha de acreditación de cheque inválida (${fechaAcreditacion}).`);
+  }
+  return {
+    id: randomUUID(),
+    monto: fromCents(montoCents),
+    tipo: input.tipo === 'ECHEQ' ? 'ECHEQ' : 'FISICO',
+    numeroCheque: (input.numeroCheque ?? '').trim(),
+    banco: (input.banco ?? '').trim(),
+    emisor: (input.emisor ?? '').trim(),
+    fechaRecepcion,
+    fechaAcreditacion,
+    estado: 'PENDIENTE',
+    motivoRechazo: '',
+    observaciones: (input.observaciones ?? '').trim()
+  };
+};
+
+const calcularCoberturaChequesCents = (
+  directoCents: number,
+  cheques: ReadonlyArray<ChequePedido>
+): { acreditadosCents: number; pendientesCents: number; cubiertoCents: number } => {
+  let acreditadosCents = 0;
+  let pendientesCents = 0;
+  for (const c of cheques) {
+    if (c.estado === 'ACREDITADO') {
+      acreditadosCents += toCents(c.monto);
+    } else if (c.estado === 'PENDIENTE') {
+      pendientesCents += toCents(c.monto);
+    }
+  }
+  return {
+    acreditadosCents,
+    pendientesCents,
+    cubiertoCents: directoCents + acreditadosCents + pendientesCents
+  };
+};
+
+const assertSinExcesoCheques = (
+  directoCents: number,
+  cheques: ReadonlyArray<ChequePedido>,
+  totalFacturadoCents: number,
+  contexto = 'Los cheques superan el saldo del pedido'
+): void => {
+  const { cubiertoCents } = calcularCoberturaChequesCents(directoCents, cheques);
+  if (cubiertoCents > totalFacturadoCents) {
+    const exceso = fromCents(cubiertoCents - totalFacturadoCents);
+    throw new Error(`${contexto} por ${formatARS(exceso)}.`);
+  }
+};
+
+const toChequeDbInsertRow = (pedidoId: string, c: ChequePedido) => ({
+  id: c.id,
+  pedidoId,
+  monto: toNumericString(c.monto),
+  tipo: c.tipo,
+  numeroCheque: c.numeroCheque,
+  banco: c.banco,
+  emisor: c.emisor,
+  fechaRecepcion: c.fechaRecepcion,
+  fechaAcreditacion: c.fechaAcreditacion,
+  estado: c.estado,
+  acreditadoAt: c.acreditadoAt ? new Date(c.acreditadoAt) : null,
+  motivoRechazo: c.motivoRechazo,
+  observaciones: c.observaciones
+});
 
 export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> => {
   const session = await requireSession();
@@ -730,7 +906,9 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
     if (
       input.medioPago !== 'Sin pagar' ||
       input.montoAbonado > 0 ||
+      (input.montoAbonadoDirecto ?? 0) > 0 ||
       input.montoCheque > 0 ||
+      (input.cheques && input.cheques.length > 0) ||
       input.descuentoPorc > 0
     ) {
       throw new AuthError('Solo Administración puede registrar pagos, cheques o descuentos.', 403);
@@ -747,6 +925,88 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
   const ahora = Date.now();
   const rolLabel = rolUsuarioToLabel(session.rol);
 
+  const chequesNormalizados: ChequePedido[] =
+    esAdmin && input.cheques && input.cheques.length > 0
+      ? input.cheques.map((c) => normalizarChequeInput(c, hoy))
+      : esAdmin && input.medioPago === 'Cheque' && toCents(input.montoCheque) > 0
+        ? [
+            normalizarChequeInput(
+              {
+                monto: input.montoCheque,
+                tipo: 'FISICO',
+                numeroCheque: '',
+                banco: '',
+                emisor: '',
+                fechaRecepcion: input.fechaRecepcionCheque || hoy,
+                fechaAcreditacion:
+                  input.fechaAcreditacionCheque || addDaysISO(input.fechaRecepcionCheque || hoy, 30),
+                observaciones: input.detalleCheque.trim()
+              },
+              hoy
+            )
+          ]
+        : [];
+
+  const directoInicial = esAdmin
+    ? fromCents(Math.max(0, toCents(input.montoAbonadoDirecto ?? input.montoAbonado)))
+    : 0;
+
+  const baseComun = (id: string, numeroPedido: string): PedidoBase => ({
+    id,
+    numeroPedido,
+    cliente: input.cliente.trim(),
+    vendedor: input.vendedor,
+    whatsapp: input.whatsapp.trim(),
+    fechaPedido: input.fechaPedido || hoy,
+    despachoPrevisto: input.despachoPrevisto || addDaysISO(hoy, 5),
+    lineas: lineasSeguras,
+    descuentoPorc: esAdmin ? input.descuentoPorc : 0,
+    medioPago: esAdmin ? input.medioPago : 'Sin pagar',
+    montoAbonado: directoInicial,
+    montoAbonadoDirecto: directoInicial,
+    montoCheque: esAdmin ? input.montoCheque : 0,
+    chequeAcreditado: false,
+    fechaRecepcionCheque: esAdmin && input.medioPago === 'Cheque' ? input.fechaRecepcionCheque : '',
+    fechaAcreditacionCheque: esAdmin && input.medioPago === 'Cheque' ? input.fechaAcreditacionCheque : '',
+    detalleCheque: esAdmin && input.medioPago === 'Cheque' ? input.detalleCheque.trim() : '',
+    cheques: chequesNormalizados,
+    estadoArmado: 'Por armar',
+    estadoEnvio: 'Pendiente',
+    transporte: '',
+    nroSeguimiento: '',
+    observaciones: input.observaciones.trim(),
+    createdBy: session.userId,
+    incidenciaDeposito: '',
+    incidenciaAt: null,
+    incidenciaPor: '',
+    asignaciones: [],
+    version: 1,
+    deletedAt: null,
+    createdAt: ahora,
+    updatedAt: ahora,
+    historial: [
+      {
+        fechaHora: formatNowDateTime(),
+        usuario: session.nombre,
+        rol: rolLabel,
+        accion:
+          chequesNormalizados.length > 0
+            ? `Creó el pedido #${numeroPedido} con ${chequesNormalizados.length} cheque${chequesNormalizados.length === 1 ? '' : 's'}`
+            : `Creó el pedido #${numeroPedido}`
+      }
+    ]
+  });
+
+  if (esAdmin && chequesNormalizados.length > 0) {
+    const preview = recalcularPedido(baseComun('preview', '0000'));
+    assertSinExcesoCheques(
+      toCents(directoInicial),
+      chequesNormalizados,
+      toCents(preview.totalFacturado),
+      'La suma de cobro directo y cheques supera el total del pedido'
+    );
+  }
+
   if (isLocalFallbackMode()) {
     const store = readLocalStore();
     const maxActual = store.pedidos.reduce((acc, p) => {
@@ -757,47 +1017,7 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
     const numeroPedido = String(nextSeq).padStart(4, '0');
     store.nextNumeroSeq = nextSeq;
 
-    const nuevo = recalcularPedido({
-      id: randomUUID(),
-      numeroPedido,
-      cliente: input.cliente.trim(),
-      vendedor: input.vendedor,
-      whatsapp: input.whatsapp.trim(),
-      fechaPedido: input.fechaPedido || hoy,
-      despachoPrevisto: input.despachoPrevisto || addDaysISO(hoy, 5),
-      lineas: lineasSeguras,
-      descuentoPorc: esAdmin ? input.descuentoPorc : 0,
-      medioPago: esAdmin ? input.medioPago : 'Sin pagar',
-      montoAbonado: esAdmin ? input.montoAbonado : 0,
-      montoCheque: esAdmin ? input.montoCheque : 0,
-      chequeAcreditado: false,
-      fechaRecepcionCheque: esAdmin && input.medioPago === 'Cheque' ? input.fechaRecepcionCheque : '',
-      fechaAcreditacionCheque: esAdmin && input.medioPago === 'Cheque' ? input.fechaAcreditacionCheque : '',
-      detalleCheque: esAdmin && input.medioPago === 'Cheque' ? input.detalleCheque.trim() : '',
-      estadoArmado: 'Por armar',
-      estadoEnvio: 'Pendiente',
-      transporte: '',
-      nroSeguimiento: '',
-      observaciones: input.observaciones.trim(),
-      createdBy: session.userId,
-      incidenciaDeposito: '',
-      incidenciaAt: null,
-      incidenciaPor: '',
-      asignaciones: [],
-      version: 1,
-      deletedAt: null,
-      createdAt: ahora,
-      updatedAt: ahora,
-      historial: [
-        {
-          fechaHora: formatNowDateTime(),
-          usuario: session.nombre,
-          rol: rolLabel,
-          accion: `Creó el pedido #${numeroPedido}`
-        }
-      ]
-    });
-
+    const nuevo = recalcularPedido(baseComun(randomUUID(), numeroPedido));
     store.pedidos.unshift(nuevo);
     writeLocalStore(store);
     return nuevo;
@@ -809,46 +1029,7 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
     const rawNum = Number((seqRes[0] as { num?: string | number } | undefined)?.num ?? 1);
     const numeroPedido = String(rawNum).padStart(4, '0');
 
-    const nuevo = recalcularPedido({
-      id: randomUUID(),
-      numeroPedido,
-      cliente: input.cliente.trim(),
-      vendedor: input.vendedor,
-      whatsapp: input.whatsapp.trim(),
-      fechaPedido: input.fechaPedido || hoy,
-      despachoPrevisto: input.despachoPrevisto || addDaysISO(hoy, 5),
-      lineas: lineasSeguras,
-      descuentoPorc: esAdmin ? input.descuentoPorc : 0,
-      medioPago: esAdmin ? input.medioPago : 'Sin pagar',
-      montoAbonado: esAdmin ? input.montoAbonado : 0,
-      montoCheque: esAdmin ? input.montoCheque : 0,
-      chequeAcreditado: false,
-      fechaRecepcionCheque: esAdmin && input.medioPago === 'Cheque' ? input.fechaRecepcionCheque : '',
-      fechaAcreditacionCheque: esAdmin && input.medioPago === 'Cheque' ? input.fechaAcreditacionCheque : '',
-      detalleCheque: esAdmin && input.medioPago === 'Cheque' ? input.detalleCheque.trim() : '',
-      estadoArmado: 'Por armar',
-      estadoEnvio: 'Pendiente',
-      transporte: '',
-      nroSeguimiento: '',
-      observaciones: input.observaciones.trim(),
-      createdBy: session.userId,
-      incidenciaDeposito: '',
-      incidenciaAt: null,
-      incidenciaPor: '',
-      asignaciones: [],
-      version: 1,
-      deletedAt: null,
-      createdAt: ahora,
-      updatedAt: ahora,
-      historial: [
-        {
-          fechaHora: formatNowDateTime(),
-          usuario: session.nombre,
-          rol: rolLabel,
-          accion: `Creó el pedido #${numeroPedido}`
-        }
-      ]
-    });
+    const nuevo = recalcularPedido(baseComun(randomUUID(), numeroPedido));
 
     await tx.insert(pedidos).values({
       id: nuevo.id,
@@ -867,6 +1048,7 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
       totalFacturadoOverride: null,
       medioPago: nuevo.medioPago,
       montoAbonado: toNumericString(nuevo.montoAbonado),
+      montoAbonadoDirecto: toNumericString(nuevo.montoAbonadoDirecto ?? directoInicial),
       montoCheque: toNumericString(nuevo.montoCheque),
       chequeAcreditado: nuevo.chequeAcreditado,
       fechaRecepcionCheque: nuevo.fechaRecepcionCheque || null,
@@ -885,6 +1067,12 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
       incidenciaPor: '',
       version: 1
     });
+
+    if (nuevo.cheques && nuevo.cheques.length > 0) {
+      await tx
+        .insert(pedidoCheques)
+        .values(nuevo.cheques.map((c) => toChequeDbInsertRow(nuevo.id, c)));
+    }
 
     await tx.insert(pedidoLineas).values(
       nuevo.lineas.map((l) => ({
@@ -908,7 +1096,10 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
       usuarioId: session.userId,
       usuarioNombre: session.nombre,
       rol: rolLabel,
-      accion: `Creó el pedido #${numeroPedido}`
+      accion:
+        chequesNormalizados.length > 0
+          ? `Creó el pedido #${numeroPedido} con ${chequesNormalizados.length} cheque${chequesNormalizados.length === 1 ? '' : 's'}`
+          : `Creó el pedido #${numeroPedido}`
     });
 
     return nuevo;
@@ -978,6 +1169,68 @@ const applyPatchToPedido = (
     accion: motivo
   };
 
+  const ahoraMs = Date.now();
+  const tieneMultiCheques = Array.isArray(actual.cheques);
+  let nextCheques = actual.cheques;
+
+  if (tieneMultiCheques && nextCheques && nextCheques.length === 1) {
+    const unico = nextCheques[0]!;
+    if (
+      patch.fechaRecepcionCheque !== undefined ||
+      patch.fechaAcreditacionCheque !== undefined ||
+      patch.detalleCheque !== undefined ||
+      patch.montoCheque !== undefined
+    ) {
+      nextCheques = [
+        {
+          ...unico,
+          fechaRecepcion:
+            patch.fechaRecepcionCheque !== undefined ? patch.fechaRecepcionCheque : unico.fechaRecepcion,
+          fechaAcreditacion: nextFechaAcreditacionCheque || unico.fechaAcreditacion,
+          observaciones:
+            patch.detalleCheque !== undefined ? patch.detalleCheque.trim() : unico.observaciones,
+          ...(patch.montoCheque !== undefined && toCents(patch.montoCheque) > 0
+            ? { monto: fromCents(toCents(patch.montoCheque)) }
+            : {})
+        }
+      ];
+    }
+  }
+
+  const marcarPendientesAcreditadosPorTotal =
+    tieneMultiCheques &&
+    patch.chequeAcreditado === undefined &&
+    patch.montoAbonadoDirecto === undefined &&
+    patch.montoAbonado !== undefined &&
+    actual.totalFacturado > 0 &&
+    toCents(patch.montoAbonado) >= toCents(actual.totalFacturado);
+
+  if (tieneMultiCheques && (patch.chequeAcreditado === true || marcarPendientesAcreditadosPorTotal)) {
+    const ahoraIso = new Date(ahoraMs).toISOString();
+    nextCheques = (nextCheques ?? []).map((c) =>
+      c.estado === 'PENDIENTE' ? { ...c, estado: 'ACREDITADO' as const, acreditadoAt: ahoraIso, motivoRechazo: '' } : c
+    );
+  } else if (tieneMultiCheques && patch.chequeAcreditado === false && patch.medioPago === 'Sin pagar') {
+    nextCheques = (nextCheques ?? []).map((c) =>
+      c.estado === 'ACREDITADO' ? { ...c, estado: 'PENDIENTE' as const, acreditadoAt: undefined } : c
+    );
+  }
+
+  let nextDirecto = actual.montoAbonadoDirecto;
+  if (patch.montoAbonadoDirecto !== undefined) {
+    nextDirecto = fromCents(Math.max(0, toCents(patch.montoAbonadoDirecto)));
+  } else if (patch.montoAbonado !== undefined) {
+    if (tieneMultiCheques) {
+      const acreditadosCents = (nextCheques ?? []).reduce(
+        (acc, c) => (c.estado === 'ACREDITADO' ? acc + toCents(c.monto) : acc),
+        0
+      );
+      nextDirecto = fromCents(Math.max(0, toCents(patch.montoAbonado) - acreditadosCents));
+    } else {
+      nextDirecto = fromCents(Math.max(0, toCents(patch.montoAbonado)));
+    }
+  }
+
   const merged: PedidoBase = {
     ...actual,
     cliente: patch.cliente !== undefined ? patch.cliente.trim() : actual.cliente,
@@ -987,12 +1240,14 @@ const applyPatchToPedido = (
     descuentoPorc: patch.descuentoPorc !== undefined ? patch.descuentoPorc : actual.descuentoPorc,
     medioPago: patch.medioPago !== undefined ? patch.medioPago : actual.medioPago,
     montoAbonado: patch.montoAbonado !== undefined ? patch.montoAbonado : actual.montoAbonado,
+    montoAbonadoDirecto: nextDirecto,
     montoCheque: patch.montoCheque !== undefined ? patch.montoCheque : actual.montoCheque,
     chequeAcreditado: patch.chequeAcreditado !== undefined ? patch.chequeAcreditado : actual.chequeAcreditado,
     fechaRecepcionCheque:
       patch.fechaRecepcionCheque !== undefined ? patch.fechaRecepcionCheque : actual.fechaRecepcionCheque,
     fechaAcreditacionCheque: nextFechaAcreditacionCheque,
     detalleCheque: patch.detalleCheque !== undefined ? patch.detalleCheque : actual.detalleCheque,
+    cheques: nextCheques,
     estadoArmado: nextEstadoArmado,
     estadoEnvio: nextEstadoEnvio,
     fechaDespacho: nextFechaDespacho,
@@ -1002,7 +1257,7 @@ const applyPatchToPedido = (
     observaciones: patch.observaciones !== undefined ? patch.observaciones : actual.observaciones,
     lineas: nextLineas,
     version: actual.version + 1,
-    updatedAt: Date.now(),
+    updatedAt: ahoraMs,
     historial: [evento, ...actual.historial]
   };
 
@@ -1101,25 +1356,12 @@ export const patchPedidoDal = async (
     const pr = rows[0];
     if (!pr) throw new Error('Pedido no encontrado.');
 
-    const [lineasRows, historialRows, asignacionesRows] = await Promise.all([
-      tx.select().from(pedidoLineas).where(eq(pedidoLineas.pedidoId, pedidoId)),
-      tx
-        .select()
-        .from(pedidoHistorial)
-        .where(eq(pedidoHistorial.pedidoId, pedidoId))
-        .orderBy(desc(pedidoHistorial.createdAt)),
-      tx
-        .select({
-          asig: pedidoAsignaciones,
-          usuarioNombre: usuarios.nombre,
-          usuarioRol: usuarios.rol
-        })
-        .from(pedidoAsignaciones)
-        .leftJoin(usuarios, eq(pedidoAsignaciones.usuarioId, usuarios.id))
-        .where(eq(pedidoAsignaciones.pedidoId, pedidoId))
-    ]);
+    const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(
+      tx,
+      [pedidoId]
+    );
 
-    const actual = mapDbRowsToPedidos([pr], lineasRows, historialRows, asignacionesRows)[0]!;
+    const actual = mapDbRowsToPedidos([pr], lineasRows, historialRows, asignacionesRows, chequesRows)[0]!;
     if (!isPedidoVisibleForSession(actual, session)) {
       throw new AuthError('No tenés acceso a este pedido.', 403);
     }
@@ -1136,6 +1378,62 @@ export const patchPedidoDal = async (
       customCatalogo
     );
 
+    const nowDate = new Date(actualizado.updatedAt);
+
+    if (
+      chequesRows.length === 1 &&
+      actualizado.cheques &&
+      actualizado.cheques.length === 1 &&
+      (patch.fechaRecepcionCheque !== undefined ||
+        patch.fechaAcreditacionCheque !== undefined ||
+        patch.detalleCheque !== undefined ||
+        patch.montoCheque !== undefined)
+    ) {
+      const unico = actualizado.cheques[0]!;
+      await tx
+        .update(pedidoCheques)
+        .set({
+          monto: toNumericString(unico.monto),
+          fechaRecepcion: unico.fechaRecepcion,
+          fechaAcreditacion: unico.fechaAcreditacion,
+          observaciones: unico.observaciones,
+          updatedAt: nowDate
+        })
+        .where(eq(pedidoCheques.id, unico.id));
+    }
+
+    const todosAcreditadosEnNext =
+      (patch.chequeAcreditado === true ||
+        (patch.montoAbonado !== undefined &&
+          patch.montoAbonadoDirecto === undefined &&
+          actualizado.chequeAcreditado)) &&
+      chequesRows.some((c) => c.estado === 'PENDIENTE');
+
+    if (todosAcreditadosEnNext) {
+      await tx
+        .update(pedidoCheques)
+        .set({
+          estado: 'ACREDITADO',
+          acreditadoAt: nowDate,
+          motivoRechazo: '',
+          updatedAt: nowDate
+        })
+        .where(and(eq(pedidoCheques.pedidoId, pedidoId), eq(pedidoCheques.estado, 'PENDIENTE')));
+    } else if (
+      patch.chequeAcreditado === false &&
+      patch.medioPago === 'Sin pagar' &&
+      chequesRows.some((c) => c.estado === 'ACREDITADO')
+    ) {
+      await tx
+        .update(pedidoCheques)
+        .set({
+          estado: 'PENDIENTE',
+          acreditadoAt: null,
+          updatedAt: nowDate
+        })
+        .where(and(eq(pedidoCheques.pedidoId, pedidoId), eq(pedidoCheques.estado, 'ACREDITADO')));
+    }
+
     await tx
       .update(pedidos)
       .set({
@@ -1148,17 +1446,14 @@ export const patchPedidoDal = async (
         ...(patch.descuentoPorc !== undefined
           ? { descuentoPorc: toNumericString(actualizado.descuentoPorc) }
           : {}),
-        ...(patch.medioPago !== undefined ? { medioPago: actualizado.medioPago } : {}),
-        ...(patch.montoAbonado !== undefined || patch.descuentoPorc !== undefined || patch.lineas !== undefined
-          ? { montoAbonado: toNumericString(actualizado.montoAbonado) }
-          : {}),
+        medioPago: actualizado.medioPago,
+        montoAbonado: toNumericString(actualizado.montoAbonado),
+        montoAbonadoDirecto: toNumericString(actualizado.montoAbonadoDirecto ?? 0),
         montoCheque: toNumericString(actualizado.montoCheque),
         chequeAcreditado: actualizado.chequeAcreditado,
-        ...(patch.fechaRecepcionCheque !== undefined
-          ? { fechaRecepcionCheque: actualizado.fechaRecepcionCheque || null }
-          : {}),
+        fechaRecepcionCheque: actualizado.fechaRecepcionCheque || null,
         fechaAcreditacionCheque: actualizado.fechaAcreditacionCheque || null,
-        ...(patch.detalleCheque !== undefined ? { detalleCheque: actualizado.detalleCheque } : {}),
+        detalleCheque: actualizado.detalleCheque,
         ...(patch.transporte !== undefined ? { transporte: actualizado.transporte } : {}),
         ...(patch.nroSeguimiento !== undefined ? { nroSeguimiento: actualizado.nroSeguimiento } : {}),
         ...(patch.observaciones !== undefined ? { observaciones: actualizado.observaciones } : {}),
@@ -1179,7 +1474,7 @@ export const patchPedidoDal = async (
         deudaSinRespaldo: toNumericString(actualizado.deudaSinRespaldo),
         estadoPago: actualizado.estadoPago,
         version: actualizado.version,
-        updatedAt: new Date(actualizado.updatedAt)
+        updatedAt: nowDate
       })
       .where(eq(pedidos.id, pedidoId));
 
@@ -1718,26 +2013,18 @@ export const reportarIncidenciaDepositoDal = async (
       accion: `Reportó problema en armado: ${texto}`
     });
 
-    const [pedidoRows, lineasRows, historialRows, asignacionesRows] = await Promise.all([
+    const [pedidoRows, relaciones] = await Promise.all([
       tx.select().from(pedidos).where(eq(pedidos.id, pedidoId)).limit(1),
-      tx.select().from(pedidoLineas).where(eq(pedidoLineas.pedidoId, pedidoId)),
-      tx
-        .select()
-        .from(pedidoHistorial)
-        .where(eq(pedidoHistorial.pedidoId, pedidoId))
-        .orderBy(desc(pedidoHistorial.createdAt)),
-      tx
-        .select({
-          asig: pedidoAsignaciones,
-          usuarioNombre: usuarios.nombre,
-          usuarioRol: usuarios.rol
-        })
-        .from(pedidoAsignaciones)
-        .leftJoin(usuarios, eq(pedidoAsignaciones.usuarioId, usuarios.id))
-        .where(eq(pedidoAsignaciones.pedidoId, pedidoId))
+      fetchRelacionesPedidos(tx, [pedidoId])
     ]);
 
-    return mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows)[0]!;
+    return mapDbRowsToPedidos(
+      pedidoRows,
+      relaciones.lineasRows,
+      relaciones.historialRows,
+      relaciones.asignacionesRows,
+      relaciones.chequesRows
+    )[0]!;
   });
 
   return sanitizePedidoForRole(updated, session.rol, session.userId);
@@ -1805,26 +2092,18 @@ export const resolverIncidenciaDepositoDal = async (pedidoId: string): Promise<P
       accion: 'Marcó como resuelto el aviso de Depósito'
     });
 
-    const [pedidoRows, lineasRows, historialRows, asignacionesRows] = await Promise.all([
+    const [pedidoRows, relaciones] = await Promise.all([
       tx.select().from(pedidos).where(eq(pedidos.id, pedidoId)).limit(1),
-      tx.select().from(pedidoLineas).where(eq(pedidoLineas.pedidoId, pedidoId)),
-      tx
-        .select()
-        .from(pedidoHistorial)
-        .where(eq(pedidoHistorial.pedidoId, pedidoId))
-        .orderBy(desc(pedidoHistorial.createdAt)),
-      tx
-        .select({
-          asig: pedidoAsignaciones,
-          usuarioNombre: usuarios.nombre,
-          usuarioRol: usuarios.rol
-        })
-        .from(pedidoAsignaciones)
-        .leftJoin(usuarios, eq(pedidoAsignaciones.usuarioId, usuarios.id))
-        .where(eq(pedidoAsignaciones.pedidoId, pedidoId))
+      fetchRelacionesPedidos(tx, [pedidoId])
     ]);
 
-    return mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows)[0]!;
+    return mapDbRowsToPedidos(
+      pedidoRows,
+      relaciones.lineasRows,
+      relaciones.historialRows,
+      relaciones.asignacionesRows,
+      relaciones.chequesRows
+    )[0]!;
   });
 };
 
@@ -1872,17 +2151,32 @@ export const batchUpdatePedidosDal = async (
       actualizados += 1;
     } else if (action.type === 'pago') {
       if (action.estado === 'Pagado') {
+        const tieneCheques = Array.isArray(p.cheques) && p.cheques.length > 0;
+        const pendientesCount = (p.cheques ?? []).filter((c) => c.estado === 'PENDIENTE').length;
+        const totalCents = toCents(p.totalFacturado);
+        const chequesActivosAfterCents = (p.cheques ?? []).reduce(
+          (acc, c) => (c.estado === 'PENDIENTE' || c.estado === 'ACREDITADO' ? acc + toCents(c.monto) : acc),
+          0
+        );
+        const directoObjetivo = tieneCheques
+          ? fromCents(
+              Math.max(
+                toCents(p.montoAbonadoDirecto ?? p.montoAbonado),
+                Math.max(0, totalCents - chequesActivosAfterCents)
+              )
+            )
+          : p.totalFacturado;
         const nota =
-          p.medioPago === 'Cheque'
-            ? `Cheque acreditado en lote el ${formatShortDate(hoy)}`
+          p.medioPago === 'Cheque' || pendientesCount > 0
+            ? `${pendientesCount > 1 ? `${pendientesCount} cheques acreditados` : 'Cheque acreditado'} en lote el ${formatShortDate(hoy)}`
             : `Cobro confirmado en lote el ${formatShortDate(hoy)}`;
         await patchPedidoDal(
           p.id,
           {
-            medioPago: 'Transferencia / Efectivo',
+            ...(tieneCheques ? {} : { medioPago: 'Transferencia / Efectivo' }),
             chequeAcreditado: true,
-            montoAbonado: p.totalFacturado,
-            montoCheque: 0,
+            montoAbonadoDirecto: directoObjetivo,
+            ...(tieneCheques ? {} : { montoCheque: 0 }),
             observaciones: [p.observaciones, nota].filter(Boolean).join(' · ')
           },
           'Acción en lote: marcado como Pagado'
@@ -1894,6 +2188,7 @@ export const batchUpdatePedidosDal = async (
             medioPago: 'Sin pagar',
             chequeAcreditado: false,
             montoAbonado: 0,
+            montoAbonadoDirecto: 0,
             montoCheque: 0
           },
           'Acción en lote: pasado a Falta pago'
@@ -2089,6 +2384,8 @@ export const importarPedidosHistoricosDal = async (
       nums.add(p.numeroPedido);
 
       const newId = randomUUID();
+      const hoyImport = getTodayISO();
+      const directoImport = p.montoAbonadoDirecto ?? p.montoAbonado;
       await tx.insert(pedidos).values({
         id: newId,
         numeroPedido: p.numeroPedido,
@@ -2109,6 +2406,7 @@ export const importarPedidosHistoricosDal = async (
           p.totalFacturadoOverride !== undefined ? toNumericString(p.totalFacturadoOverride) : null,
         medioPago: p.medioPago,
         montoAbonado: toNumericString(p.montoAbonado),
+        montoAbonadoDirecto: toNumericString(directoImport),
         montoCheque: toNumericString(p.montoCheque),
         chequeAcreditado: p.chequeAcreditado,
         fechaRecepcionCheque: p.fechaRecepcionCheque || null,
@@ -2128,6 +2426,31 @@ export const importarPedidosHistoricosDal = async (
         incidenciaPor: '',
         version: 1
       });
+
+      if (p.cheques && p.cheques.length > 0) {
+        await tx
+          .insert(pedidoCheques)
+          .values(p.cheques.map((c) => toChequeDbInsertRow(newId, c)));
+      } else if (toCents(p.montoCheque) > 0) {
+        const recep = p.fechaRecepcionCheque || p.fechaPedido || hoyImport;
+        const acred = p.fechaAcreditacionCheque || addDaysISO(recep, 30);
+        await tx.insert(pedidoCheques).values(
+          toChequeDbInsertRow(newId, {
+            id: randomUUID(),
+            monto: p.montoCheque,
+            tipo: 'FISICO',
+            numeroCheque: '',
+            banco: '',
+            emisor: '',
+            fechaRecepcion: recep,
+            fechaAcreditacion: acred,
+            estado: p.chequeAcreditado ? 'ACREDITADO' : 'PENDIENTE',
+            ...(p.chequeAcreditado ? { acreditadoAt: new Date().toISOString() } : {}),
+            motivoRechazo: '',
+            observaciones: p.detalleCheque || 'Cheque importado'
+          })
+        );
+      }
 
       await tx.insert(pedidoHistorial).values({
         pedidoId: newId,
@@ -2369,13 +2692,31 @@ const ejecutarAjusteArticulosCore = (
   }
 
   let diferenciaCheque = 0;
-  if (actual.medioPago === 'Cheque' && !actual.chequeAcreditado && prevChequeCents > 0) {
-    const cubiertoCents = prevAbonadoCents + prevChequeCents;
-    if (cubiertoCents > nuevoTotalCents) {
-      const nuevoChequeCents = Math.max(0, nuevoTotalCents - Math.min(prevAbonadoCents, nuevoTotalCents));
-      diferenciaCheque = fromCents(Math.max(0, prevChequeCents - nuevoChequeCents));
+  const tieneMultiCheques = Array.isArray(actual.cheques) && actual.cheques.length > 0;
+  const chequesPendientesCents = tieneMultiCheques
+    ? (actual.cheques ?? []).reduce(
+        (acc, c) => (c.estado === 'PENDIENTE' ? acc + toCents(c.monto) : acc),
+        0
+      )
+    : actual.medioPago === 'Cheque' && !actual.chequeAcreditado
+      ? prevChequeCents
+      : 0;
+
+  if (chequesPendientesCents > 0) {
+    const saldoDisponibleParaPendientesCents = Math.max(
+      0,
+      nuevoTotalCents - Math.min(prevAbonadoCents, nuevoTotalCents)
+    );
+    if (chequesPendientesCents > saldoDisponibleParaPendientesCents) {
+      diferenciaCheque = fromCents(chequesPendientesCents - saldoDisponibleParaPendientesCents);
       if (diferenciaCheque > 0) {
-        accionesExtra.push(`Revisar el cheque recibido por una diferencia de ${formatARS(diferenciaCheque)}`);
+        if (tieneMultiCheques) {
+          accionesExtra.push(
+            `Revisar cartera de cheques: los cheques pendientes (${formatARS(fromCents(chequesPendientesCents))}) superan el saldo restante (${formatARS(fromCents(saldoDisponibleParaPendientesCents))}) tras el ajuste de stock`
+          );
+        } else {
+          accionesExtra.push(`Revisar el cheque recibido por una diferencia de ${formatARS(diferenciaCheque)}`);
+        }
       }
     }
   }
@@ -2491,25 +2832,12 @@ export const actualizarArticulosPedidoDal = async (
     const pr = rows[0];
     if (!pr) throw new Error('Pedido no encontrado.');
 
-    const [lineasRows, historialRows, asignacionesRows] = await Promise.all([
-      tx.select().from(pedidoLineas).where(eq(pedidoLineas.pedidoId, input.pedidoId)),
-      tx
-        .select()
-        .from(pedidoHistorial)
-        .where(eq(pedidoHistorial.pedidoId, input.pedidoId))
-        .orderBy(desc(pedidoHistorial.createdAt)),
-      tx
-        .select({
-          asig: pedidoAsignaciones,
-          usuarioNombre: usuarios.nombre,
-          usuarioRol: usuarios.rol
-        })
-        .from(pedidoAsignaciones)
-        .leftJoin(usuarios, eq(pedidoAsignaciones.usuarioId, usuarios.id))
-        .where(eq(pedidoAsignaciones.pedidoId, input.pedidoId))
-    ]);
+    const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(
+      tx,
+      [input.pedidoId]
+    );
 
-    const actual = mapDbRowsToPedidos([pr], lineasRows, historialRows, asignacionesRows)[0]!;
+    const actual = mapDbRowsToPedidos([pr], lineasRows, historialRows, asignacionesRows, chequesRows)[0]!;
     const { actualizado, resumenAjuste, accionesHistorial, depositoAsigIds } = ejecutarAjusteArticulosCore(
       actual,
       input,
@@ -2527,9 +2855,14 @@ export const actualizarArticulosPedidoDal = async (
         iva21: toNumericString(actualizado.iva21),
         totalFacturado: toNumericString(actualizado.totalFacturado),
         totalFacturadoOverride: null,
+        medioPago: actualizado.medioPago,
         montoAbonado: toNumericString(actualizado.montoAbonado),
+        montoAbonadoDirecto: toNumericString(actualizado.montoAbonadoDirecto ?? 0),
         montoCheque: toNumericString(actualizado.montoCheque),
         chequeAcreditado: actualizado.chequeAcreditado,
+        fechaRecepcionCheque: actualizado.fechaRecepcionCheque || null,
+        fechaAcreditacionCheque: actualizado.fechaAcreditacionCheque || null,
+        detalleCheque: actualizado.detalleCheque,
         saldoPendiente: toNumericString(actualizado.saldoPendiente),
         deudaSinRespaldo: toNumericString(actualizado.deudaSinRespaldo),
         estadoPago: actualizado.estadoPago,
@@ -2595,3 +2928,469 @@ export const actualizarArticulosPedidoDal = async (
     resumenAjuste: result.resumenAjuste
   };
 };
+
+type DbTransaction = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
+
+interface MutacionChequesOutcome {
+  nextCheques: ChequePedido[];
+  accionesHistorial: string[];
+  applyDbOp: (tx: DbTransaction, nowDate: Date) => Promise<void>;
+}
+
+const prepararChequesBase = (
+  actual: Pedido,
+  hoy: string
+): { cheques: ChequePedido[]; legacyCreated: ChequePedido | null } => {
+  if (Array.isArray(actual.cheques)) {
+    return { cheques: [...actual.cheques], legacyCreated: null };
+  }
+  if (toCents(actual.montoCheque) > 0) {
+    const fechaRecep = actual.fechaRecepcionCheque || actual.fechaPedido || hoy;
+    const fechaAcred = actual.fechaAcreditacionCheque || addDaysISO(fechaRecep, 30);
+    const legacy: ChequePedido = {
+      id: randomUUID(),
+      monto: fromCents(toCents(actual.montoCheque)),
+      tipo: 'FISICO',
+      numeroCheque: '',
+      banco: '',
+      emisor: '',
+      fechaRecepcion: fechaRecep,
+      fechaAcreditacion: fechaAcred,
+      estado: 'PENDIENTE',
+      motivoRechazo: '',
+      observaciones: actual.detalleCheque || 'Cheque previo migrado'
+    };
+    return { cheques: [legacy], legacyCreated: legacy };
+  }
+  return { cheques: [], legacyCreated: null };
+};
+
+const etiquetaChequeHistorial = (cheque: ChequePedido): string =>
+  cheque.numeroCheque ? `#${cheque.numeroCheque}` : 'S/N';
+
+const ejecutarMutacionChequesDal = async (
+  pedidoId: string,
+  expectedVersion: number,
+  buildMutation: (
+    actual: Pedido,
+    chequesBase: ChequePedido[],
+    directoCents: number,
+    hoy: string,
+    nowMs: number
+  ) => MutacionChequesOutcome
+): Promise<Pedido> => {
+  const session = await requireAdmin();
+  const hoy = getTodayISO();
+  const rolLabel = rolUsuarioToLabel(session.rol);
+
+  const construirActualizado = (
+    actual: Pedido,
+    nextCheques: ChequePedido[],
+    directoCents: number,
+    accionesHistorial: string[],
+    nowMs: number
+  ): Pedido => {
+    const hora = formatNowDateTime();
+    const nuevosEventos: HistorialEvento[] = [...accionesHistorial].reverse().map((accion) => ({
+      fechaHora: hora,
+      usuario: session.nombre,
+      rol: rolLabel,
+      accion
+    }));
+
+    return recalcularPedido({
+      ...actual,
+      montoAbonadoDirecto: fromCents(directoCents),
+      cheques: ordenarChequesPedido(nextCheques),
+      version: actual.version + 1,
+      updatedAt: nowMs,
+      historial: [...nuevosEventos, ...actual.historial]
+    });
+  };
+
+  if (isLocalFallbackMode()) {
+    const store = readLocalStore();
+    const idx = store.pedidos.findIndex((p) => p.id === pedidoId && !p.deletedAt);
+    if (idx === -1) throw new Error('Pedido no encontrado.');
+    const actualWithAsig = attachLocalAsignaciones([store.pedidos[idx]!], store.pedidoAsignaciones)[0]!;
+    if (actualWithAsig.version !== expectedVersion) {
+      throw new ConflictError();
+    }
+
+    const { cheques: chequesBase } = prepararChequesBase(actualWithAsig, hoy);
+    const directoCents = toCents(actualWithAsig.montoAbonadoDirecto ?? actualWithAsig.montoAbonado);
+    const nowMs = Date.now();
+    const outcome = buildMutation(actualWithAsig, chequesBase, directoCents, hoy, nowMs);
+    const actualizado = construirActualizado(
+      actualWithAsig,
+      outcome.nextCheques,
+      directoCents,
+      outcome.accionesHistorial,
+      nowMs
+    );
+
+    const finalAsig = store.pedidoAsignaciones.filter((a) => a.pedidoId === pedidoId);
+    store.pedidos[idx] = { ...actualizado, asignaciones: finalAsig };
+    writeLocalStore(store);
+    return sanitizePedidoForRole({ ...actualizado, asignaciones: finalAsig }, session.rol, session.userId);
+  }
+
+  const db = getDb();
+  const updated = await db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(pedidos)
+      .where(and(eq(pedidos.id, pedidoId), isNull(pedidos.deletedAt)))
+      .limit(1);
+    const pr = rows[0];
+    if (!pr) throw new Error('Pedido no encontrado.');
+
+    const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(
+      tx,
+      [pedidoId]
+    );
+    const actual = mapDbRowsToPedidos([pr], lineasRows, historialRows, asignacionesRows, chequesRows)[0]!;
+    if (actual.version !== expectedVersion) {
+      throw new ConflictError();
+    }
+
+    const { cheques: chequesBase, legacyCreated } = prepararChequesBase(actual, hoy);
+    const directoCents = toCents(actual.montoAbonadoDirecto ?? actual.montoAbonado);
+    const nowMs = Date.now();
+    const nowDate = new Date(nowMs);
+    const outcome = buildMutation(actual, chequesBase, directoCents, hoy, nowMs);
+    const actualizado = construirActualizado(
+      actual,
+      outcome.nextCheques,
+      directoCents,
+      outcome.accionesHistorial,
+      nowMs
+    );
+
+    const updatedRows = await tx
+      .update(pedidos)
+      .set({
+        medioPago: actualizado.medioPago,
+        montoAbonado: toNumericString(actualizado.montoAbonado),
+        montoAbonadoDirecto: toNumericString(actualizado.montoAbonadoDirecto ?? 0),
+        montoCheque: toNumericString(actualizado.montoCheque),
+        chequeAcreditado: actualizado.chequeAcreditado,
+        fechaRecepcionCheque: actualizado.fechaRecepcionCheque || null,
+        fechaAcreditacionCheque: actualizado.fechaAcreditacionCheque || null,
+        detalleCheque: actualizado.detalleCheque,
+        saldoPendiente: toNumericString(actualizado.saldoPendiente),
+        deudaSinRespaldo: toNumericString(actualizado.deudaSinRespaldo),
+        estadoPago: actualizado.estadoPago,
+        version: actualizado.version,
+        updatedAt: nowDate
+      })
+      .where(and(eq(pedidos.id, pedidoId), eq(pedidos.version, actual.version), isNull(pedidos.deletedAt)))
+      .returning({ id: pedidos.id });
+
+    if (updatedRows.length === 0) {
+      throw new ConflictError();
+    }
+
+    if (legacyCreated) {
+      await tx.insert(pedidoCheques).values(toChequeDbInsertRow(pedidoId, legacyCreated));
+    }
+
+    await outcome.applyDbOp(tx, nowDate);
+
+    if (outcome.accionesHistorial.length > 0) {
+      await tx.insert(pedidoHistorial).values(
+        outcome.accionesHistorial.map((accion) => ({
+          pedidoId,
+          usuarioId: session.userId,
+          usuarioNombre: session.nombre,
+          rol: rolLabel,
+          accion
+        }))
+      );
+    }
+
+    return actualizado;
+  });
+
+  return sanitizePedidoForRole(updated, session.rol, session.userId);
+};
+
+export const agregarChequesPedidoDal = async (input: AgregarChequesInput): Promise<Pedido> => {
+  if (!input.cheques || input.cheques.length === 0) {
+    throw new Error('Ingresá al menos un cheque.');
+  }
+
+  return ejecutarMutacionChequesDal(
+    input.pedidoId,
+    input.expectedVersion,
+    (actual, chequesBase, directoCents, hoy) => {
+      const nuevos = input.cheques.map((c) => normalizarChequeInput(c, hoy));
+      const nextCheques = [...chequesBase, ...nuevos];
+      assertSinExcesoCheques(
+        directoCents,
+        nextCheques,
+        toCents(actual.totalFacturado),
+        'Los cheques superan el saldo restante del pedido'
+      );
+
+      const sumaNuevosCents = nuevos.reduce((acc, c) => acc + toCents(c.monto), 0);
+      const accion =
+        nuevos.length === 1
+          ? `Agregó cheque ${etiquetaChequeHistorial(nuevos[0]!)} (${formatARS(nuevos[0]!.monto)} · vence ${formatShortDate(nuevos[0]!.fechaAcreditacion)})`
+          : `Agregó ${nuevos.length} cheques por ${formatARS(fromCents(sumaNuevosCents))}`;
+
+      return {
+        nextCheques,
+        accionesHistorial: [accion],
+        applyDbOp: async (tx) => {
+          await tx
+            .insert(pedidoCheques)
+            .values(nuevos.map((c) => toChequeDbInsertRow(input.pedidoId, c)));
+        }
+      };
+    }
+  );
+};
+
+export const actualizarEstadoChequeDal = async (
+  input: ActualizarEstadoChequeInput
+): Promise<Pedido> =>
+  ejecutarMutacionChequesDal(
+    input.pedidoId,
+    input.expectedVersion,
+    (actual, chequesBase, directoCents, _hoy, nowMs) => {
+      const idx = chequesBase.findIndex((c) => c.id === input.chequeId);
+      if (idx === -1) {
+        throw new Error('Cheque no encontrado en el pedido.');
+      }
+      const target = chequesBase[idx]!;
+      const nowIso = new Date(nowMs).toISOString();
+      let actualizadoCheque: ChequePedido;
+      let accion: string;
+
+      if (input.accion === 'ACREDITAR') {
+        if (target.estado === 'RECHAZADO') {
+          throw new Error('No se puede acreditar un cheque rechazado; revertilo a pendiente primero.');
+        }
+        if (target.estado === 'ACREDITADO') {
+          throw new Error('Este cheque ya figura acreditado.');
+        }
+        actualizadoCheque = {
+          ...target,
+          estado: 'ACREDITADO',
+          acreditadoAt: nowIso,
+          motivoRechazo: ''
+        };
+        accion = `Acreditó cheque ${etiquetaChequeHistorial(target)} (${formatARS(target.monto)})`;
+      } else if (input.accion === 'REVERTIR_PENDIENTE') {
+        if (target.estado === 'PENDIENTE') {
+          throw new Error('Este cheque ya está pendiente.');
+        }
+        actualizadoCheque = {
+          ...target,
+          estado: 'PENDIENTE',
+          acreditadoAt: undefined,
+          motivoRechazo: ''
+        };
+        const nextPreview = chequesBase.map((c, i) => (i === idx ? actualizadoCheque : c));
+        if (target.estado === 'RECHAZADO') {
+          assertSinExcesoCheques(
+            directoCents,
+            nextPreview,
+            toCents(actual.totalFacturado),
+            'Al reactivar este cheque se supera el total del pedido'
+          );
+        }
+        accion = `Revirtió cheque ${etiquetaChequeHistorial(target)} (${formatARS(target.monto)}) a Pendiente`;
+      } else {
+        const motivo = (input.motivoRechazo ?? '').trim();
+        if (!motivo) {
+          throw new Error('Indicá el motivo del rechazo del cheque.');
+        }
+        actualizadoCheque = {
+          ...target,
+          estado: 'RECHAZADO',
+          acreditadoAt: undefined,
+          motivoRechazo: motivo
+        };
+        accion = `Marcó cheque ${etiquetaChequeHistorial(target)} (${formatARS(target.monto)}) como Rechazado: ${motivo}`;
+      }
+
+      const nextCheques = chequesBase.map((c, i) => (i === idx ? actualizadoCheque : c));
+
+      return {
+        nextCheques,
+        accionesHistorial: [accion],
+        applyDbOp: async (tx, nowDate) => {
+          await tx
+            .update(pedidoCheques)
+            .set({
+              estado: actualizadoCheque.estado,
+              acreditadoAt: actualizadoCheque.acreditadoAt ? new Date(actualizadoCheque.acreditadoAt) : null,
+              motivoRechazo: actualizadoCheque.motivoRechazo,
+              updatedAt: nowDate
+            })
+            .where(and(eq(pedidoCheques.id, input.chequeId), eq(pedidoCheques.pedidoId, input.pedidoId)));
+        }
+      };
+    }
+  );
+
+export const acreditarChequesVencidosPedidoDal = async (input: {
+  pedidoId: string;
+  expectedVersion: number;
+}): Promise<Pedido> =>
+  ejecutarMutacionChequesDal(
+    input.pedidoId,
+    input.expectedVersion,
+    (_actual, chequesBase, _directoCents, hoy, nowMs) => {
+      const nowIso = new Date(nowMs).toISOString();
+      const vencidos = chequesBase.filter(
+        (c) => c.estado === 'PENDIENTE' && (!c.fechaAcreditacion || c.fechaAcreditacion <= hoy)
+      );
+      if (vencidos.length === 0) {
+        throw new Error('No hay cheques al cobro o vencidos para acreditar en este pedido.');
+      }
+
+      const vencidosIds = new Set(vencidos.map((c) => c.id));
+      const totalCents = vencidos.reduce((acc, c) => acc + toCents(c.monto), 0);
+      const nextCheques = chequesBase.map((c) =>
+        vencidosIds.has(c.id)
+          ? { ...c, estado: 'ACREDITADO' as const, acreditadoAt: nowIso, motivoRechazo: '' }
+          : c
+      );
+
+      const accion =
+        vencidos.length === 1
+          ? `Acreditó cheque vencido ${etiquetaChequeHistorial(vencidos[0]!)} (${formatARS(vencidos[0]!.monto)})`
+          : `Acreditó ${vencidos.length} cheques vencidos por ${formatARS(fromCents(totalCents))}`;
+
+      return {
+        nextCheques,
+        accionesHistorial: [accion],
+        applyDbOp: async (tx, nowDate) => {
+          await tx
+            .update(pedidoCheques)
+            .set({
+              estado: 'ACREDITADO',
+              acreditadoAt: nowDate,
+              motivoRechazo: '',
+              updatedAt: nowDate
+            })
+            .where(
+              and(
+                eq(pedidoCheques.pedidoId, input.pedidoId),
+                inArray(pedidoCheques.id, [...vencidosIds])
+              )
+            );
+        }
+      };
+    }
+  );
+
+export const editarChequePedidoDal = async (input: EditarChequeInput): Promise<Pedido> =>
+  ejecutarMutacionChequesDal(
+    input.pedidoId,
+    input.expectedVersion,
+    (actual, chequesBase, directoCents) => {
+      const idx = chequesBase.findIndex((c) => c.id === input.chequeId);
+      if (idx === -1) {
+        throw new Error('Cheque no encontrado en el pedido.');
+      }
+      const target = chequesBase[idx]!;
+      const c = input.campos;
+
+      let nextMonto = target.monto;
+      if (c.monto !== undefined) {
+        const nuevoCents = toCents(c.monto);
+        if (nuevoCents <= 0) {
+          throw new Error('El monto del cheque debe ser mayor a $0.');
+        }
+        if (target.estado === 'ACREDITADO' && nuevoCents !== toCents(target.monto)) {
+          throw new Error('Revertí el cheque a Pendiente antes de modificar su monto.');
+        }
+        nextMonto = fromCents(nuevoCents);
+      }
+
+      const nextFechaRecepcion =
+        c.fechaRecepcion !== undefined ? c.fechaRecepcion.trim() : target.fechaRecepcion;
+      if (!ISO_DATE_REGEX.test(nextFechaRecepcion)) {
+        throw new Error('Fecha de recepción de cheque inválida.');
+      }
+      const nextFechaAcreditacion =
+        c.fechaAcreditacion !== undefined ? c.fechaAcreditacion.trim() : target.fechaAcreditacion;
+      if (!ISO_DATE_REGEX.test(nextFechaAcreditacion)) {
+        throw new Error('Fecha de acreditación de cheque inválida.');
+      }
+
+      const editado: ChequePedido = {
+        ...target,
+        monto: nextMonto,
+        tipo: c.tipo !== undefined ? (c.tipo === 'ECHEQ' ? 'ECHEQ' : 'FISICO') : target.tipo,
+        numeroCheque: c.numeroCheque !== undefined ? c.numeroCheque.trim() : target.numeroCheque,
+        banco: c.banco !== undefined ? c.banco.trim() : target.banco,
+        emisor: c.emisor !== undefined ? c.emisor.trim() : target.emisor,
+        fechaRecepcion: nextFechaRecepcion,
+        fechaAcreditacion: nextFechaAcreditacion,
+        observaciones: c.observaciones !== undefined ? c.observaciones.trim() : target.observaciones
+      };
+
+      const nextCheques = chequesBase.map((item, i) => (i === idx ? editado : item));
+      assertSinExcesoCheques(
+        directoCents,
+        nextCheques,
+        toCents(actual.totalFacturado),
+        'Los cheques superan el saldo restante del pedido'
+      );
+
+      const accion = `Editó cheque ${etiquetaChequeHistorial(editado)} (${formatARS(editado.monto)} · vence ${formatShortDate(editado.fechaAcreditacion)})`;
+
+      return {
+        nextCheques,
+        accionesHistorial: [accion],
+        applyDbOp: async (tx, nowDate) => {
+          await tx
+            .update(pedidoCheques)
+            .set({
+              monto: toNumericString(editado.monto),
+              tipo: editado.tipo,
+              numeroCheque: editado.numeroCheque,
+              banco: editado.banco,
+              emisor: editado.emisor,
+              fechaRecepcion: editado.fechaRecepcion,
+              fechaAcreditacion: editado.fechaAcreditacion,
+              observaciones: editado.observaciones,
+              updatedAt: nowDate
+            })
+            .where(and(eq(pedidoCheques.id, input.chequeId), eq(pedidoCheques.pedidoId, input.pedidoId)));
+        }
+      };
+    }
+  );
+
+export const eliminarChequePedidoDal = async (input: EliminarChequeInput): Promise<Pedido> =>
+  ejecutarMutacionChequesDal(
+    input.pedidoId,
+    input.expectedVersion,
+    (_actual, chequesBase) => {
+      const target = chequesBase.find((c) => c.id === input.chequeId);
+      if (!target) {
+        throw new Error('Cheque no encontrado en el pedido.');
+      }
+      if (target.estado === 'ACREDITADO') {
+        throw new Error('Revertí el cheque a Pendiente antes de eliminarlo.');
+      }
+      const nextCheques = chequesBase.filter((c) => c.id !== input.chequeId);
+      const accion = `Eliminó cheque ${etiquetaChequeHistorial(target)} (${formatARS(target.monto)})`;
+
+      return {
+        nextCheques,
+        accionesHistorial: [accion],
+        applyDbOp: async (tx) => {
+          await tx
+            .delete(pedidoCheques)
+            .where(and(eq(pedidoCheques.id, input.chequeId), eq(pedidoCheques.pedidoId, input.pedidoId)));
+        }
+      };
+    }
+  );

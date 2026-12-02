@@ -7,7 +7,8 @@ import {
   formatARS,
   formatARSCompacto,
   formatShortDate,
-  getDiasParaAcreditacionCheque
+  getDiasParaAcreditacionCheque,
+  resumirChequesPedido
 } from '@/lib/finanzas';
 import { isDepositoRole, type DrawerFocusTarget, type Pedido } from '@/lib/types';
 import { StatusPill } from './status-pill';
@@ -137,9 +138,20 @@ export function PedidosTable({
               pedidosFiltrados.map((p) => {
                 const faltaDefinir = p.faltantesVariante > 0;
                 const sinLineas = p.lineas.length === 0;
-                const esChequePendiente = p.medioPago === 'Cheque' && !p.chequeAcreditado;
+                const tieneMultiCheques = Array.isArray(p.cheques) && p.cheques.length > 0;
+                const resumenCheques = tieneMultiCheques ? resumirChequesPedido(p.cheques!) : null;
+                const esChequePendiente = tieneMultiCheques
+                  ? (resumenCheques?.cantidadPendientes ?? 0) > 0
+                  : p.medioPago === 'Cheque' && !p.chequeAcreditado;
                 const diasCheque = getDiasParaAcreditacionCheque(p);
-                const chequeAlCobro = esChequePendiente && diasCheque !== null && diasCheque <= 0;
+                const cantidadAlCobro = tieneMultiCheques
+                  ? (resumenCheques?.cantidadAlCobro ?? 0)
+                  : esChequePendiente && diasCheque !== null && diasCheque <= 0
+                    ? 1
+                    : 0;
+                const chequeAlCobro = cantidadAlCobro > 0;
+                const hayRechazadoConSaldo =
+                  tieneMultiCheques && (resumenCheques?.cantidadRechazados ?? 0) > 0 && p.saldoPendiente > 0.01;
                 const atrasado = esDespachoAtrasado(p);
                 const seleccionado = selectedIds.has(p.id);
                 const totalUnidades = p.lineas.reduce((acc, l) => acc + l.cantidadTotal, 0);
@@ -228,14 +240,20 @@ export function PedidosTable({
                           <div className="font-semibold text-[#111111] dark:text-[#F4F4F5]">{formatARS(p.totalFacturado)}</div>
                           <div className="text-xs text-zinc-400 dark:text-zinc-500 mt-0.5">
                             {esChequePendiente
-                              ? chequeAlCobro
-                                ? diasCheque === 0
-                                  ? 'Vence hoy'
-                                  : `Vencido hace ${Math.abs(diasCheque ?? 0)}d`
-                                : `Faltan ${diasCheque}d · ${formatShortDate(p.fechaAcreditacionCheque)}`
-                              : p.saldoPendiente > 0.01
-                                ? `Resta ${formatARSCompacto(p.saldoPendiente)}`
-                                : 'Cobrado'}
+                              ? tieneMultiCheques && resumenCheques && resumenCheques.cantidadPendientes > 1
+                                ? chequeAlCobro
+                                  ? `${cantidadAlCobro} de ${resumenCheques.cantidadPendientes} al cobro`
+                                  : `${resumenCheques.cantidadPendientes} cheques · próx. ${formatShortDate(resumenCheques.proximaFechaAcreditacion)}`
+                                : chequeAlCobro
+                                  ? diasCheque === 0
+                                    ? 'Vence hoy'
+                                    : `Vencido hace ${Math.abs(diasCheque ?? 0)}d`
+                                  : `Faltan ${diasCheque}d · ${formatShortDate(p.fechaAcreditacionCheque)}`
+                              : hayRechazadoConSaldo
+                                ? `${resumenCheques?.cantidadRechazados ?? 1} cheque rechazado`
+                                : p.saldoPendiente > 0.01
+                                  ? `Resta ${formatARSCompacto(p.saldoPendiente)}`
+                                  : 'Cobrado'}
                           </div>
                         </td>
 
@@ -246,12 +264,20 @@ export function PedidosTable({
                               <StatusPill tone={chequeAlCobro ? 'red' : 'amber'}>
                                 {esChequePendiente
                                   ? chequeAlCobro
-                                    ? 'Cheque al cobro'
-                                    : 'Pendiente · Cheque'
+                                    ? cantidadAlCobro > 1
+                                      ? `${cantidadAlCobro} cheques al cobro`
+                                      : 'Cheque al cobro'
+                                    : tieneMultiCheques && resumenCheques && resumenCheques.cantidadPendientes > 1
+                                      ? `Pendiente · ${resumenCheques.cantidadPendientes} ch.`
+                                      : 'Pendiente · Cheque'
                                   : 'Pendiente'}
                               </StatusPill>
                             )}
-                            {p.estadoPago === 'Falta pago' && <StatusPill tone="red">Falta pago</StatusPill>}
+                            {p.estadoPago === 'Falta pago' && (
+                              <StatusPill tone="red">
+                                {hayRechazadoConSaldo ? 'Falta pago · Rechazado' : 'Falta pago'}
+                              </StatusPill>
+                            )}
                           </div>
                         </td>
                       </>
@@ -369,7 +395,18 @@ export function PedidosTable({
                             Definir talle
                           </button>
                         ) : esAdmin && chequeAlCobro ? (
-                          confirmAcreditarId === p.id ? (
+                          cantidadAlCobro >= 2 ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onOpenDrawer(p.id, 'cheques')}
+                                className="px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 hover:bg-emerald-100/80 dark:bg-emerald-500/[0.12] dark:text-emerald-300 dark:border-emerald-500/25 dark:hover:bg-emerald-500/20 transition-colors"
+                              >
+                                Acreditar ({cantidadAlCobro})
+                              </button>
+                              {!sinLineas && <HojaIconButton pedido={p} />}
+                            </>
+                          ) : confirmAcreditarId === p.id ? (
                             <div className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 dark:bg-emerald-500/15 dark:border-emerald-500/30 px-2.5 py-1 text-[11px]">
                               <span className="text-emerald-800 dark:text-emerald-200 font-medium mr-0.5">
                                 ¿Acreditar?

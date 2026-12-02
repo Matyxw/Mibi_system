@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS public.pedidos (
   total_facturado_override NUMERIC(14,2) NULL CHECK (total_facturado_override IS NULL OR total_facturado_override >= 0),
   medio_pago TEXT NOT NULL DEFAULT 'Sin pagar' CHECK (medio_pago IN ('Transferencia / Efectivo', 'Cheque', 'Sin pagar')),
   monto_abonado NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (monto_abonado >= 0 AND monto_abonado <= total_facturado),
+  monto_abonado_directo NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (monto_abonado_directo >= 0),
   monto_cheque NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (monto_cheque >= 0 AND monto_abonado + monto_cheque <= total_facturado),
   cheque_acreditado BOOLEAN NOT NULL DEFAULT false,
   fecha_recepcion_cheque DATE,
@@ -90,6 +91,79 @@ ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS created_by UUID NULL REFEREN
 ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS incidencia_deposito TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS incidencia_at TIMESTAMPTZ NULL;
 ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS incidencia_por TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS monto_abonado_directo NUMERIC(14,2) NOT NULL DEFAULT 0;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'pedidos_monto_abonado_directo_check'
+  ) THEN
+    ALTER TABLE public.pedidos
+      ADD CONSTRAINT pedidos_monto_abonado_directo_check
+      CHECK (monto_abonado_directo >= 0);
+  END IF;
+END $$;
+
+-- 3B. CHEQUES INDIVIDUALES POR PEDIDO (SOPORTE MÚLTIPLES CHEQUES + ECHEQ)
+CREATE TABLE IF NOT EXISTS public.pedido_cheques (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  pedido_id UUID NOT NULL REFERENCES public.pedidos(id) ON DELETE CASCADE,
+  monto NUMERIC(14,2) NOT NULL CHECK (monto > 0),
+  tipo TEXT NOT NULL DEFAULT 'FISICO' CHECK (tipo IN ('FISICO', 'ECHEQ')),
+  numero_cheque TEXT NOT NULL DEFAULT '',
+  banco TEXT NOT NULL DEFAULT '',
+  emisor TEXT NOT NULL DEFAULT '',
+  fecha_recepcion DATE NOT NULL,
+  fecha_acreditacion DATE NOT NULL,
+  estado TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE', 'ACREDITADO', 'RECHAZADO')),
+  acreditado_at TIMESTAMPTZ NULL,
+  motivo_rechazo TEXT NOT NULL DEFAULT '',
+  observaciones TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Migración idempotente de datos históricos existentes (ej. #0008 y #0018)
+UPDATE public.pedidos p
+SET monto_abonado_directo = p.monto_abonado
+WHERE p.monto_abonado_directo = 0
+  AND p.monto_abonado > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM public.pedido_cheques pc WHERE pc.pedido_id = p.id
+  );
+
+INSERT INTO public.pedido_cheques (
+  pedido_id,
+  monto,
+  tipo,
+  numero_cheque,
+  banco,
+  emisor,
+  fecha_recepcion,
+  fecha_acreditacion,
+  estado,
+  acreditado_at,
+  motivo_rechazo,
+  observaciones
+)
+SELECT
+  p.id,
+  p.monto_cheque,
+  'FISICO',
+  '',
+  '',
+  '',
+  COALESCE(p.fecha_recepcion_cheque, p.fecha_pedido),
+  COALESCE(p.fecha_acreditacion_cheque, (p.fecha_pedido + INTERVAL '30 days')::date),
+  CASE WHEN p.cheque_acreditado THEN 'ACREDITADO' ELSE 'PENDIENTE' END,
+  CASE WHEN p.cheque_acreditado THEN p.updated_at ELSE NULL END,
+  '',
+  COALESCE(p.detalle_cheque, '')
+FROM public.pedidos p
+WHERE p.monto_cheque > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM public.pedido_cheques pc WHERE pc.pedido_id = p.id
+  );
 
 -- 4. LÍNEAS DESGLOSADAS DE PEDIDO
 CREATE TABLE IF NOT EXISTS public.pedido_lineas (
@@ -193,6 +267,8 @@ CREATE INDEX IF NOT EXISTS idx_pedidos_created_by ON public.pedidos (created_by)
 CREATE INDEX IF NOT EXISTS idx_productos_custom_activo ON public.productos_custom (activo, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_pedido_asignaciones_usuario_id ON public.pedido_asignaciones (usuario_id);
 CREATE INDEX IF NOT EXISTS idx_pedido_asignaciones_pedido_id ON public.pedido_asignaciones (pedido_id);
+CREATE INDEX IF NOT EXISTS idx_pedido_cheques_pedido_id ON public.pedido_cheques (pedido_id);
+CREATE INDEX IF NOT EXISTS idx_pedido_cheques_estado_fecha ON public.pedido_cheques (estado, fecha_acreditacion);
 
 -- 8. LOCKDOWN TOTAL DE LA API PÚBLICA DE SUPABASE (MODO BÚNKER)
 ALTER TABLE public.usuarios ENABLE ROW LEVEL SECURITY;
@@ -207,7 +283,10 @@ ALTER TABLE public.productos_custom ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.productos_custom FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.pedido_asignaciones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pedido_asignaciones FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.pedido_cheques ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pedido_cheques FORCE ROW LEVEL SECURITY;
 
+REVOKE ALL ON TABLE public.pedido_cheques FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;

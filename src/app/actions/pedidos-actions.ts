@@ -4,10 +4,15 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { AuthError, requireAdmin, requireSession } from '@/lib/dal/auth';
 import {
+  acreditarChequesVencidosPedidoDal,
   actualizarArticulosPedidoDal,
+  actualizarEstadoChequeDal,
+  agregarChequesPedidoDal,
   batchUpdatePedidosDal,
   ConflictError,
   crearPedidoDal,
+  editarChequePedidoDal,
+  eliminarChequePedidoDal,
   enviarPedidosACuentasDal,
   importarPedidosHistoricosDal,
   listarPedidosDal,
@@ -67,6 +72,17 @@ const ActualizarArticulosSchema = z.object({
   confirmarSobreDespachado: z.boolean().optional()
 });
 
+const ChequeInputSchema = z.object({
+  monto: z.number().positive('Cada cheque debe tener un monto mayor a $0.'),
+  tipo: z.enum(['FISICO', 'ECHEQ']),
+  numeroCheque: z.string().max(60),
+  banco: z.string().max(80),
+  emisor: z.string().max(120),
+  fechaRecepcion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha de recepción inválida.'),
+  fechaAcreditacion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha de acreditación inválida.'),
+  observaciones: z.string().max(300)
+});
+
 const CrearPedidoSchema = z.object({
   cliente: z.string().trim().min(1, 'Ingresá el nombre del cliente o negocio.').max(200),
   vendedor: z.string().trim().min(1).max(80),
@@ -77,10 +93,12 @@ const CrearPedidoSchema = z.object({
   descuentoPorc: z.number().min(0).max(100),
   medioPago: z.enum(['Transferencia / Efectivo', 'Cheque', 'Sin pagar']),
   montoAbonado: z.number().min(0),
+  montoAbonadoDirecto: z.number().min(0).optional(),
   montoCheque: z.number().min(0),
   fechaRecepcionCheque: z.string().max(20),
   fechaAcreditacionCheque: z.string().max(20),
   detalleCheque: z.string().max(200),
+  cheques: z.array(ChequeInputSchema).max(60).optional(),
   lineas: z.array(LineaSchema).min(1, 'Cargá al menos un artículo.')
 });
 
@@ -96,6 +114,7 @@ const PatchPedidoSchema = z.object({
     descuentoPorc: z.number().min(0).max(100).optional(),
     medioPago: z.enum(['Transferencia / Efectivo', 'Cheque', 'Sin pagar']).optional(),
     montoAbonado: z.number().min(0).optional(),
+    montoAbonadoDirecto: z.number().min(0).optional(),
     montoCheque: z.number().min(0).optional(),
     chequeAcreditado: z.boolean().optional(),
     fechaRecepcionCheque: z.string().max(20).optional(),
@@ -110,6 +129,38 @@ const PatchPedidoSchema = z.object({
     observaciones: z.string().max(1000).optional(),
     lineas: z.array(LineaSchema).optional()
   })
+});
+
+const AgregarChequesSchema = z.object({
+  pedidoId: z.string().min(1),
+  expectedVersion: z.number().int().positive(),
+  cheques: z.array(ChequeInputSchema).min(1, 'Ingresá al menos un cheque.').max(60)
+});
+
+const ActualizarEstadoChequeSchema = z.object({
+  pedidoId: z.string().min(1),
+  chequeId: z.string().min(1),
+  expectedVersion: z.number().int().positive(),
+  accion: z.enum(['ACREDITAR', 'REVERTIR_PENDIENTE', 'RECHAZAR']),
+  motivoRechazo: z.string().max(300).optional()
+});
+
+const AcreditarChequesVencidosSchema = z.object({
+  pedidoId: z.string().min(1),
+  expectedVersion: z.number().int().positive()
+});
+
+const EditarChequeSchema = z.object({
+  pedidoId: z.string().min(1),
+  chequeId: z.string().min(1),
+  expectedVersion: z.number().int().positive(),
+  campos: ChequeInputSchema.partial()
+});
+
+const EliminarChequeSchema = z.object({
+  pedidoId: z.string().min(1),
+  chequeId: z.string().min(1),
+  expectedVersion: z.number().int().positive()
 });
 
 const BatchActionSchema = z.object({
@@ -416,4 +467,82 @@ export async function reiniciarSistemaAction(): Promise<ActionResponse<{ ok: tru
   } catch (err) {
     return { ok: false, error: toActionError(err, 'No se pudo reiniciar el sistema.') };
   }
+}
+
+async function runAdminChequeMutation<TSchema extends z.ZodTypeAny>(
+  schema: TSchema,
+  raw: unknown,
+  handler: (data: z.infer<TSchema>) => Promise<Pedido>,
+  fallbackError: string
+): Promise<ActionResponse<Pedido>> {
+  try {
+    await requireAdmin();
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? 'Datos inválidos de cheque.' };
+    }
+    const pedido = await handler(parsed.data);
+    revalidatePath('/');
+    return { ok: true, data: pedido };
+  } catch (err) {
+    if (err instanceof ConflictError) {
+      return { ok: false, conflict: true, error: err.message };
+    }
+    return { ok: false, error: toActionError(err, fallbackError) };
+  }
+}
+
+export async function agregarChequesPedidoAction(
+  raw: z.infer<typeof AgregarChequesSchema>
+): Promise<ActionResponse<Pedido>> {
+  return runAdminChequeMutation(
+    AgregarChequesSchema,
+    raw,
+    agregarChequesPedidoDal,
+    'No se pudieron agregar los cheques.'
+  );
+}
+
+export async function actualizarEstadoChequeAction(
+  raw: z.infer<typeof ActualizarEstadoChequeSchema>
+): Promise<ActionResponse<Pedido>> {
+  return runAdminChequeMutation(
+    ActualizarEstadoChequeSchema,
+    raw,
+    actualizarEstadoChequeDal,
+    'No se pudo actualizar el estado del cheque.'
+  );
+}
+
+export async function acreditarChequesVencidosPedidoAction(
+  raw: z.infer<typeof AcreditarChequesVencidosSchema>
+): Promise<ActionResponse<Pedido>> {
+  return runAdminChequeMutation(
+    AcreditarChequesVencidosSchema,
+    raw,
+    acreditarChequesVencidosPedidoDal,
+    'No se pudieron acreditar los cheques vencidos.'
+  );
+}
+
+export async function editarChequePedidoAction(
+  raw: z.infer<typeof EditarChequeSchema>
+): Promise<ActionResponse<Pedido>> {
+  return runAdminChequeMutation(
+    EditarChequeSchema,
+    raw,
+    editarChequePedidoDal,
+    'No se pudo editar el cheque.'
+  );
+}
+
+export async function eliminarChequePedidoAction(
+  raw: z.infer<typeof EliminarChequeSchema>
+): Promise<ActionResponse<Pedido>> {
+  return runAdminChequeMutation(
+    EliminarChequeSchema,
+    raw,
+    eliminarChequePedidoDal,
+    'No se pudo eliminar el cheque.'
+  );
 }

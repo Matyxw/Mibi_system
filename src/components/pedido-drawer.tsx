@@ -24,18 +24,18 @@ import {
 import type { EnviarCuentasResult } from '@/lib/dal/pedidos';
 import { normalizarTexto, resolverLinea } from '@/lib/excel-parser';
 import {
-  addDaysISO,
   formatARS,
   formatARSCompacto,
   formatShortDate,
   fromCents,
-  getTodayISO,
   recalcularPedido,
+  resumirChequesPedido,
   round2,
   toCents
 } from '@/lib/finanzas';
 import {
   isDepositoRole,
+  type ChequeInput,
   type DrawerFocusTarget,
   type EstadoArmado,
   type EstadoEnvio,
@@ -53,6 +53,7 @@ import {
   generarMensajeDespachoWhatsApp,
   generarMensajeWhatsApp
 } from '@/lib/whatsapp';
+import { ChequesEditor } from './cheques-editor';
 import { MibiLogo } from './mibi-logo';
 import { StatusPill } from './status-pill';
 
@@ -60,10 +61,7 @@ interface DrawerDraft {
   cliente: string;
   whatsapp: string;
   descuentoPorc: string;
-  montoAbonado: string;
-  fechaRecepcionCheque: string;
-  fechaAcreditacionCheque: string;
-  detalleCheque: string;
+  montoAbonadoDirecto: string;
   transporte: string;
   nroSeguimiento: string;
   observaciones: string;
@@ -87,6 +85,16 @@ interface PedidoDrawerProps {
     expectedVersion?: number
   ) => Promise<boolean>;
   onConfirmarAcreditacion: (pedido: Pedido) => Promise<void>;
+  onAgregarCheques: (pedido: Pedido, cheques: ChequeInput[]) => Promise<boolean>;
+  onActualizarEstadoCheque: (
+    pedido: Pedido,
+    chequeId: string,
+    accion: 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
+    motivoRechazo?: string
+  ) => Promise<boolean>;
+  onAcreditarChequesVencidos: (pedido: Pedido) => Promise<boolean>;
+  onEditarCheque: (pedido: Pedido, chequeId: string, campos: Partial<ChequeInput>) => Promise<boolean>;
+  onEliminarCheque: (pedido: Pedido, chequeId: string) => Promise<boolean>;
   onResolverLinea: (pedido: Pedido, idLinea: string, cantidades: number[]) => Promise<boolean>;
   onActualizarArticulos: (params: {
     pedidoId: string;
@@ -136,6 +144,11 @@ export function PedidoDrawer({
   onClose,
   onPatch,
   onConfirmarAcreditacion,
+  onAgregarCheques,
+  onActualizarEstadoCheque,
+  onAcreditarChequesVencidos,
+  onEditarCheque,
+  onEliminarCheque,
   onResolverLinea,
   onActualizarArticulos,
   onExportarHojaDeposito,
@@ -155,18 +168,16 @@ export function PedidoDrawer({
   const [resolucionesManual, setResolucionesManual] = useState<Record<string, string[]>>({});
   const [editandoLineaId, setEditandoLineaId] = useState<string | null>(null);
   const [editandoPago, setEditandoPago] = useState<boolean>(false);
-  const [cambiandoFormaCheque, setCambiandoFormaCheque] = useState<boolean>(false);
   const [confirmArmadoDestino, setConfirmArmadoDestino] = useState<EstadoArmado | null>(null);
   const [saveState, setSaveState] = useState<Partial<Record<SaveSection, SaveStatus>>>({});
+
+  const directoInicial = pedido.montoAbonadoDirecto ?? pedido.montoAbonado;
 
   const [draft, setDraft] = useState<DrawerDraft>({
     cliente: pedido.cliente,
     whatsapp: pedido.whatsapp,
     descuentoPorc: String(pedido.descuentoPorc),
-    montoAbonado: String(pedido.montoAbonado),
-    fechaRecepcionCheque: pedido.fechaRecepcionCheque,
-    fechaAcreditacionCheque: pedido.fechaAcreditacionCheque,
-    detalleCheque: pedido.detalleCheque,
+    montoAbonadoDirecto: String(directoInicial),
     transporte: pedido.transporte,
     nroSeguimiento: pedido.nroSeguimiento,
     observaciones: pedido.observaciones
@@ -206,6 +217,7 @@ export function PedidoDrawer({
   const firstTalleInputRef = useRef<HTMLInputElement | null>(null);
   const transporteInputRef = useRef<HTMLInputElement | null>(null);
   const derivacionSectionRef = useRef<HTMLDivElement | null>(null);
+  const chequesSectionRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   const cuentasDeposito = useMemo(
@@ -236,7 +248,6 @@ export function PedidoDrawer({
     setMenuMasAbierto(false);
     setEditandoLineaId(null);
     setEditandoPago(false);
-    setCambiandoFormaCheque(false);
     setConfirmArmadoDestino(null);
     setRequiereConfirmSinPago(false);
     setMostrarIncidenciaForm(false);
@@ -274,6 +285,8 @@ export function PedidoDrawer({
         transporteInputRef.current?.focus();
       } else if (focusTarget === 'derivacion') {
         derivacionSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else if (focusTarget === 'cheques') {
+        chequesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }, 60);
     return () => window.clearTimeout(t);
@@ -301,10 +314,7 @@ export function PedidoDrawer({
       cliente: pedido.cliente,
       whatsapp: pedido.whatsapp,
       descuentoPorc: String(pedido.descuentoPorc),
-      montoAbonado: String(pedido.montoAbonado),
-      fechaRecepcionCheque: pedido.fechaRecepcionCheque,
-      fechaAcreditacionCheque: pedido.fechaAcreditacionCheque,
-      detalleCheque: pedido.detalleCheque,
+      montoAbonadoDirecto: String(pedido.montoAbonadoDirecto ?? pedido.montoAbonado),
       transporte: pedido.transporte,
       nroSeguimiento: pedido.nroSeguimiento,
       observaciones: pedido.observaciones
@@ -315,10 +325,8 @@ export function PedidoDrawer({
     pedido.cliente,
     pedido.whatsapp,
     pedido.descuentoPorc,
+    pedido.montoAbonadoDirecto,
     pedido.montoAbonado,
-    pedido.fechaRecepcionCheque,
-    pedido.fechaAcreditacionCheque,
-    pedido.detalleCheque,
     pedido.transporte,
     pedido.nroSeguimiento,
     pedido.observaciones
@@ -688,14 +696,23 @@ export function PedidoDrawer({
     const prevChequeCents = toCents(pedido.montoCheque);
     const saldoAFavor = prevAbonadoCents > nuevoTotalCents ? fromCents(prevAbonadoCents - nuevoTotalCents) : 0;
 
-    let diffCheque = 0;
-    if (pedido.medioPago === 'Cheque' && !pedido.chequeAcreditado && prevChequeCents > 0) {
-      const cubiertoCents = prevAbonadoCents + prevChequeCents;
-      if (cubiertoCents > nuevoTotalCents) {
-        const nuevoChequeCents = Math.max(0, nuevoTotalCents - Math.min(prevAbonadoCents, nuevoTotalCents));
-        diffCheque = fromCents(Math.max(0, prevChequeCents - nuevoChequeCents));
-      }
-    }
+    const tieneMultiCheques = Array.isArray(pedido.cheques) && pedido.cheques.length > 0;
+    const pendientesCents = tieneMultiCheques
+      ? (pedido.cheques ?? []).reduce(
+          (acc, c) => (c.estado === 'PENDIENTE' ? acc + toCents(c.monto) : acc),
+          0
+        )
+      : pedido.medioPago === 'Cheque' && !pedido.chequeAcreditado
+        ? prevChequeCents
+        : 0;
+    const saldoDisponibleParaPendientesCents = Math.max(
+      0,
+      nuevoTotalCents - Math.min(prevAbonadoCents, nuevoTotalCents)
+    );
+    const diffCheque =
+      pendientesCents > saldoDisponibleParaPendientesCents
+        ? fromCents(pendientesCents - saldoDisponibleParaPendientesCents)
+        : 0;
 
     const unidadesNuevas = lineasEdicion.reduce((acc, l) => acc + l.cantidadTotal, 0);
     const pasoAPendiente =
@@ -710,6 +727,8 @@ export function PedidoDrawer({
       deltaTotalCents: nuevoTotalCents - prevTotalCents,
       saldoAFavor,
       diffCheque,
+      pendientesTotal: fromCents(pendientesCents),
+      saldoDisponiblePendientes: fromCents(saldoDisponibleParaPendientesCents),
       pasoAPendiente
     };
   }, [editandoArticulos, pedido, lineasEdicion, totalUnidades]);
@@ -1600,7 +1619,7 @@ export function PedidoDrawer({
               )}
 
               {!esDeposito && (
-                <div className="pt-5 border-t border-zinc-200/70 dark:border-[#26262B] space-y-3">
+                <div ref={chequesSectionRef} className="pt-5 border-t border-zinc-200/70 dark:border-[#26262B] space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
@@ -1617,357 +1636,315 @@ export function PedidoDrawer({
                     )}
                   </div>
 
-                  <div className="bg-[#FAFAFA] dark:bg-[#1B1B1F] rounded-2xl border border-zinc-200/80 dark:border-[#26262B] p-4 space-y-1.5 text-xs tabular-nums">
-                    <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
-                      <span>Subtotal Neto</span>
-                      <span>{formatARS(pedido.subtotalNeto)}</span>
-                    </div>
-                    {pedido.descuentoPorc > 0 && (
-                      <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
-                        <span>Descuento ({pedido.descuentoPorc}%)</span>
-                        <span>-{formatARS(pedido.montoDescuento)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
-                      <span>Base Imponible (Total B)</span>
-                      <span>{formatARS(pedido.baseImponible)}</span>
-                    </div>
-                    <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
-                      <span>IVA 21%</span>
-                      <span>{formatARS(pedido.iva21)}</span>
-                    </div>
-                    <div className="flex justify-between font-semibold text-sm text-[#111111] dark:text-[#F4F4F5] pt-1.5 border-t border-zinc-200/70 dark:border-[#26262B]">
-                      <span>Total Facturado</span>
-                      <span>{formatARS(pedido.totalFacturado)}</span>
-                    </div>
-                    <div className="flex justify-between text-emerald-700 dark:text-emerald-400 font-medium">
-                      <span>Cobrado en mano</span>
-                      <span>{formatARS(pedido.montoAbonado)}</span>
-                    </div>
-                    <div className="flex justify-between text-zinc-700 dark:text-zinc-300 font-medium">
-                      <span>Saldo pendiente</span>
-                      <span>{formatARS(pedido.saldoPendiente)}</span>
-                    </div>
-                  </div>
+                  {(() => {
+                    const tieneChequesList = Array.isArray(pedido.cheques) && pedido.cheques.length > 0;
+                    const resCh = tieneChequesList ? resumirChequesPedido(pedido.cheques!) : null;
+                    const cantAcred = resCh?.cantidadAcreditados ?? 0;
+                    const cantPend = resCh?.cantidadPendientes ?? 0;
+                    const directoActual = pedido.montoAbonadoDirecto ?? pedido.montoAbonado;
+                    const busyChequeAction =
+                      Array.from(pendingKeys).find(
+                        (k) => k.startsWith('cheques:') && k.endsWith(`:${pedido.id}`)
+                      ) ??
+                      (busyAcreditar ? `acreditar:${pedido.id}` : null);
 
-                  {esAdmin ? (
-                    pedido.estadoPago === 'Pagado' && !editandoPago ? (
-                      <div className="flex items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200/80 dark:bg-emerald-500/10 dark:border-emerald-500/25 rounded-xl px-3.5 py-2.5 text-xs">
-                        <span className="font-medium text-emerald-800 dark:text-emerald-300">
-                          Pagado al 100% · Cobrado en mano ({formatARS(pedido.montoAbonado)})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setEditandoPago(true)}
-                          className="text-[11px] font-medium text-emerald-900 dark:text-emerald-200 underline underline-offset-2 shrink-0"
-                        >
-                          Editar pago
-                        </button>
-                      </div>
-                    ) : pedido.medioPago === 'Cheque' && !pedido.chequeAcreditado && !cambiandoFormaCheque ? (
-                      <div className="space-y-3 text-xs">
-                        <button
-                          type="button"
-                          disabled={busyAcreditar}
-                          onClick={() => void onConfirmarAcreditacion(pedido)}
-                          className="w-full py-2.5 rounded-full text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-40"
-                        >
-                          {busyAcreditar
-                            ? 'Acreditando...'
-                            : `Acreditar cheque (${formatARSCompacto(pedido.montoCheque || pedido.saldoPendiente)}) → Pasar a Pagado`}
-                        </button>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                          <div>
-                            <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                              Recepción cheque
-                            </label>
-                            <input
-                              type="date"
-                              value={draft.fechaRecepcionCheque}
-                              onChange={(e) => {
-                                const rec = e.target.value;
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  fechaRecepcionCheque: rec,
-                                  ...(rec ? { fechaAcreditacionCheque: addDaysISO(rec, 30) } : {})
-                                }));
-                              }}
-                              onBlur={() => {
-                                const f = draft.fechaRecepcionCheque;
-                                if (f && f !== pedido.fechaRecepcionCheque) {
-                                  void patchConEstado(
-                                    'pagos',
-                                    { fechaRecepcionCheque: f },
-                                    `Actualizó recepción de cheque a ${formatShortDate(f)} (+30d)`
-                                  );
-                                }
-                              }}
-                              className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums"
-                            />
+                    return (
+                      <>
+                        <div className="bg-[#FAFAFA] dark:bg-[#1B1B1F] rounded-2xl border border-zinc-200/80 dark:border-[#26262B] p-4 space-y-1.5 text-xs tabular-nums">
+                          <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                            <span>Subtotal Neto</span>
+                            <span>{formatARS(pedido.subtotalNeto)}</span>
                           </div>
-                          <div>
-                            <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                              Vencimiento (+30d)
-                            </label>
-                            <input
-                              type="date"
-                              value={draft.fechaAcreditacionCheque}
-                              onChange={(e) =>
-                                setDraft((prev) => ({ ...prev, fechaAcreditacionCheque: e.target.value }))
-                              }
-                              onBlur={() => {
-                                const f = draft.fechaAcreditacionCheque;
-                                if (f && f !== pedido.fechaAcreditacionCheque) {
-                                  void patchConEstado(
-                                    'pagos',
-                                    { fechaAcreditacionCheque: f },
-                                    `Actualizó vencimiento de cheque a ${formatShortDate(f)}`
-                                  );
-                                }
-                              }}
-                              className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums"
-                            />
+                          {pedido.descuentoPorc > 0 && (
+                            <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                              <span>Descuento ({pedido.descuentoPorc}%)</span>
+                              <span>-{formatARS(pedido.montoDescuento)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                            <span>Base Imponible (Total B)</span>
+                            <span>{formatARS(pedido.baseImponible)}</span>
                           </div>
-                          <div>
-                            <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                              Detalle cheque
-                            </label>
-                            <input
-                              type="text"
-                              value={draft.detalleCheque}
-                              onChange={(e) => setDraft((prev) => ({ ...prev, detalleCheque: e.target.value }))}
-                              onBlur={() => {
-                                const d = draft.detalleCheque.trim();
-                                if (d !== pedido.detalleCheque) {
-                                  void patchConEstado(
-                                    'pagos',
-                                    { detalleCheque: d },
-                                    'Actualizó detalle de cheque'
-                                  );
-                                }
-                              }}
-                              placeholder="Banco / N.º"
-                              className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
-                            />
+                          <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                            <span>IVA 21%</span>
+                            <span>{formatARS(pedido.iva21)}</span>
                           </div>
+                          <div className="flex justify-between font-semibold text-sm text-[#111111] dark:text-[#F4F4F5] pt-1.5 border-t border-zinc-200/70 dark:border-[#26262B]">
+                            <span>Total Facturado</span>
+                            <span>{formatARS(pedido.totalFacturado)}</span>
+                          </div>
+                          <div className="flex justify-between text-emerald-700 dark:text-emerald-400 font-medium">
+                            <span>Cobrado en mano</span>
+                            <span>{formatARS(pedido.montoAbonado)}</span>
+                          </div>
+                          {(cantPend > 0 || pedido.montoCheque > 0) && (
+                            <div className="flex justify-between text-amber-700 dark:text-amber-400 font-medium">
+                              <span>
+                                En cheques pendientes{cantPend > 0 ? ` (${cantPend})` : ''}
+                              </span>
+                              <span>{formatARS(pedido.montoCheque)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between text-zinc-700 dark:text-zinc-300 font-medium">
+                            <span>Saldo pendiente</span>
+                            <span>{formatARS(pedido.saldoPendiente)}</span>
+                          </div>
+                          {pedido.deudaSinRespaldo > 0.01 && pedido.montoCheque > 0 && (
+                            <div className="flex justify-between text-red-600 dark:text-red-400 font-medium">
+                              <span>Sin cubrir por cheques</span>
+                              <span>{formatARS(pedido.deudaSinRespaldo)}</span>
+                            </div>
+                          )}
                         </div>
 
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => setCambiandoFormaCheque(true)}
-                            className="text-[11px] text-zinc-500 hover:text-[#111111] dark:text-zinc-400 dark:hover:text-[#F4F4F5] underline underline-offset-2"
-                          >
-                            Cambiar forma de pago
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-3 text-xs">
-                        {editandoPago && pedido.estadoPago === 'Pagado' && (
-                          <div className="flex justify-end">
-                            <button
-                              type="button"
-                              onClick={() => setEditandoPago(false)}
-                              className="text-[11px] text-zinc-500 hover:text-[#111111] dark:text-zinc-400 dark:hover:text-[#F4F4F5] underline underline-offset-2"
-                            >
-                              Ocultar edición de pago
-                            </button>
-                          </div>
-                        )}
-
-                        <div className="grid grid-cols-3 p-1 rounded-xl bg-zinc-100 dark:bg-[#1B1B1F] border border-zinc-200/70 dark:border-[#26262B] gap-1">
-                          {(['Sin pagar', 'Transferencia / Efectivo', 'Cheque'] as const).map((m) => (
-                            <button
-                              key={m}
-                              type="button"
-                              onClick={() => {
-                                setCambiandoFormaCheque(false);
-                                if (m === 'Transferencia / Efectivo') {
-                                  void patchConEstado(
-                                    'pagos',
-                                    {
-                                      medioPago: m,
-                                      montoAbonado: pedido.totalFacturado,
-                                      montoCheque: 0,
-                                      chequeAcreditado: true
-                                    },
-                                    'Marcó pago completo (Transferencia / Efectivo)'
-                                  ).then((ok) => {
-                                    if (ok) setEditandoPago(false);
-                                  });
-                                } else if (m === 'Cheque') {
-                                  const hoy = getTodayISO();
-                                  void patchConEstado(
-                                    'pagos',
-                                    {
-                                      medioPago: 'Cheque',
-                                      chequeAcreditado: false,
-                                      montoCheque: round2(pedido.totalFacturado - pedido.montoAbonado),
-                                      fechaRecepcionCheque: pedido.fechaRecepcionCheque || hoy,
-                                      fechaAcreditacionCheque:
-                                        pedido.fechaAcreditacionCheque || addDaysISO(hoy, 30)
-                                    },
-                                    'Registró pago con Cheque (30 días)'
-                                  );
-                                } else {
-                                  void patchConEstado(
-                                    'pagos',
-                                    {
-                                      medioPago: 'Sin pagar',
-                                      montoAbonado: 0,
-                                      montoCheque: 0,
-                                      chequeAcreditado: false
-                                    },
-                                    'Pasó estado de pago a Sin pagar'
-                                  );
-                                }
-                              }}
-                              className={`min-h-[36px] px-2 rounded-lg text-[11px] font-medium transition-colors ${
-                                pedido.medioPago === m
-                                  ? 'bg-white text-[#111111] dark:bg-[#2A2A32] dark:text-white shadow-sm'
-                                  : 'text-zinc-600 hover:text-[#111111] dark:text-zinc-400 dark:hover:text-[#F4F4F5]'
-                              }`}
-                            >
-                              {m === 'Transferencia / Efectivo' ? 'Pago / Seña' : m}
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <div className="flex items-center justify-between gap-1 mb-1">
-                              <label className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                Monto abonado ($)
-                              </label>
-                              {pedido.saldoPendiente > 0.01 && (
-                                <div className="flex items-center gap-1">
+                        {esAdmin ? (
+                          pedido.estadoPago === 'Pagado' && !editandoPago ? (
+                            <div className="flex items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200/80 dark:bg-emerald-500/10 dark:border-emerald-500/25 rounded-xl px-3.5 py-2.5 text-xs">
+                              <div className="min-w-0">
+                                <span className="font-medium text-emerald-800 dark:text-emerald-300 block">
+                                  Pagado al 100% · Cobrado en mano ({formatARS(pedido.montoAbonado)})
+                                </span>
+                                {cantAcred > 0 && (
+                                  <span className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                                    Incluye {cantAcred} {cantAcred === 1 ? 'cheque acreditado' : 'cheques acreditados'} ({formatARS(resCh?.montoAcreditado ?? 0)})
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setEditandoPago(true)}
+                                className="text-[11px] font-medium text-emerald-900 dark:text-emerald-200 underline underline-offset-2 shrink-0"
+                              >
+                                {tieneChequesList ? 'Ver cheques / Editar' : 'Editar pago'}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="space-y-4 text-xs">
+                              {editandoPago && pedido.estadoPago === 'Pagado' && (
+                                <div className="flex justify-end">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setDraft((prev) => ({
-                                        ...prev,
-                                        montoAbonado: String(pedido.totalFacturado)
-                                      }));
-                                      void patchConEstado(
-                                        'pagos',
-                                        {
-                                          medioPago: 'Transferencia / Efectivo',
-                                          chequeAcreditado: true,
-                                          montoAbonado: pedido.totalFacturado,
-                                          montoCheque: 0
-                                        },
-                                        `Saldó resto (${formatARS(pedido.totalFacturado)})`
-                                      );
-                                    }}
-                                    className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+                                    onClick={() => setEditandoPago(false)}
+                                    className="text-[11px] text-zinc-500 hover:text-[#111111] dark:text-zinc-400 dark:hover:text-[#F4F4F5] underline underline-offset-2"
                                   >
-                                    Saldar resto
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const mitad = round2(pedido.totalFacturado / 2);
-                                      setDraft((prev) => ({ ...prev, montoAbonado: String(mitad) }));
-                                      void patchConEstado(
-                                        'pagos',
-                                        {
-                                          ...(pedido.medioPago === 'Sin pagar'
-                                            ? { medioPago: 'Transferencia / Efectivo' }
-                                            : {}),
-                                          montoAbonado: mitad
-                                        },
-                                        `Registró seña 50% (${formatARS(mitad)})`
-                                      );
-                                    }}
-                                    className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-200/80 hover:bg-zinc-200/80 dark:bg-[#141417] dark:text-zinc-300 dark:border-[#2E2E35]"
-                                  >
-                                    50%
+                                    Ocultar edición de pago
                                   </button>
                                 </div>
                               )}
-                            </div>
-                            <input
-                              type="number"
-                              min={0}
-                              max={pedido.totalFacturado}
-                              step="0.01"
-                              value={draft.montoAbonado}
-                              onWheel={(e) => e.currentTarget.blur()}
-                              onChange={(e) => setDraft((prev) => ({ ...prev, montoAbonado: e.target.value }))}
-                              onBlur={() => {
-                                const val = Math.max(
-                                  0,
-                                  Math.min(pedido.totalFacturado, parseFloat(draft.montoAbonado) || 0)
-                                );
-                                if (Math.abs(val - pedido.montoAbonado) > 0.005) {
-                                  void patchConEstado(
-                                    'pagos',
-                                    {
-                                      montoAbonado: round2(val),
-                                      ...(val > 0 && pedido.medioPago === 'Sin pagar'
-                                        ? { medioPago: 'Transferencia / Efectivo' }
-                                        : {})
-                                    },
-                                    `Actualizó monto abonado a ${formatARS(val)}`
-                                  );
-                                }
-                              }}
-                              className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums"
-                            />
-                          </div>
 
-                          <div>
-                            <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                              Descuento (%)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.5"
-                              disabled={pedido.lineas.length === 0}
-                              value={draft.descuentoPorc}
-                              onWheel={(e) => e.currentTarget.blur()}
-                              onChange={(e) => setDraft((prev) => ({ ...prev, descuentoPorc: e.target.value }))}
-                              onBlur={() => {
-                                if (pedido.lineas.length === 0) {
-                                  onNotify('Los pedidos históricos sin detalle mantienen su total importado.', 'amber');
-                                  return;
-                                }
-                                const val = Math.max(0, Math.min(100, parseFloat(draft.descuentoPorc) || 0));
-                                if (val !== pedido.descuentoPorc) {
-                                  const prevAbonado = pedido.montoAbonado;
-                                  void patchConEstado(
-                                    'pagos',
-                                    { descuentoPorc: val },
-                                    `Actualizó descuento a ${val}%`
-                                  ).then((ok) => {
-                                    if (ok && prevAbonado > 0) {
-                                      const nuevoTot = round2(pedido.subtotalNeto * (1 - val / 100) * 1.21);
-                                      if (nuevoTot < prevAbonado) {
-                                        onNotify(
-                                          `El monto cobrado se ajustó al nuevo total de ${formatARS(nuevoTot)}.`,
-                                          'amber'
+                              {!Array.isArray(pedido.cheques) &&
+                                pedido.medioPago === 'Cheque' &&
+                                !pedido.chequeAcreditado && (
+                                  <button
+                                    type="button"
+                                    disabled={busyAcreditar}
+                                    onClick={() => void onConfirmarAcreditacion(pedido)}
+                                    className="w-full py-2.5 rounded-full text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-40"
+                                  >
+                                    {busyAcreditar
+                                      ? 'Acreditando...'
+                                      : `Acreditar cheque (${formatARSCompacto(pedido.montoCheque || pedido.saldoPendiente)}) → Pasar a Pagado`}
+                                  </button>
+                                )}
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <div className="flex items-center justify-between gap-1 mb-1">
+                                    <label className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                      Transferencia / Efectivo ($)
+                                    </label>
+                                    {pedido.saldoPendiente > 0.01 && (
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const objetivo = round2(
+                                              Math.min(pedido.totalFacturado, directoActual + pedido.saldoPendiente)
+                                            );
+                                            setDraft((prev) => ({
+                                              ...prev,
+                                              montoAbonadoDirecto: String(objetivo)
+                                            }));
+                                            void patchConEstado(
+                                              'pagos',
+                                              {
+                                                montoAbonadoDirecto: objetivo,
+                                                ...(pedido.montoCheque <= 0 && cantPend === 0
+                                                  ? {
+                                                      medioPago: 'Transferencia / Efectivo',
+                                                      chequeAcreditado: true,
+                                                      montoCheque: 0
+                                                    }
+                                                  : {})
+                                              },
+                                              `Registró cobro directo total (${formatARS(objetivo)})`
+                                            );
+                                          }}
+                                          className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+                                        >
+                                          Saldar resto
+                                        </button>
+                                        {directoActual === 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const mitad = round2(pedido.totalFacturado / 2);
+                                              setDraft((prev) => ({
+                                                ...prev,
+                                                montoAbonadoDirecto: String(mitad)
+                                              }));
+                                              void patchConEstado(
+                                                'pagos',
+                                                {
+                                                  ...(pedido.medioPago === 'Sin pagar'
+                                                    ? { medioPago: 'Transferencia / Efectivo' }
+                                                    : {}),
+                                                  montoAbonadoDirecto: mitad
+                                                },
+                                                `Registró seña 50% (${formatARS(mitad)})`
+                                              );
+                                            }}
+                                            className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-200/80 hover:bg-zinc-200/80 dark:bg-[#141417] dark:text-zinc-300 dark:border-[#2E2E35]"
+                                          >
+                                            50%
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={pedido.totalFacturado}
+                                    step="0.01"
+                                    value={draft.montoAbonadoDirecto}
+                                    onWheel={(e) => e.currentTarget.blur()}
+                                    onChange={(e) =>
+                                      setDraft((prev) => ({ ...prev, montoAbonadoDirecto: e.target.value }))
+                                    }
+                                    onBlur={() => {
+                                      const val = Math.max(
+                                        0,
+                                        Math.min(
+                                          pedido.totalFacturado,
+                                          parseFloat(draft.montoAbonadoDirecto) || 0
+                                        )
+                                      );
+                                      if (Math.abs(val - directoActual) > 0.005) {
+                                        void patchConEstado(
+                                          'pagos',
+                                          {
+                                            montoAbonadoDirecto: round2(val),
+                                            ...(val > 0 && pedido.medioPago === 'Sin pagar' && cantPend === 0
+                                              ? { medioPago: 'Transferencia / Efectivo' }
+                                              : {}),
+                                            ...(val === 0 && cantPend === 0 && cantAcred === 0
+                                              ? { medioPago: 'Sin pagar' }
+                                              : {})
+                                          },
+                                          `Actualizó cobro directo a ${formatARS(val)}`
                                         );
                                       }
+                                    }}
+                                    className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                                    Descuento (%)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step="0.5"
+                                    disabled={pedido.lineas.length === 0}
+                                    value={draft.descuentoPorc}
+                                    onWheel={(e) => e.currentTarget.blur()}
+                                    onChange={(e) =>
+                                      setDraft((prev) => ({ ...prev, descuentoPorc: e.target.value }))
                                     }
-                                  });
-                                }
-                              }}
-                              className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums disabled:bg-zinc-50 dark:disabled:bg-[#141417] disabled:text-zinc-400 dark:disabled:text-zinc-500"
-                            />
+                                    onBlur={() => {
+                                      if (pedido.lineas.length === 0) {
+                                        onNotify(
+                                          'Los pedidos históricos sin detalle mantienen su total importado.',
+                                          'amber'
+                                        );
+                                        return;
+                                      }
+                                      const val = Math.max(
+                                        0,
+                                        Math.min(100, parseFloat(draft.descuentoPorc) || 0)
+                                      );
+                                      if (val !== pedido.descuentoPorc) {
+                                        const prevAbonado = pedido.montoAbonado;
+                                        void patchConEstado(
+                                          'pagos',
+                                          { descuentoPorc: val },
+                                          `Actualizó descuento a ${val}%`
+                                        ).then((ok) => {
+                                          if (ok && prevAbonado > 0) {
+                                            const nuevoTot = round2(
+                                              pedido.subtotalNeto * (1 - val / 100) * 1.21
+                                            );
+                                            if (nuevoTot < prevAbonado) {
+                                              onNotify(
+                                                `El monto cobrado se ajustó al nuevo total de ${formatARS(nuevoTot)}.`,
+                                                'amber'
+                                              );
+                                            }
+                                          }
+                                        });
+                                      }
+                                    }}
+                                    className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums disabled:bg-zinc-50 dark:disabled:bg-[#141417] disabled:text-zinc-400 dark:disabled:text-zinc-500"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="pt-2 border-t border-zinc-200/70 dark:border-[#26262B] space-y-2">
+                                <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                                  Cartera de cheques del pedido
+                                </span>
+                                <ChequesEditor
+                                  mode="pedido"
+                                  pedidoId={pedido.id}
+                                  totalFacturado={pedido.totalFacturado}
+                                  montoAbonadoDirecto={directoActual}
+                                  cheques={pedido.cheques ?? []}
+                                  busyActionKey={busyChequeAction}
+                                  onAgregarCheques={(cheques) => onAgregarCheques(pedido, cheques)}
+                                  onActualizarEstadoCheque={(chequeId, accion, motivo) =>
+                                    onActualizarEstadoCheque(pedido, chequeId, accion, motivo)
+                                  }
+                                  onAcreditarVencidos={() => onAcreditarChequesVencidos(pedido)}
+                                  onEditarCheque={(chequeId, campos) =>
+                                    onEditarCheque(pedido, chequeId, campos)
+                                  }
+                                  onEliminarCheque={(chequeId) => onEliminarCheque(pedido, chequeId)}
+                                />
+                              </div>
+                            </div>
+                          )
+                        ) : (
+                          <div className="space-y-1.5">
+                            {tieneChequesList && resCh && (resCh.cantidadPendientes > 0 || resCh.cantidadAcreditados > 0) && (
+                              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                {resCh.cantidadPendientes > 0
+                                  ? `${resCh.cantidadPendientes} cheque(s) pendiente(s) · próx. cobro ${formatShortDate(resCh.proximaFechaAcreditacion)}`
+                                  : `${resCh.cantidadAcreditados} cheque(s) acreditado(s)`}
+                              </p>
+                            )}
+                            <p className="text-[11px] text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
+                              <Lock className="w-3 h-3" strokeWidth={1.5} />
+                              Los pagos y cheques solo pueden modificarse con perfil Administración.
+                            </p>
                           </div>
-                        </div>
-                      </div>
-                    )
-                  ) : (
-                    <p className="text-[11px] text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-                      <Lock className="w-3 h-3" strokeWidth={1.5} />
-                      Los pagos y cheques solo pueden modificarse con perfil Administración.
-                    </p>
-                  )}
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -2839,17 +2816,18 @@ export function PedidoDrawer({
 
                           {previewAjuste.diffCheque > 0.005 && (
                             <div className="rounded-xl bg-amber-50/90 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
-                              Revisar el cheque recibido por una diferencia de{' '}
+                              Revisar cartera de cheques: los cheques pendientes (
+                              <strong>{formatARS(previewAjuste.pendientesTotal)}</strong>) superan el saldo restante (
+                              <strong>{formatARS(previewAjuste.saldoDisponiblePendientes)}</strong>) por{' '}
                               <strong>{formatARS(previewAjuste.diffCheque)}</strong>.
                             </div>
                           )}
 
-                          {pedido.medioPago === 'Cheque' &&
-                            !pedido.chequeAcreditado &&
+                          {pedido.montoCheque > 0 &&
                             previewAjuste.diffCheque <= 0.005 &&
                             previewAjuste.previewPedido.deudaSinRespaldo > 0.005 && (
                               <div className="rounded-xl bg-amber-50/90 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
-                                Quedarán <strong>{formatARS(previewAjuste.previewPedido.deudaSinRespaldo)}</strong> sin cubrir por el cheque actual.
+                                Quedarán <strong>{formatARS(previewAjuste.previewPedido.deudaSinRespaldo)}</strong> sin cubrir por los cheques actuales.
                               </div>
                             )}
 

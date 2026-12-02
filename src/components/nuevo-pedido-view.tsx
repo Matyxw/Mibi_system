@@ -39,6 +39,7 @@ import type {
   AdvertenciaExcel,
   AvisoPrecioExcel,
   CampoAutocompletadoImport,
+  ChequeInput,
   ClienteConocido,
   ControlImportacionBorrador,
   CorreccionAutomatica,
@@ -52,6 +53,7 @@ import type {
   ResultadoAnalisisArchivo,
   ToneStatus
 } from '@/lib/types';
+import { ChequesEditor } from './cheques-editor';
 import { PanelVerificacionImportacion } from './import/panel-verificacion-importacion';
 import { VisorReferencia } from './import/visor-referencia';
 
@@ -69,6 +71,7 @@ export interface FormNuevoPedidoState {
   fechaRecepcionCheque: string;
   fechaAcreditacionCheque: string;
   detalleCheque: string;
+  cheques: ChequeInput[];
 }
 
 export const crearFormInicial = (): FormNuevoPedidoState => {
@@ -86,7 +89,8 @@ export const crearFormInicial = (): FormNuevoPedidoState => {
     montoChequeInput: '',
     fechaRecepcionCheque: hoy,
     fechaAcreditacionCheque: addDaysISO(hoy, 30),
-    detalleCheque: ''
+    detalleCheque: '',
+    cheques: []
   };
 };
 
@@ -130,10 +134,12 @@ interface NuevoPedidoViewProps {
     descuentoPorc: number;
     medioPago: MedioPago;
     montoAbonado: number;
+    montoAbonadoDirecto?: number;
     montoCheque: number;
     fechaRecepcionCheque: string;
     fechaAcreditacionCheque: string;
     detalleCheque: string;
+    cheques?: ChequeInput[];
     lineas: LineaPedido[];
   }) => Promise<void>;
 }
@@ -1546,12 +1552,31 @@ export function NuevoPedidoView({
     }
 
     const totalEst = totalesBorrador.totalFacturado;
-    const medioPagoEfectivo: MedioPago = !esAdmin ? 'Sin pagar' : form.pagoTipo;
+    const medioPagoEfectivo: MedioPago = !esAdmin
+      ? 'Sin pagar'
+      : form.cheques.length > 0
+        ? 'Cheque'
+        : form.pagoTipo;
 
     let montoAbonado = 0;
     let montoCheque = 0;
+    const chequesEnviar = esAdmin && form.cheques.length > 0 ? form.cheques : undefined;
 
-    if (esAdmin && medioPagoEfectivo === 'Transferencia / Efectivo') {
+    if (esAdmin && chequesEnviar) {
+      const rawAbon = form.montoAbonadoInput.trim();
+      const valAbon = rawAbon ? parsearMontoArgentino(rawAbon) : 0;
+      montoAbonado = valAbon > 0 ? Math.min(totalEst, round2(valAbon)) : 0;
+      const sumChequesCents = chequesEnviar.reduce((acc, c) => acc + toCents(c.monto), 0);
+      if (toCents(montoAbonado) + sumChequesCents > toCents(totalEst)) {
+        const exceso = fromCents(toCents(montoAbonado) + sumChequesCents - toCents(totalEst));
+        onNotify(
+          `El cobro directo + cheques supera el total del pedido por ${formatARS(exceso)}. Ajustá los importes antes de guardar.`,
+          'red'
+        );
+        return;
+      }
+      montoCheque = fromCents(sumChequesCents);
+    } else if (esAdmin && medioPagoEfectivo === 'Transferencia / Efectivo') {
       const rawStr = form.montoAbonadoInput.trim();
       if (!rawStr) {
         montoAbonado = totalEst;
@@ -1579,10 +1604,12 @@ export function NuevoPedidoView({
       descuentoPorc: esAdmin ? form.descuentoPorc : 0,
       medioPago: medioPagoEfectivo,
       montoAbonado,
+      montoAbonadoDirecto: montoAbonado,
       montoCheque,
       fechaRecepcionCheque: medioPagoEfectivo === 'Cheque' ? form.fechaRecepcionCheque : '',
       fechaAcreditacionCheque: medioPagoEfectivo === 'Cheque' ? form.fechaAcreditacionCheque : '',
       detalleCheque: medioPagoEfectivo === 'Cheque' ? form.detalleCheque.trim() : '',
+      ...(chequesEnviar ? { cheques: chequesEnviar } : {}),
       lineas: lineasBorrador
     });
   };
@@ -1852,56 +1879,67 @@ export function NuevoPedidoView({
           </div>
 
           {esAdmin && form.pagoTipo === 'Transferencia / Efectivo' && (
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">
-                Monto acreditado (vacío = total facturado)
-              </label>
-              <input
-                type="text"
-                value={form.montoAbonadoInput}
-                onChange={(e) => setForm((prev) => ({ ...prev, montoAbonadoInput: e.target.value }))}
-                placeholder={totalesBorrador.totalFacturado > 0 ? String(totalesBorrador.totalFacturado) : 'Total'}
-                className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500 tabular-nums"
-              />
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">
+                  Monto acreditado (vacío = total facturado)
+                </label>
+                <input
+                  type="text"
+                  value={form.montoAbonadoInput}
+                  onChange={(e) => setForm((prev) => ({ ...prev, montoAbonadoInput: e.target.value }))}
+                  placeholder={totalesBorrador.totalFacturado > 0 ? String(totalesBorrador.totalFacturado) : 'Total'}
+                  className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500 tabular-nums"
+                />
+              </div>
+              {form.cheques.length > 0 && (
+                <ChequesEditor
+                  mode="borrador"
+                  totalFacturado={totalesBorrador.totalFacturado}
+                  montoAbonadoDirecto={
+                    form.montoAbonadoInput.trim()
+                      ? Math.max(0, parsearMontoArgentino(form.montoAbonadoInput.trim()))
+                      : totalesBorrador.totalFacturado
+                  }
+                  cheques={form.cheques}
+                  onChangeCheques={(next) => setForm((prev) => ({ ...prev, cheques: next }))}
+                />
+              )}
             </div>
           )}
 
           {esAdmin && form.pagoTipo === 'Cheque' && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">Fecha recepción</label>
-                <input
-                  type="date"
-                  value={form.fechaRecepcionCheque}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      fechaRecepcionCheque: e.target.value,
-                      fechaAcreditacionCheque: addDaysISO(e.target.value, 30)
-                    }))
-                  }
-                  className="w-full px-3 py-2 text-xs bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">Acreditación (+30d)</label>
-                <input
-                  type="date"
-                  value={form.fechaAcreditacionCheque}
-                  onChange={(e) => setForm((prev) => ({ ...prev, fechaAcreditacionCheque: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">Detalle cheque</label>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">
+                  Seña / Transferencia o Efectivo previa (opcional)
+                </label>
                 <input
                   type="text"
-                  value={form.detalleCheque}
-                  onChange={(e) => setForm((prev) => ({ ...prev, detalleCheque: e.target.value }))}
-                  placeholder="Banco / N.º"
-                  className="w-full px-3 py-2 text-xs bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
+                  value={form.montoAbonadoInput}
+                  onChange={(e) => setForm((prev) => ({ ...prev, montoAbonadoInput: e.target.value }))}
+                  placeholder="0 (dejá vacío si el 100% va en cheques)"
+                  className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500 tabular-nums"
                 />
               </div>
+
+              <ChequesEditor
+                mode="borrador"
+                totalFacturado={totalesBorrador.totalFacturado}
+                montoAbonadoDirecto={
+                  form.montoAbonadoInput.trim()
+                    ? Math.max(0, parsearMontoArgentino(form.montoAbonadoInput.trim()))
+                    : 0
+                }
+                cheques={form.cheques}
+                onChangeCheques={(next) => setForm((prev) => ({ ...prev, cheques: next }))}
+              />
+
+              {form.cheques.length === 0 && (
+                <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                  Cargá 1 o más cheques arriba; si dejás la lista vacía se registra automáticamente 1 cheque a +30 días por el saldo.
+                </p>
+              )}
             </div>
           )}
         </div>

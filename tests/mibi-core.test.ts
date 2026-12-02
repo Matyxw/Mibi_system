@@ -14,10 +14,13 @@ import {
   addDaysISO,
   calcularResumenFinanciero,
   fromCents,
+  generarChequesDivididos,
+  generarChequesMontoFijo,
   getChequeAlertStatus,
   getDiasParaAcreditacionCheque,
   getTodayISO,
   recalcularPedido,
+  resumirChequesPedido,
   round2,
   toCents
 } from '@/lib/finanzas';
@@ -64,10 +67,15 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 import {
+  acreditarChequesVencidosPedidoDal,
   actualizarArticulosPedidoDal,
+  actualizarEstadoChequeDal,
+  agregarChequesPedidoDal,
   batchUpdatePedidosDal,
   ConflictError,
   crearPedidoDal,
+  editarChequePedidoDal,
+  eliminarChequePedidoDal,
   enviarPedidosACuentasDal,
   listarPedidosDal,
   marcarPedidoVistoDal,
@@ -82,7 +90,7 @@ import {
   retirarAsignacionDal,
   softDeletePedidosDal
 } from '@/lib/dal/pedidos';
-import { cambiarRolUsuarioDal, toggleActivoUsuarioDal } from '@/lib/dal/usuarios';
+import { cambiarRolUsuarioDal, listarUsuariosDal, toggleActivoUsuarioDal } from '@/lib/dal/usuarios';
 import {
   crearProductoCatalogoDal,
   customRecordToProductoCatalogo,
@@ -2920,5 +2928,653 @@ Mandar sin falta antes del viernes</text>
     expect(normalizarDesgloseJson('no-es-json')).toEqual([]);
     expect(normalizarDesgloseJson(null)).toEqual([]);
     expect(normalizarDesgloseJson({ invalido: true })).toEqual([]);
+  });
+
+  it('84. Multi-cheques Test A: Seña en transferencia + 4 cheques escalonados y KPI chequesPorVencer exacto', async () => {
+    const hoy = getTodayISO();
+    const producto = CATALOGO_MIBI.find((p) => p.variantes.length === 1)!;
+    const pedBase = await crearPedidoDal({
+      cliente: 'Mixto Mayorista SA',
+      vendedor: 'Juancho',
+      whatsapp: '11-5555-0001',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Cheque',
+      montoAbonado: 80000,
+      montoAbonadoDirecto: 80000,
+      montoCheque: 120000,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      cheques: [
+        {
+          monto: 30000,
+          tipo: 'FISICO',
+          numeroCheque: '1001',
+          banco: 'Galicia',
+          emisor: 'Mixto SA',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: hoy,
+          observaciones: 'Cuota 1'
+        },
+        {
+          monto: 30000,
+          tipo: 'FISICO',
+          numeroCheque: '1002',
+          banco: 'Galicia',
+          emisor: 'Mixto SA',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 30),
+          observaciones: 'Cuota 2'
+        },
+        {
+          monto: 30000,
+          tipo: 'ECHEQ',
+          numeroCheque: '1003',
+          banco: 'Galicia',
+          emisor: 'Mixto SA',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 60),
+          observaciones: 'Cuota 3'
+        },
+        {
+          monto: 30000,
+          tipo: 'ECHEQ',
+          numeroCheque: '1004',
+          banco: 'Galicia',
+          emisor: 'Mixto SA',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 90),
+          observaciones: 'Cuota 4'
+        }
+      ],
+      lineas: [resolverLinea(producto, 30, '')]
+    });
+
+    expect(pedBase.cheques).toHaveLength(4);
+    expect(pedBase.montoAbonadoDirecto).toBe(80000);
+    expect(pedBase.montoAbonado).toBe(80000);
+    expect(pedBase.montoCheque).toBe(120000);
+    expect(pedBase.estadoPago).toBe('Pendiente');
+    expect(pedBase.chequeAcreditado).toBe(false);
+    expect(toCents(pedBase.saldoPendiente)).toBe(toCents(pedBase.totalFacturado) - toCents(80000));
+    expect(toCents(pedBase.deudaSinRespaldo)).toBe(toCents(pedBase.totalFacturado) - toCents(200000));
+
+    const kpi = calcularResumenFinanciero([pedBase]);
+    expect(kpi.cobradoEnMano).toBe(80000);
+    expect(kpi.enCheques).toBe(120000);
+    expect(kpi.chequesPorVencer).toBe(1);
+    expect(getChequeAlertStatus(pedBase)).toBe('VENCE_HOY');
+  });
+
+  it('85. Multi-cheques Test B: Acreditación individual, vencidos, revertir y acreditación final -> Pagado', async () => {
+    const hoy = getTodayISO();
+    const prod = CATALOGO_MIBI.find((p) => p.variantes.length === 1)!;
+    const ped = await crearPedidoDal({
+      cliente: 'Tienda Escalonada',
+      vendedor: 'Santi',
+      whatsapp: '11-5555-0002',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 3),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 12, '')]
+    });
+
+    const lotes = generarChequesDivididos({
+      montoTotal: ped.totalFacturado,
+      cantidad: 3,
+      tipo: 'ECHEQ',
+      banco: 'Santander',
+      emisor: 'Tienda Escalonada',
+      numeroInicial: '0501',
+      fechaRecepcion: hoy,
+      fechaPrimeraAcreditacion: addDaysISO(hoy, -5),
+      intervaloDias: 5,
+      observaciones: ''
+    });
+    // Ajustar el tercero a futuro (+60d) para probar acreditación parcial de vencidos
+    const lotesMixtos = lotes.map((l, idx) =>
+      idx === 2 ? { ...l, fechaAcreditacion: addDaysISO(hoy, 60) } : l
+    );
+
+    const con3Cheques = await agregarChequesPedidoDal({
+      pedidoId: ped.id,
+      expectedVersion: ped.version,
+      cheques: lotesMixtos
+    });
+    expect(con3Cheques.cheques).toHaveLength(3);
+    expect(con3Cheques.estadoPago).toBe('Pendiente');
+    expect(toCents(con3Cheques.montoCheque)).toBe(toCents(ped.totalFacturado));
+
+    const ch1 = con3Cheques.cheques![0]!;
+    const trasUno = await actualizarEstadoChequeDal({
+      pedidoId: con3Cheques.id,
+      chequeId: ch1.id,
+      expectedVersion: con3Cheques.version,
+      accion: 'ACREDITAR'
+    });
+    expect(toCents(trasUno.montoAbonado)).toBe(toCents(ch1.monto));
+    expect(toCents(trasUno.montoCheque)).toBe(toCents(ped.totalFacturado) - toCents(ch1.monto));
+    expect(trasUno.chequeAcreditado).toBe(false);
+    expect(trasUno.estadoPago).toBe('Pendiente');
+
+    // Acreditar vencidos solo acredita al cobro (ch2 que vence hoy), dejando ch3 (+60d) pendiente
+    const trasVencidos = await acreditarChequesVencidosPedidoDal({
+      pedidoId: trasUno.id,
+      expectedVersion: trasUno.version
+    });
+    const resMid = resumirChequesPedido(trasVencidos.cheques!, hoy);
+    expect(resMid.cantidadAcreditados).toBe(2);
+    expect(resMid.cantidadPendientes).toBe(1);
+    expect(trasVencidos.estadoPago).toBe('Pendiente');
+
+    // Revertir ch1 a pendiente resta montoAbonado y devuelve a Pendiente exacto
+    const trasRevert = await actualizarEstadoChequeDal({
+      pedidoId: trasVencidos.id,
+      chequeId: ch1.id,
+      expectedVersion: trasVencidos.version,
+      accion: 'REVERTIR_PENDIENTE'
+    });
+    const ch2 = trasRevert.cheques!.find((c) => c.estado === 'ACREDITADO')!;
+    expect(toCents(trasRevert.montoAbonado)).toBe(toCents(ch2.monto));
+
+    // Editar banco de ch3 y luego acreditar ch1 y ch3 -> 100% Pagado
+    const ch3 = trasRevert.cheques!.find((c) => c.numeroCheque === '0503')!;
+    const editado = await editarChequePedidoDal({
+      pedidoId: trasRevert.id,
+      chequeId: ch3.id,
+      expectedVersion: trasRevert.version,
+      campos: { banco: 'BBVA' }
+    });
+    expect(editado.cheques!.find((c) => c.id === ch3.id)?.banco).toBe('BBVA');
+
+    const acredCh1 = await actualizarEstadoChequeDal({
+      pedidoId: editado.id,
+      chequeId: ch1.id,
+      expectedVersion: editado.version,
+      accion: 'ACREDITAR'
+    });
+    const pagadoFinal = await actualizarEstadoChequeDal({
+      pedidoId: acredCh1.id,
+      chequeId: ch3.id,
+      expectedVersion: acredCh1.version,
+      accion: 'ACREDITAR'
+    });
+
+    expect(pagadoFinal.estadoPago).toBe('Pagado');
+    expect(pagadoFinal.chequeAcreditado).toBe(true);
+    expect(pagadoFinal.montoCheque).toBe(0);
+    expect(pagadoFinal.saldoPendiente).toBe(0);
+    expect(toCents(pagadoFinal.montoAbonado)).toBe(toCents(pagadoFinal.totalFacturado));
+  });
+
+  it('86. Multi-cheques Test C: Cheque rechazado excluye cobertura, genera deudaSinRespaldo y permite reemplazo', async () => {
+    const hoy = getTodayISO();
+    const prod = CATALOGO_MIBI.find((p) => p.variantes.length === 1)!;
+    const ped = await crearPedidoDal({
+      cliente: 'Cheque Rechazado SRL',
+      vendedor: 'Juancho',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 10, '')]
+    });
+
+    const dos = generarChequesDivididos({
+      montoTotal: ped.totalFacturado,
+      cantidad: 2,
+      fechaPrimeraAcreditacion: addDaysISO(hoy, 30),
+      intervaloDias: 30,
+      banco: 'Macro',
+      numeroInicial: '7701'
+    });
+    const cargado = await agregarChequesPedidoDal({
+      pedidoId: ped.id,
+      expectedVersion: ped.version,
+      cheques: dos
+    });
+
+    const chRech = cargado.cheques![1]!;
+    await expect(
+      actualizarEstadoChequeDal({
+        pedidoId: cargado.id,
+        chequeId: chRech.id,
+        expectedVersion: cargado.version,
+        accion: 'RECHAZAR',
+        motivoRechazo: '   '
+      })
+    ).rejects.toThrow(/motivo/i);
+
+    const trasRechazo = await actualizarEstadoChequeDal({
+      pedidoId: cargado.id,
+      chequeId: chRech.id,
+      expectedVersion: cargado.version,
+      accion: 'RECHAZAR',
+      motivoRechazo: 'Sin fondos suficientes'
+    });
+
+    const ch0 = trasRechazo.cheques!.find((c) => c.numeroCheque === '7701')!;
+    const ch1After = trasRechazo.cheques!.find((c) => c.id === chRech.id)!;
+    expect(ch1After.estado).toBe('RECHAZADO');
+    expect(ch1After.motivoRechazo).toBe('Sin fondos suficientes');
+    expect(toCents(trasRechazo.montoCheque)).toBe(toCents(ch0.monto));
+    expect(toCents(trasRechazo.deudaSinRespaldo)).toBe(toCents(chRech.monto));
+    expect(trasRechazo.montoAbonado).toBe(0);
+
+    // Cargar un cheque reemplazo por el saldo exacto sin cubrir vuelve deudaSinRespaldo a 0
+    const reemplazado = await agregarChequesPedidoDal({
+      pedidoId: trasRechazo.id,
+      expectedVersion: trasRechazo.version,
+      cheques: [
+        {
+          monto: chRech.monto,
+          tipo: 'ECHEQ',
+          numeroCheque: '7799',
+          banco: 'Galicia',
+          emisor: 'Cheque Rechazado SRL',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 15),
+          observaciones: 'Reemplazo rechazado'
+        }
+      ]
+    });
+    expect(reemplazado.deudaSinRespaldo).toBe(0);
+
+    // Intentar reactivar el cheque rechazado habiendo ya cubierto el saldo debe rechazarse por anti-exceso
+    await expect(
+      actualizarEstadoChequeDal({
+        pedidoId: reemplazado.id,
+        chequeId: chRech.id,
+        expectedVersion: reemplazado.version,
+        accion: 'REVERTIR_PENDIENTE'
+      })
+    ).rejects.toThrow(/supera el total/i);
+
+    // Eliminar el cheque rechazado es válido y conserva los 2 activos
+    const sinRechazado = await eliminarChequePedidoDal({
+      pedidoId: reemplazado.id,
+      chequeId: chRech.id,
+      expectedVersion: reemplazado.version
+    });
+    expect(sinRechazado.cheques).toHaveLength(2);
+    expect(toCents(sinRechazado.montoCheque)).toBe(toCents(sinRechazado.totalFacturado));
+  });
+
+  it('87. Multi-cheques Test D: Generadores en centavos enteros exactos ($100.000/3 y $30.000x4 con ajuste último)', () => {
+    const tercios = generarChequesDivididos({
+      montoTotal: 100000,
+      cantidad: 3,
+      fechaPrimeraAcreditacion: '2026-12-01',
+      intervaloDias: 30,
+      numeroInicial: '0098',
+      banco: 'Santander'
+    });
+    expect(tercios.map((c) => c.monto)).toEqual([33333.34, 33333.33, 33333.33]);
+    expect(tercios.reduce((acc, c) => acc + toCents(c.monto), 0)).toBe(10000000);
+    expect(tercios.map((c) => c.numeroCheque)).toEqual(['0098', '0099', '0100']);
+    expect(tercios.map((c) => c.fechaAcreditacion)).toEqual(['2026-12-01', '2026-12-31', '2027-01-30']);
+
+    const fijosAjustados = generarChequesMontoFijo({
+      montoUnitario: 30000,
+      cantidad: 4,
+      montoMaximoPermitido: 115000,
+      ajustarUltimoAlSaldo: true,
+      fechaPrimeraAcreditacion: '2026-12-01',
+      intervaloDias: 15
+    });
+    expect(fijosAjustados.map((c) => c.monto)).toEqual([30000, 30000, 30000, 25000]);
+    expect(fijosAjustados.reduce((acc, c) => acc + toCents(c.monto), 0)).toBe(11500000);
+    expect(fijosAjustados.map((c) => c.fechaAcreditacion)).toEqual([
+      '2026-12-01',
+      '2026-12-16',
+      '2026-12-31',
+      '2027-01-15'
+    ]);
+  });
+
+  it('88. Multi-cheques Test E: Validación anti-exceso en servidor rechaza sobre-cobertura exacta', async () => {
+    const hoy = getTodayISO();
+    const prod = CATALOGO_MIBI.find((p) => p.variantes.length === 1)!;
+    const ped = await crearPedidoDal({
+      cliente: 'Control Tope Cheques',
+      vendedor: 'Santi',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 4, '')]
+    });
+
+    await expect(
+      agregarChequesPedidoDal({
+        pedidoId: ped.id,
+        expectedVersion: ped.version,
+        cheques: [
+          {
+            monto: round2(ped.totalFacturado + 500),
+            tipo: 'FISICO',
+            numeroCheque: '999',
+            banco: 'Galicia',
+            emisor: 'Control',
+            fechaRecepcion: hoy,
+            fechaAcreditacion: addDaysISO(hoy, 30),
+            observaciones: ''
+          }
+        ]
+      })
+    ).rejects.toThrow(/superan el saldo restante/i);
+
+    const exacto = await agregarChequesPedidoDal({
+      pedidoId: ped.id,
+      expectedVersion: ped.version,
+      cheques: [
+        {
+          monto: ped.totalFacturado,
+          tipo: 'FISICO',
+          numeroCheque: '998',
+          banco: 'Galicia',
+          emisor: 'Control',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 30),
+          observaciones: ''
+        }
+      ]
+    });
+
+    await expect(
+      editarChequePedidoDal({
+        pedidoId: exacto.id,
+        chequeId: exacto.cheques![0]!.id,
+        expectedVersion: exacto.version,
+        campos: { monto: round2(ped.totalFacturado + 10) }
+      })
+    ).rejects.toThrow(/superan el saldo restante/i);
+  });
+
+  it('89. Multi-cheques Test F: RBAC 403 estricto, ConflictError y Zero-Leak total para DEPOSITO', async () => {
+    const hoy = getTodayISO();
+    const prod = CATALOGO_MIBI.find((p) => p.variantes.length === 1)!;
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente Búnker',
+      vendedor: 'Juancho',
+      whatsapp: '11-5555-9000',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 4),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Cheque',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      cheques: [
+        {
+          monto: 15000,
+          tipo: 'ECHEQ',
+          numeroCheque: '55443322',
+          banco: 'Banco Nación',
+          emisor: 'Cliente Búnker',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 30),
+          observaciones: 'Secreto financiero'
+        }
+      ],
+      lineas: [resolverLinea(prod, 6, '')]
+    });
+    const chequeId = ped.cheques![0]!.id;
+
+    // Stale expectedVersion dispara ConflictError incluso como ADMIN
+    await expect(
+      actualizarEstadoChequeDal({
+        pedidoId: ped.id,
+        chequeId,
+        expectedVersion: ped.version - 1,
+        accion: 'ACREDITAR'
+      })
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    // Preparar cuenta VENTAS real (respetando tokenVersion tras cambio de rol) y validar 403 en VENTAS, VENTAS_DEPOSITO y DEPOSITO
+    await cambiarRolUsuarioDal('00000000-0000-4000-8000-000000000003', 'VENTAS');
+    const equipo = await listarUsuariosDal();
+    const pabloVentas = equipo.find((u) => u.id === '00000000-0000-4000-8000-000000000003')!;
+    const DEP_ID = '00000000-0000-4000-8000-000000000006';
+    const sesionesNoAdmin: SessionUser[] = [
+      {
+        userId: pabloVentas.id,
+        username: pabloVentas.username,
+        nombre: pabloVentas.nombre,
+        rol: pabloVentas.rol,
+        tokenVersion: pabloVentas.tokenVersion
+      },
+      {
+        userId: '00000000-0000-4000-8000-000000000002',
+        username: 'juancho',
+        nombre: 'Juancho',
+        rol: 'VENTAS_DEPOSITO',
+        tokenVersion: 1
+      },
+      {
+        userId: DEP_ID,
+        username: 'deposito',
+        nombre: 'Depósito',
+        rol: 'DEPOSITO',
+        tokenVersion: 1
+      }
+    ];
+
+    for (const s of sesionesNoAdmin) {
+      mockSession = s;
+
+      await expect(
+        agregarChequesPedidoDal({
+          pedidoId: ped.id,
+          expectedVersion: ped.version,
+          cheques: [
+            {
+              monto: 1000,
+              tipo: 'FISICO',
+              numeroCheque: '1',
+              banco: 'BBVA',
+              emisor: 'X',
+              fechaRecepcion: hoy,
+              fechaAcreditacion: addDaysISO(hoy, 30),
+              observaciones: ''
+            }
+          ]
+        })
+      ).rejects.toMatchObject({ status: 403 });
+
+      await expect(
+        actualizarEstadoChequeDal({
+          pedidoId: ped.id,
+          chequeId,
+          expectedVersion: ped.version,
+          accion: 'ACREDITAR'
+        })
+      ).rejects.toMatchObject({ status: 403 });
+
+      await expect(
+        acreditarChequesVencidosPedidoDal({ pedidoId: ped.id, expectedVersion: ped.version })
+      ).rejects.toMatchObject({ status: 403 });
+
+      await expect(
+        editarChequePedidoDal({
+          pedidoId: ped.id,
+          chequeId,
+          expectedVersion: ped.version,
+          campos: { banco: 'Otro' }
+        })
+      ).rejects.toMatchObject({ status: 403 });
+
+      await expect(
+        eliminarChequePedidoDal({ pedidoId: ped.id, chequeId, expectedVersion: ped.version })
+      ).rejects.toMatchObject({ status: 403 });
+    }
+
+    // Volver a ADMIN, derivar a DEPOSITO y probar Zero-Leak en vista DEPOSITO + Hoja de Depósito
+    mockSession = {
+      userId: '00000000-0000-4000-8000-000000000001',
+      username: 'admin',
+      nombre: 'Administración',
+      rol: 'ADMIN',
+      tokenVersion: 1
+    };
+    await enviarPedidosACuentasDal({
+      pedidoIds: [ped.id],
+      usuarioIds: [DEP_ID],
+      prioridad: 'NORMAL',
+      notaEnvio: 'Armar normal',
+      forzarSinPago: true
+    });
+
+    mockSession = {
+      userId: DEP_ID,
+      username: 'deposito',
+      nombre: 'Depósito',
+      rol: 'DEPOSITO',
+      tokenVersion: 1
+    };
+    const vistoPorDeposito = await obtenerPedidoPorIdDal(ped.id);
+    expect(vistoPorDeposito?.cheques).toEqual([]);
+    expect(vistoPorDeposito?.montoAbonado).toBe(0);
+    expect(vistoPorDeposito?.montoAbonadoDirecto).toBe(0);
+    expect(vistoPorDeposito?.montoCheque).toBe(0);
+    expect(vistoPorDeposito?.detalleCheque).toBe('');
+
+    const listaDeposito = await listarPedidosDal();
+    const enLista = listaDeposito.find((x) => x.id === ped.id);
+    expect(enLista?.cheques).toEqual([]);
+    expect(enLista?.montoCheque).toBe(0);
+
+    // Hoja de Depósito .xlsx debe ser 100% ciega a cheques y montos
+    const hoja = generarBufferHojaDeposito(ped);
+    expect(hoja.success).toBe(true);
+    const wb = XLSX.read(hoja.buffer!, { type: 'array' });
+    const textoHoja = JSON.stringify(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]!]!, { header: 1 }));
+    expect(textoHoja).not.toContain('55443322');
+    expect(textoHoja).not.toContain('15000');
+    expect(textoHoja).not.toContain('Banco Nación');
+    expect(textoHoja).not.toContain('Secreto financiero');
+  });
+
+  it('90. Multi-cheques Test G: Retrocompatibilidad 100% (Lista 006 $3.560.673,05 y migración sin deriva)', async () => {
+    const hoy = getTodayISO();
+    const ejemplo = crearLineasEjemploLista006();
+    const baseLista006 = makePedidoBase({
+      lineas: ejemplo,
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0
+    });
+    const calc006 = recalcularPedido(baseLista006);
+    expect(calc006.subtotalNeto).toBe(2942705);
+    expect(calc006.iva21).toBe(617968.05);
+    expect(calc006.totalFacturado).toBe(3560673.05);
+
+    // Equivalencia exacta entre registro legacy (cheques undefined) y fila única migrada a pedido_cheques
+    const prod = CATALOGO_MIBI.find((p) => p.variantes.length === 1)!;
+    const legacyBase = makePedidoBase({
+      lineas: [resolverLinea(prod, 8, '')],
+      medioPago: 'Cheque',
+      montoAbonado: 10000,
+      montoCheque: 25000,
+      chequeAcreditado: false,
+      fechaRecepcionCheque: hoy,
+      fechaAcreditacionCheque: addDaysISO(hoy, 30),
+      detalleCheque: 'Banco Provincia #8811'
+    });
+    const legacyCalc = recalcularPedido(legacyBase);
+
+    const migradoCalc = recalcularPedido({
+      ...legacyBase,
+      montoAbonadoDirecto: 10000,
+      cheques: [
+        {
+          id: 'migrated-1',
+          monto: 25000,
+          tipo: 'FISICO',
+          numeroCheque: '',
+          banco: '',
+          emisor: '',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 30),
+          estado: 'PENDIENTE',
+          motivoRechazo: '',
+          observaciones: 'Banco Provincia #8811'
+        }
+      ]
+    });
+
+    expect(migradoCalc.totalFacturado).toBe(legacyCalc.totalFacturado);
+    expect(migradoCalc.montoAbonado).toBe(legacyCalc.montoAbonado);
+    expect(migradoCalc.montoCheque).toBe(legacyCalc.montoCheque);
+    expect(migradoCalc.saldoPendiente).toBe(legacyCalc.saldoPendiente);
+    expect(migradoCalc.deudaSinRespaldo).toBe(legacyCalc.deudaSinRespaldo);
+    expect(migradoCalc.estadoPago).toBe(legacyCalc.estadoPago);
+
+    // Orden creada con medioPago Cheque tradicional materializa 1 fila y admite agregar un 2do cheque sin deriva
+    const pedLegacyCreated = await crearPedidoDal({
+      cliente: 'Legacy Histórica',
+      vendedor: 'Juancho',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Cheque',
+      montoAbonado: 5000,
+      montoCheque: 10000,
+      fechaRecepcionCheque: hoy,
+      fechaAcreditacionCheque: addDaysISO(hoy, 30),
+      detalleCheque: 'Cheque original',
+      lineas: [resolverLinea(prod, 8, '')]
+    });
+    expect(pedLegacyCreated.cheques).toHaveLength(1);
+    const conSegundo = await agregarChequesPedidoDal({
+      pedidoId: pedLegacyCreated.id,
+      expectedVersion: pedLegacyCreated.version,
+      cheques: [
+        {
+          monto: 5000,
+          tipo: 'ECHEQ',
+          numeroCheque: '2202',
+          banco: 'Galicia',
+          emisor: 'Legacy Histórica',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 60),
+          observaciones: 'Segundo cheque'
+        }
+      ]
+    });
+    expect(conSegundo.cheques).toHaveLength(2);
+    expect(conSegundo.montoAbonadoDirecto).toBe(5000);
+    expect(conSegundo.montoAbonado).toBe(5000);
+    expect(conSegundo.montoCheque).toBe(15000);
   });
 });
