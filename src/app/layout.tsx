@@ -40,7 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
         className={`${plusJakarta.className} bg-[#FAFAFA] text-[#111111] dark:bg-[#0B0B0D] dark:text-[#F4F4F5] antialiased selection:bg-[#FCE7F3] dark:selection:bg-[#F4B6CE]/25 dark:selection:text-[#FCE7F3] transition-colors duration-150`}
       >
         <ThemeProvider>{children}</ThemeProvider>
-        <Analytics />
+        {process.env.VERCEL === '1' && <Analytics />}
       </body>
     </html>
   );
