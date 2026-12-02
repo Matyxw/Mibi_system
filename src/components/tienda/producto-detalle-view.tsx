@@ -2,7 +2,15 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check, ChevronDown, ChevronUp, Minus, Plus, ShoppingBag } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Minus,
+  Plus,
+  ShoppingBag
+} from 'lucide-react';
 import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
 import { labelRubro, type CarritoItemEntrada } from '@/lib/tienda-client';
 import type { ClientePublicoDTO, ProductoTiendaDTO } from '@/lib/types';
@@ -106,27 +114,29 @@ export function ProductoDetalleView({
   return (
     <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-10 pb-28 md:pb-12">
       {/* Breadcrumb */}
-      <nav aria-label="Ruta de navegación" className="mb-6 flex items-center gap-2 text-[12px] text-[#63636B]">
-        <Link href="/tienda" className="hover:text-[#111111]">
+      <nav
+        aria-label="Ruta de navegación"
+        className="mb-6 flex items-center gap-2 text-[12px] text-[#76676F]"
+      >
+        <Link href="/tienda" className="hover:text-[#8E2F5A] font-medium">
           Catálogo
         </Link>
         <span>/</span>
         <Link
           href={`/tienda?rubro=${encodeURIComponent(producto.rubro)}`}
-          className="hover:text-[#111111]"
+          className="hover:text-[#8E2F5A] font-medium"
         >
           {labelRubro(producto.rubro)}
         </Link>
         <span>/</span>
-        <span className="text-[#111111] font-medium truncate">{producto.nombre}</span>
+        <span className="text-[#1F181B] font-semibold truncate">{producto.nombre}</span>
       </nav>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-        {/* Galería editorial */}
+        {/* Galería MIBI */}
         <div className="lg:col-span-6">
           {imgs.length > 0 ? (
             <>
-              {/* Desktop miniaturas + foto principal */}
               <div className="hidden md:flex gap-4">
                 {imgs.length > 1 && (
                   <div className="w-20 flex flex-col gap-2.5 shrink-0">
@@ -136,8 +146,10 @@ export function ProductoDetalleView({
                         type="button"
                         onClick={() => setImgIdx(i)}
                         aria-label={`Ver imagen ${i + 1}`}
-                        className={`aspect-[4/5] bg-[#F6F5F2] border overflow-hidden transition-colors ${
-                          imgIdx === i ? 'border-[#111111]' : 'border-[#E8E6E1] hover:border-[#C9C6BE]'
+                        className={`aspect-[4/5] rounded-xl bg-[#FAF5F7] overflow-hidden transition-all ${
+                          imgIdx === i
+                            ? 'border-2 border-[#B4527D] ring-2 ring-[#EAB0C8]/50'
+                            : 'border border-[#F1DCE5] hover:border-[#EAB0C8]'
                         }`}
                       >
                         <img src={img.url} alt="" className="w-full h-full object-cover" />
@@ -145,37 +157,44 @@ export function ProductoDetalleView({
                     ))}
                   </div>
                 )}
-                <div className="flex-1 aspect-[4/5] bg-[#F6F5F2] border border-[#E8E6E1] overflow-hidden">
+                <div className="flex-1 aspect-[4/5] rounded-2xl bg-[#FAF5F7] border-[1.5px] border-[#F1DCE5] overflow-hidden shadow-[0_12px_30px_-14px_rgba(234,176,200,0.45)]">
                   {activeImg && (
                     <img
+                      key={activeImg.url}
                       src={activeImg.url}
                       alt={producto.nombre}
-                      className="w-full h-full object-cover"
+                      className="mibi-zoom-fade w-full h-full object-cover"
                     />
                   )}
                 </div>
               </div>
 
-              {/* Mobile scroll-snap gallery */}
               <div className="md:hidden">
-                <div className="flex overflow-x-auto snap-x snap-mandatory border border-[#E8E6E1] bg-[#F6F5F2]">
+                <div className="flex overflow-x-auto snap-x snap-mandatory rounded-2xl border-[1.5px] border-[#F1DCE5] bg-[#FAF5F7]">
                   {imgs.map((img, i) => (
-                    <div key={`${img.url}_m_${i}`} className="w-full shrink-0 snap-center aspect-[4/5]">
-                      <img src={img.url} alt={producto.nombre} className="w-full h-full object-cover" />
+                    <div
+                      key={`${img.url}_m_${i}`}
+                      className="w-full shrink-0 snap-center aspect-[4/5]"
+                    >
+                      <img
+                        src={img.url}
+                        alt={producto.nombre}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
                   ))}
                 </div>
                 {imgs.length > 1 && (
-                  <p className="mt-2 text-center text-[11px] text-[#63636B] mibi-tabular">
+                  <p className="mt-2 text-center text-[11px] font-medium text-[#8E2F5A] mibi-tabular">
                     Deslizá para ver {imgs.length} fotos
                   </p>
                 )}
               </div>
             </>
           ) : (
-            <div className="aspect-[4/5] bg-[#F6F5F2] border border-[#E8E6E1] flex flex-col items-center justify-center p-8 text-center">
-              <span className="mibi-eyebrow text-[#63636B]">{labelRubro(producto.rubro)}</span>
-              <span className="mt-2 text-[22px] font-semibold text-[#111111] mibi-tabular">
+            <div className="aspect-[4/5] rounded-2xl bg-[#FFF4F8] border-[1.5px] border-[#F1DCE5] flex flex-col items-center justify-center p-8 text-center">
+              <span className="mibi-eyebrow text-[#8E2F5A]">{labelRubro(producto.rubro)}</span>
+              <span className="mt-2 text-[22px] font-bold text-[#1F181B] mibi-tabular">
                 Art. {producto.idGrupo}
               </span>
             </div>
@@ -184,37 +203,37 @@ export function ProductoDetalleView({
 
         {/* Matriz comercial B2B */}
         <div className="lg:col-span-6 space-y-6">
-          <div className="space-y-2 border-b border-[#E8E6E1] pb-5">
+          <div className="space-y-2 border-b border-[#F1DCE5] pb-5">
             <div className="flex items-center gap-2">
-              <span className="mibi-eyebrow text-[#63636B]">
+              <span className="mibi-eyebrow text-[#8E2F5A]">
                 {labelRubro(producto.rubro)} · Art. {producto.idGrupo}
               </span>
               {producto.novedad && (
-                <span className="px-2 py-0.5 bg-[#F4B6CE] text-[#111111] text-[10px] font-semibold uppercase tracking-[0.06em] rounded-[2px]">
+                <span className="px-2.5 py-0.5 bg-[#FCE7F0] border border-[#EAB0C8] text-[#8E2F5A] text-[10px] font-bold uppercase tracking-[0.06em] rounded-full">
                   Nuevo
                 </span>
               )}
             </div>
 
-            <h1 className="text-[26px] sm:text-[30px] font-semibold mibi-display-title text-[#111111]">
+            <h1 className="text-[26px] sm:text-[32px] font-bold mibi-display-title text-[#1F181B]">
               {producto.nombre}
             </h1>
 
             {cliente ? (
               <div className="pt-2 space-y-1">
                 <div className="flex items-baseline gap-3 flex-wrap">
-                  <span className="text-[24px] font-semibold text-[#111111] mibi-tabular">
+                  <span className="text-[26px] font-bold text-[#8E2F5A] mibi-tabular">
                     {formatARS(precioFinal)}
                   </span>
                   {descuentoCliente > 0 && (
-                    <span className="text-[14px] text-[#63636B] line-through mibi-tabular">
+                    <span className="text-[14px] text-[#76676F] line-through mibi-tabular">
                       {formatARS(producto.precioNeto)}
                     </span>
                   )}
-                  <span className="text-[12px] text-[#63636B]">neto c/u · + IVA 21%</span>
+                  <span className="text-[12px] text-[#76676F]">neto c/u · + IVA 21%</span>
                 </div>
                 {descuentoCliente > 0 && (
-                  <p className="text-[12px] text-[#15803D] font-medium">
+                  <p className="text-[12px] text-[#15803D] font-semibold">
                     Incluye tu bonificación comercial del {descuentoCliente}%.
                   </p>
                 )}
@@ -229,11 +248,11 @@ export function ProductoDetalleView({
           </div>
 
           {producto.descripcion && (
-            <p className="text-[14px] text-[#3F3F46] leading-relaxed">{producto.descripcion}</p>
+            <p className="text-[14px] text-[#4A3E44] leading-relaxed">{producto.descripcion}</p>
           )}
 
           {producto.minimoPorArticulo > 1 && (
-            <div className="px-3.5 py-2.5 bg-[#FAF9F7] border border-[#E8E6E1] text-[12px] text-[#111111]">
+            <div className="px-4 py-3 rounded-xl bg-[#FFF4F8] border border-[#F1DCE5] text-[12px] text-[#1F181B]">
               Mínimo sugerido por artículo: <strong>{producto.minimoPorArticulo} unidades</strong>{' '}
               combinando talles disponibles.
             </div>
@@ -242,14 +261,14 @@ export function ProductoDetalleView({
           {cliente && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="mibi-eyebrow text-[#63636B]">Selección rápida por curva / talle</p>
+                <p className="mibi-eyebrow text-[#8E2F5A]">Selección rápida por curva / talle</p>
                 <div className="flex items-center gap-1.5">
                   {[2, 4, 6].map((n) => (
                     <button
                       key={n}
                       type="button"
                       onClick={() => sumarCurva(n)}
-                      className="px-2.5 py-1 border border-[#E8E6E1] hover:border-[#111111] bg-white text-[11px] font-medium text-[#111111] rounded-[2px] mibi-tabular transition-colors"
+                      className="px-3 py-1.5 border border-[#E4BDCE] bg-[#FFF4F8] hover:bg-[#EAB0C8] hover:border-[#D993B1] text-[11px] font-semibold text-[#1F181B] rounded-full mibi-tabular transition-all active:scale-[0.95]"
                     >
                       +{n} c/u
                     </button>
@@ -257,44 +276,48 @@ export function ProductoDetalleView({
                 </div>
               </div>
 
-              <div className="border border-[#E8E6E1] divide-y divide-[#E8E6E1]">
+              <div className="rounded-2xl border-[1.5px] border-[#F1DCE5] divide-y divide-[#F1DCE5] overflow-hidden bg-white">
                 {variantes.map((v) => {
                   const disp = stockMap.get(v.codigo) ?? 0;
                   const qty = cantidades[v.codigo] ?? 0;
                   return (
                     <div
                       key={v.codigo}
-                      className={`px-4 py-3 flex items-center justify-between gap-4 ${
-                        qty > 0 ? 'bg-[#FAF9F7]' : 'bg-white'
+                      className={`px-4 py-3.5 flex items-center justify-between gap-4 transition-colors ${
+                        qty > 0 ? 'bg-[#FFF4F8]' : 'bg-white'
                       }`}
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-[14px] font-medium text-[#111111]">
+                          <span className="text-[14px] font-semibold text-[#1F181B]">
                             {v.etiqueta}
                           </span>
-                          <span className="text-[11px] text-[#63636B] mibi-tabular">
+                          <span className="text-[11px] text-[#76676F] mibi-tabular">
                             {v.codigo}
                           </span>
                         </div>
                         <p className="text-[12px] mt-0.5 mibi-tabular">
                           {disp <= 0 ? (
-                            <span className="text-[#B91C1C]">Sin stock inmediato</span>
+                            <span className="text-[#B91C1C] font-medium">Sin stock inmediato</span>
                           ) : disp <= 6 ? (
-                            <span className="text-[#A16207]">Últimas {disp} unidades</span>
+                            <span className="text-[#A16207] font-medium">
+                              Últimas {disp} unidades
+                            </span>
                           ) : (
-                            <span className="text-[#15803D]">{disp} u. disponibles</span>
+                            <span className="text-[#15803D] font-medium">
+                              {disp} u. disponibles
+                            </span>
                           )}
                         </p>
                       </div>
 
-                      <div className="inline-flex items-center border border-[#E8E6E1] bg-white">
+                      <div className="inline-flex items-center border-[1.5px] border-[#E4BDCE] rounded-full bg-white overflow-hidden">
                         <button
                           type="button"
                           disabled={disp <= 0 || qty <= 0}
                           onClick={() => setQtyVariante(v.codigo, qty - 1)}
                           aria-label={`Restar ${v.etiqueta}`}
-                          className="w-10 h-10 inline-flex items-center justify-center hover:bg-[#FAF9F7] disabled:opacity-35"
+                          className="w-10 h-10 inline-flex items-center justify-center hover:bg-[#FFF4F8] disabled:opacity-35"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -306,14 +329,14 @@ export function ProductoDetalleView({
                           value={qty}
                           onChange={(e) => setQtyVariante(v.codigo, Number(e.target.value || 0))}
                           aria-label={`Cantidad ${v.etiqueta}`}
-                          className="w-14 h-10 text-center text-[14px] font-medium text-[#111111] border-x border-[#E8E6E1] focus:outline-none mibi-tabular bg-white"
+                          className="w-14 h-10 text-center text-[14px] font-semibold text-[#1F181B] border-x border-[#F1DCE5] focus:outline-none mibi-tabular bg-white"
                         />
                         <button
                           type="button"
                           disabled={disp <= 0 || qty >= disp}
                           onClick={() => setQtyVariante(v.codigo, qty + 1)}
                           aria-label={`Sumar ${v.etiqueta}`}
-                          className="w-10 h-10 inline-flex items-center justify-center hover:bg-[#FAF9F7] disabled:opacity-35"
+                          className="w-10 h-10 inline-flex items-center justify-center hover:bg-[#FFF4F8] disabled:opacity-35"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -324,15 +347,15 @@ export function ProductoDetalleView({
               </div>
 
               {/* Resumen y CTA Desktop */}
-              <div className="p-4 bg-[#FAF9F7] border border-[#E8E6E1] space-y-3">
+              <div className="p-4 rounded-2xl bg-[#FFF4F8] border-[1.5px] border-[#F1DCE5] space-y-3">
                 <div className="flex items-center justify-between text-[13px]">
-                  <span className="text-[#3F3F46]">
+                  <span className="text-[#4A3E44]">
                     Seleccionado:{' '}
-                    <strong className="text-[#111111] mibi-tabular">
+                    <strong className="text-[#1F181B] mibi-tabular">
                       {totalUnidadesSeleccionadas} u.
                     </strong>
                   </span>
-                  <span className="text-[15px] font-semibold text-[#111111] mibi-tabular">
+                  <span className="text-[16px] font-bold text-[#8E2F5A] mibi-tabular">
                     {formatARS(subtotalSeleccionado)} + IVA
                   </span>
                 </div>
@@ -347,7 +370,7 @@ export function ProductoDetalleView({
                     {addedOk ? (
                       <>
                         <Check className="w-4 h-4" />
-                        <span>Agregado a la bolsa</span>
+                        <span>¡Sumado a la bolsa!</span>
                       </>
                     ) : (
                       <>
@@ -370,23 +393,23 @@ export function ProductoDetalleView({
             </div>
           )}
 
-          {/* Guía de talles plegable */}
-          <div className="border-t border-[#E8E6E1] pt-4">
+          {/* Guía de talles */}
+          <div className="border-t border-[#F1DCE5] pt-4">
             <button
               type="button"
               onClick={() => setGuiaAbierta((prev) => !prev)}
               aria-expanded={guiaAbierta}
-              className="w-full py-2 flex items-center justify-between text-left text-[13px] font-medium text-[#111111]"
+              className="w-full py-2 flex items-center justify-between text-left text-[13px] font-semibold text-[#1F181B]"
             >
               <span>Guía de talles y especificaciones técnicas</span>
               {guiaAbierta ? (
-                <ChevronUp className="w-4 h-4 text-[#63636B]" />
+                <ChevronUp className="w-4 h-4 text-[#8E2F5A]" />
               ) : (
-                <ChevronDown className="w-4 h-4 text-[#63636B]" />
+                <ChevronDown className="w-4 h-4 text-[#8E2F5A]" />
               )}
             </button>
             {guiaAbierta && (
-              <div className="pt-2 pb-1 text-[13px] text-[#3F3F46] leading-relaxed whitespace-pre-line">
+              <div className="mibi-slide-down pt-2 pb-1 text-[13px] text-[#4A3E44] leading-relaxed whitespace-pre-line">
                 {producto.guiaTalles ||
                   'Indumentaria confeccionada con moldería infantil estándar MIBI Argentina. Ante consultas por medidas específicas de lote, podés comunicarte con tu asesor mayorista.'}
               </div>
@@ -397,14 +420,14 @@ export function ProductoDetalleView({
 
       {/* Relacionados */}
       {relacionados.length > 0 && (
-        <section className="mt-16 pt-10 border-t border-[#E8E6E1]">
+        <section className="mt-16 pt-10 border-t border-[#F1DCE5]">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-[18px] font-semibold mibi-display-title text-[#111111]">
-              Artículos relacionados de {labelRubro(producto.rubro)}
+            <h2 className="text-[20px] font-bold mibi-display-title text-[#1F181B]">
+              Más artículos de {labelRubro(producto.rubro)}
             </h2>
             <Link
               href={`/tienda?rubro=${encodeURIComponent(producto.rubro)}`}
-              className="text-[12px] font-medium text-[#111111] underline underline-offset-4"
+              className="text-[12px] font-semibold text-[#8E2F5A] underline underline-offset-4"
             >
               Ver toda la línea
             </Link>
@@ -414,27 +437,27 @@ export function ProductoDetalleView({
               <Link
                 key={rel.idGrupo}
                 href={`/tienda/producto/${rel.slug}`}
-                className="group space-y-2"
+                className="mibi-card group p-2.5 space-y-2 hover:-translate-y-1"
               >
-                <div className="aspect-[4/5] bg-[#F6F5F2] border border-[#E8E6E1] overflow-hidden">
+                <div className="aspect-[4/5] rounded-xl bg-[#FAF5F7] border border-[#F1DCE5] overflow-hidden">
                   {rel.imagenes[0]?.url ? (
                     <img
                       src={rel.imagenes[0].url}
                       alt={rel.nombre}
                       loading="lazy"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[13px] font-medium text-[#63636B] mibi-tabular">
+                    <div className="w-full h-full flex items-center justify-center text-[13px] font-semibold text-[#76676F] mibi-tabular">
                       Art. {rel.idGrupo}
                     </div>
                   )}
                 </div>
-                <p className="text-[13px] font-medium text-[#111111] group-hover:underline underline-offset-4 line-clamp-1">
+                <p className="text-[13px] font-semibold text-[#1F181B] group-hover:text-[#8E2F5A] line-clamp-1">
                   {rel.nombre}
                 </p>
                 {cliente && (
-                  <p className="text-[13px] font-semibold text-[#111111] mibi-tabular">
+                  <p className="text-[13px] font-bold text-[#8E2F5A] mibi-tabular">
                     {formatARS(calcularPrecioNetoCliente(rel.precioNeto, descuentoCliente))} + IVA
                   </p>
                 )}
@@ -446,12 +469,12 @@ export function ProductoDetalleView({
 
       {/* Barra fija inferior móvil */}
       {cliente && (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 z-20 bg-white border-t border-[#E8E6E1] px-4 py-3 flex items-center justify-between gap-3">
+        <div className="md:hidden fixed bottom-0 left-0 right-0 z-20 bg-[#FFFDFE] border-t border-[#F1DCE5] px-4 py-3 flex items-center justify-between gap-3">
           <div>
-            <p className="text-[11px] text-[#63636B] mibi-tabular">
+            <p className="text-[11px] text-[#76676F] mibi-tabular">
               {totalUnidadesSeleccionadas} u. seleccionadas
             </p>
-            <p className="text-[14px] font-semibold text-[#111111] mibi-tabular">
+            <p className="text-[15px] font-bold text-[#8E2F5A] mibi-tabular">
               {formatARS(subtotalSeleccionado)}
             </p>
           </div>

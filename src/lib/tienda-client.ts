@@ -25,6 +25,20 @@ export interface TiendaApiEnvelope<T> {
 }
 
 export const RUBRO_ETIQUETAS: Record<string, string> = {
+  CH: 'Chalecos',
+  ANTI: 'Antiparras',
+  MASCA: 'Máscaras',
+  ZAPA: 'Zapatillas',
+  PAÑA: 'Pañales de Agua',
+  MOCHI: 'Mochilas',
+  PONCHOS: 'Ponchos',
+  TOALLAS: 'Toallas',
+  PILUSOS: 'Pilusos',
+  GORRAS: 'Gorras',
+  INFLA: 'Inflables',
+  PELELAS: 'Pelelas',
+  FLOTA: 'Bracitos y Flotadores',
+  BAG: 'Packaging',
   CHAL: 'Chalecos',
   PON: 'Ponchos',
   REM: 'Remeras UV',
@@ -33,7 +47,6 @@ export const RUBRO_ETIQUETAS: Record<string, string> = {
   ANT: 'Antiparras',
   TRJ: 'Trajes de Baño',
   ACC: 'Accesorios',
-  BAG: 'Packaging',
   OTR: 'Otros'
 };
 

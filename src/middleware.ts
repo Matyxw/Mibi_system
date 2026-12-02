@@ -59,6 +59,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     pathname === '/mibi-logo-ink.png' ||
     pathname === '/mibi-logo-white.png' ||
     pathname.startsWith('/tienda/productos/') ||
+    pathname.startsWith('/tienda/banners/') ||
     pathname === '/tienda/hero-editorial.webp'
   ) {
     return NextResponse.next();

@@ -2,13 +2,13 @@ import Link from 'next/link';
 
 export default function TiendaNotFound() {
   return (
-    <div className="min-h-[70vh] bg-white text-[#111111] flex items-center justify-center px-4">
-      <div className="max-w-[440px] w-full border border-[#E8E6E1] bg-[#FAF9F7] p-8 text-center space-y-4">
-        <p className="mibi-eyebrow text-[#63636B]">Página no disponible</p>
-        <h1 className="text-[22px] font-semibold mibi-display-title">
+    <div className="min-h-[70vh] bg-[#FFFDFE] text-[#1F181B] flex items-center justify-center px-4">
+      <div className="max-w-[460px] w-full rounded-2xl border-[1.5px] border-[#F1DCE5] bg-[#FFF4F8] p-8 text-center space-y-4">
+        <p className="mibi-eyebrow text-[#8E2F5A]">Página no disponible</p>
+        <h1 className="text-[22px] font-bold mibi-display-title">
           No encontramos este artículo o enlace
         </h1>
-        <p className="text-[13px] text-[#3F3F46]">
+        <p className="text-[13px] text-[#4A3E44]">
           Verificá el enlace recibido o regresá al catálogo mayorista activo.
         </p>
         <div className="pt-2 flex justify-center gap-3">

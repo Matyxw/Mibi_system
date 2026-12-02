@@ -64,12 +64,13 @@ export function PedidoRapidoView({
     const q = filtroTexto.trim().toLowerCase();
     return catalogo.filter((prod) => {
       if (rubroFiltro && prod.rubro.toUpperCase() !== rubroFiltro) return false;
-      const tieneCargado = prod.variantes.some((v) => (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0) > 0);
+      const tieneCargado = prod.variantes.some(
+        (v) => (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0) > 0
+      );
       if (soloCargados && !tieneCargado) return false;
       if (q) {
         const hitBase =
-          prod.nombre.toLowerCase().includes(q) ||
-          prod.idGrupo.toLowerCase().includes(q);
+          prod.nombre.toLowerCase().includes(q) || prod.idGrupo.toLowerCase().includes(q);
         const hitVar = prod.variantes.some(
           (v) => v.codigo.toLowerCase().includes(q) || v.etiqueta.toLowerCase().includes(q)
         );
@@ -84,7 +85,6 @@ export function PedidoRapidoView({
     const target = codigoSalto.trim().toUpperCase();
     if (!target) return;
 
-    // Si había filtro activo que ocultaba el artículo, lo limpiamos
     const matchProd = catalogo.find(
       (p) =>
         p.idGrupo.toUpperCase() === target ||
@@ -103,7 +103,8 @@ export function PedidoRapidoView({
     window.setTimeout(() => {
       const firstActiveVar =
         matchProd.variantes.find(
-          (v) => v.codigo.toUpperCase() === target && v.activo && v.stockActual - v.stockReservado > 0
+          (v) =>
+            v.codigo.toUpperCase() === target && v.activo && v.stockActual - v.stockReservado > 0
         ) ??
         matchProd.variantes.find((v) => v.activo && v.stockActual - v.stockReservado > 0) ??
         matchProd.variantes[0];
@@ -120,12 +121,12 @@ export function PedidoRapidoView({
 
   const handleInputKeyDown = (
     ev: React.KeyboardEvent<HTMLInputElement>,
-    orderedCodes: string[],
+    codesList: string[],
     currentIdx: number
   ) => {
     if (ev.key === 'Enter') {
       ev.preventDefault();
-      const nextCode = orderedCodes[currentIdx + 1];
+      const nextCode = codesList[currentIdx + 1];
       if (nextCode) {
         const nextEl = inputRefs.current.get(nextCode);
         nextEl?.focus();
@@ -153,7 +154,7 @@ export function PedidoRapidoView({
 
   return (
     <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 pb-28">
-      {/* Cabecera solo impresión */}
+      {/* Cabecera solo impresión (blanca limpia) */}
       <div className="mibi-print-only mb-6 pb-4 border-b border-black">
         <div className="flex items-start justify-between">
           <div>
@@ -170,25 +171,25 @@ export function PedidoRapidoView({
       </div>
 
       {/* Cabecera interactiva */}
-      <div className="mibi-no-print flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[#E8E6E1]">
+      <div className="mibi-no-print flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[#F1DCE5]">
         <div className="space-y-1.5">
-          <p className="mibi-eyebrow text-[#63636B]">Carga Veloz B2B · Planilla por Código</p>
-          <h1 className="text-[24px] sm:text-[28px] font-semibold mibi-display-title text-[#111111]">
+          <p className="mibi-eyebrow text-[#8E2F5A]">Carga Veloz B2B · Planilla por Código</p>
+          <h1 className="text-[24px] sm:text-[28px] font-bold mibi-display-title text-[#1F181B]">
             Pedido Rápido Mayorista
           </h1>
-          <p className="text-[13px] text-[#3F3F46]">
+          <p className="text-[13px] text-[#4A3E44]">
             Cargá cantidades directamente por artículo y talle usando Tab o Enter. Los cambios se
             guardan automáticamente en tu bolsa.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => window.print()}
             className="mibi-btn-secondary h-10 min-h-[40px] px-4 text-[12px]"
           >
-            <Printer className="w-3.5 h-3.5" />
+            <Printer className="w-3.5 h-3.5 text-[#8E2F5A]" />
             <span>Imprimir presupuesto</span>
           </button>
           <Link
@@ -201,7 +202,7 @@ export function PedidoRapidoView({
       </div>
 
       {/* Barra salto por código + filtros */}
-      <div className="mibi-no-print py-4 border-b border-[#E8E6E1] grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+      <div className="mibi-no-print py-4 border-b border-[#F1DCE5] grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
         <form onSubmit={handleSaltoCodigo} className="lg:col-span-4 flex gap-2">
           <input
             type="text"
@@ -212,7 +213,7 @@ export function PedidoRapidoView({
           />
           <button
             type="submit"
-            className="px-3.5 h-10 bg-[#111111] text-white text-[12px] font-medium rounded-[2px] shrink-0"
+            className="px-4 h-10 bg-[#EAB0C8] border-[1.5px] border-[#D993B1] hover:bg-[#B4527D] hover:border-[#B4527D] hover:text-white text-[#1F181B] text-[12px] font-semibold rounded-full shrink-0 transition-colors active:scale-[0.97]"
           >
             Ir
           </button>
@@ -220,13 +221,13 @@ export function PedidoRapidoView({
 
         <div className="lg:col-span-8 flex flex-wrap items-center gap-2.5 lg:justify-end">
           <div className="relative w-full sm:w-[220px]">
-            <Search className="w-3.5 h-3.5 text-[#63636B] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#8E2F5A] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={filtroTexto}
               onChange={(e) => setFiltroTexto(e.target.value)}
               placeholder="Filtrar nombre o código..."
-              className="w-full h-10 pl-8 pr-3 border border-[#E8E6E1] text-[13px] text-[#111111] placeholder:text-[#63636B] focus:outline-none focus:border-[#111111]"
+              className="mibi-input h-10 min-h-[40px] pl-9 pr-3 py-1.5 text-[13px]"
             />
           </div>
 
@@ -234,7 +235,7 @@ export function PedidoRapidoView({
             value={rubroFiltro}
             onChange={(e) => setRubroFiltro(e.target.value)}
             aria-label="Filtrar por rubro"
-            className="h-10 px-2.5 border border-[#E8E6E1] bg-white text-[12px] text-[#111111] focus:outline-none focus:border-[#111111]"
+            className="h-10 px-3 border-[1.5px] border-[#EAD2DD] rounded-xl bg-white text-[12px] font-medium text-[#1F181B] focus:outline-none focus:border-[#C76D94]"
           >
             <option value="">Todos los rubros</option>
             {rubros.map((r) => (
@@ -244,14 +245,14 @@ export function PedidoRapidoView({
             ))}
           </select>
 
-          <label className="inline-flex items-center gap-2 text-[12px] text-[#111111] px-2 cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[#1F181B] px-3 py-2 rounded-full bg-[#FFF4F8] border border-[#F1DCE5] cursor-pointer">
             <input
               type="checkbox"
               checked={soloCargados}
               onChange={(e) => setSoloCargados(e.target.checked)}
-              className="w-4 h-4 accent-[#111111]"
+              className="w-4 h-4 accent-[#B4527D]"
             />
-            <span>Solo artículos cargados ({cart.items.length})</span>
+            <span>Solo cargados ({cart.items.length})</span>
           </label>
         </div>
 
@@ -260,22 +261,22 @@ export function PedidoRapidoView({
         )}
       </div>
 
-      {/* Tabla 1px editorial */}
-      <div className="mt-4 border border-[#E8E6E1] overflow-x-auto bg-white">
+      {/* Tabla editorial rosa MIBI */}
+      <div className="mt-4 rounded-2xl border-[1.5px] border-[#F1DCE5] overflow-x-auto bg-white">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-[#FAF9F7] border-b border-[#E8E6E1] text-[11px] uppercase tracking-[0.06em] text-[#63636B]">
-              <th className="py-3 px-3 font-medium w-[92px]">Código</th>
-              <th className="py-3 px-3 font-medium">Artículo</th>
-              <th className="py-3 px-3 font-medium w-[125px] text-right">Precio neto</th>
-              <th className="py-3 px-3 font-medium">Variantes y cantidades</th>
-              <th className="py-3 px-3 font-medium w-[125px] text-right">Subtotal</th>
+            <tr className="bg-[#FFF4F8] border-b border-[#F1DCE5] text-[11px] uppercase tracking-[0.06em] text-[#8E2F5A]">
+              <th className="py-3 px-3.5 font-semibold w-[96px]">Código</th>
+              <th className="py-3 px-3.5 font-semibold">Artículo</th>
+              <th className="py-3 px-3.5 font-semibold w-[130px] text-right">Precio neto</th>
+              <th className="py-3 px-3.5 font-semibold">Variantes y cantidades</th>
+              <th className="py-3 px-3.5 font-semibold w-[130px] text-right">Subtotal</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E8E6E1]">
+          <tbody className="divide-y divide-[#F1DCE5]">
             {productosFiltrados.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-10 text-center text-[13px] text-[#63636B]">
+                <td colSpan={5} className="py-10 text-center text-[13px] text-[#76676F]">
                   No hay artículos que coincidan con los filtros seleccionados.
                 </td>
               </tr>
@@ -300,17 +301,17 @@ export function PedidoRapidoView({
                     }}
                     className={`transition-colors ${
                       unidadesProd > 0
-                        ? 'bg-[#FAF9F7] border-l-2 border-l-[#111111]'
-                        : 'bg-white hover:bg-[#FAF9F7]/50'
+                        ? 'bg-[#FFF4F8] border-l-[3px] border-l-[#EAB0C8]'
+                        : 'bg-white hover:bg-[#FFF4F8]/50'
                     }`}
                   >
-                    <td className="py-3 px-3 align-top text-[13px] font-semibold text-[#111111] mibi-tabular">
+                    <td className="py-3 px-3.5 align-top text-[13px] font-bold text-[#1F181B] mibi-tabular">
                       {prod.idGrupo}
                     </td>
 
-                    <td className="py-3 px-3 align-top">
+                    <td className="py-3 px-3.5 align-top">
                       <div className="flex items-start gap-3">
-                        <div className="mibi-no-print w-10 h-12 bg-[#F6F5F2] border border-[#E8E6E1] shrink-0 overflow-hidden hidden sm:flex items-center justify-center">
+                        <div className="mibi-no-print w-10 h-12 rounded-xl bg-[#FAF5F7] border border-[#F1DCE5] shrink-0 overflow-hidden hidden sm:flex items-center justify-center">
                           {prod.imagenes[0]?.url ? (
                             <img
                               src={prod.imagenes[0].url}
@@ -319,7 +320,7 @@ export function PedidoRapidoView({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <span className="text-[9px] text-[#63636B] mibi-tabular">
+                            <span className="text-[9px] text-[#76676F] mibi-tabular">
                               {prod.idGrupo}
                             </span>
                           )}
@@ -327,25 +328,25 @@ export function PedidoRapidoView({
                         <div className="min-w-0">
                           <Link
                             href={`/tienda/producto/${prod.slug}`}
-                            className="text-[13px] font-medium text-[#111111] hover:underline underline-offset-4"
+                            className="text-[13px] font-semibold text-[#1F181B] hover:text-[#8E2F5A] hover:underline underline-offset-4"
                           >
                             {prod.nombre}
                           </Link>
-                          <p className="text-[11px] text-[#63636B]">
+                          <p className="text-[11px] font-medium text-[#8E2F5A]">
                             {labelRubro(prod.rubro)}
                           </p>
                         </div>
                       </div>
                     </td>
 
-                    <td className="py-3 px-3 align-top text-right mibi-tabular">
-                      <span className="text-[13px] font-semibold text-[#111111]">
+                    <td className="py-3 px-3.5 align-top text-right mibi-tabular">
+                      <span className="text-[13px] font-bold text-[#8E2F5A]">
                         {formatARS(precioCliente)}
                       </span>
-                      <p className="text-[10px] text-[#63636B]">+ IVA</p>
+                      <p className="text-[10px] text-[#76676F]">+ IVA</p>
                     </td>
 
-                    <td className="py-3 px-3 align-top">
+                    <td className="py-3 px-3.5 align-top">
                       <div className="flex flex-wrap gap-2">
                         {prod.variantes
                           .filter((v) => v.activo)
@@ -358,21 +359,21 @@ export function PedidoRapidoView({
                             return (
                               <div
                                 key={v.codigo}
-                                className={`flex items-center border px-2 py-1 gap-2 ${
+                                className={`flex items-center rounded-xl border px-2.5 py-1.5 gap-2 ${
                                   disp <= 0
-                                    ? 'border-[#E8E6E1] bg-[#F6F5F2] opacity-55'
+                                    ? 'border-[#F1DCE5] bg-[#FAF5F7] opacity-55'
                                     : qty > 0
-                                      ? 'border-[#111111] bg-white'
-                                      : 'border-[#E8E6E1] bg-white'
+                                      ? 'border-[#B4527D] bg-white'
+                                      : 'border-[#EAD2DD] bg-white'
                                 }`}
                               >
                                 <div className="text-[11px] leading-tight">
-                                  <span className="font-medium text-[#111111] block">
+                                  <span className="font-semibold text-[#1F181B] block">
                                     {v.etiqueta}
                                   </span>
                                   <span
                                     className={`mibi-tabular ${
-                                      disp <= 0 ? 'text-[#B91C1C]' : 'text-[#63636B]'
+                                      disp <= 0 ? 'text-[#B91C1C]' : 'text-[#76676F]'
                                     }`}
                                   >
                                     {disp <= 0 ? 'Sin stock' : `Disp: ${disp}`}
@@ -396,7 +397,7 @@ export function PedidoRapidoView({
                                     cart.setQty(code, clamped);
                                   }}
                                   onKeyDown={(e) => handleInputKeyDown(e, orderedCodes, orderIdx)}
-                                  className="w-12 h-8 text-center text-[13px] font-medium text-[#111111] border border-[#E8E6E1] focus:border-[#111111] focus:outline-none mibi-tabular bg-white"
+                                  className="w-12 h-8 text-center text-[13px] font-semibold text-[#1F181B] rounded-lg border border-[#EAD2DD] focus:border-[#B4527D] focus:outline-none mibi-tabular bg-white"
                                 />
                               </div>
                             );
@@ -404,16 +405,16 @@ export function PedidoRapidoView({
                       </div>
                     </td>
 
-                    <td className="py-3 px-3 align-top text-right mibi-tabular">
+                    <td className="py-3 px-3.5 align-top text-right mibi-tabular">
                       <span
-                        className={`text-[13px] font-semibold ${
-                          unidadesProd > 0 ? 'text-[#111111]' : 'text-[#63636B]'
+                        className={`text-[13px] font-bold ${
+                          unidadesProd > 0 ? 'text-[#8E2F5A]' : 'text-[#76676F]'
                         }`}
                       >
                         {unidadesProd > 0 ? formatARS(subtotalProd) : '—'}
                       </span>
                       {unidadesProd > 0 && (
-                        <p className="text-[11px] text-[#63636B]">{unidadesProd} u.</p>
+                        <p className="text-[11px] text-[#76676F]">{unidadesProd} u.</p>
                       )}
                     </td>
                   </tr>
@@ -435,33 +436,37 @@ export function PedidoRapidoView({
       </div>
 
       {/* Barra inferior fija */}
-      <div className="mibi-no-print fixed bottom-0 left-0 right-0 z-20 bg-white border-t border-[#E8E6E1]">
+      <div className="mibi-no-print fixed bottom-0 left-0 right-0 z-20 bg-[#FFFDFE]/95 backdrop-blur-sm border-t border-[#F1DCE5]">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-4 text-[13px]">
             <div>
-              <span className="text-[#63636B]">Total cargado: </span>
-              <strong className="text-[#111111] mibi-tabular">{summary.totalUnidades} u.</strong>
+              <span className="text-[#76676F]">Total cargado: </span>
+              <strong className="text-[#1F181B] mibi-tabular">{summary.totalUnidades} u.</strong>
             </div>
             <div>
-              <span className="text-[#63636B]">Neto: </span>
-              <strong className="text-[#111111] mibi-tabular">
+              <span className="text-[#76676F]">Neto: </span>
+              <strong className="text-[#1F181B] mibi-tabular">
                 {formatARS(summary.baseImponible)}
               </strong>
             </div>
             <div>
-              <span className="text-[#63636B]">Total c/ IVA: </span>
-              <strong className="text-[#111111] mibi-tabular">
+              <span className="text-[#76676F]">Total c/ IVA: </span>
+              <strong className="text-[#8E2F5A] mibi-tabular">
                 {formatARS(summary.totalFacturado)}
               </strong>
             </div>
             <div className="hidden md:flex items-center gap-2">
-              <div className="w-28 h-1.5 bg-[#E8E6E1] overflow-hidden">
+              <div className="w-28 h-2 bg-[#FCE7F0] rounded-full overflow-hidden">
                 <div
-                  className={`h-full ${minPct >= 100 ? 'bg-[#15803D]' : 'bg-[#111111]'}`}
+                  className={`h-full rounded-full transition-[width] duration-300 ${
+                    minPct >= 100 ? 'bg-[#15803D]' : 'bg-[#EAB0C8]'
+                  }`}
                   style={{ width: `${minPct}%` }}
                 />
               </div>
-              <span className="text-[11px] text-[#63636B] mibi-tabular">Mínimo {minPct}%</span>
+              <span className="text-[11px] font-semibold text-[#8E2F5A] mibi-tabular">
+                Mínimo {minPct}%
+              </span>
             </div>
           </div>
 

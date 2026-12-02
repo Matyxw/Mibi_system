@@ -1,14 +1,19 @@
 .mibi-store {
-  --store-bg: #FFFFFF;
-  --store-surface: #FAF9F7;
-  --store-surface-alt: #F6F5F2;
-  --store-ink: #111111;
-  --store-ink-secondary: #3F3F46;
-  --store-ink-muted: #63636B;
-  --store-border: #E8E6E1;
-  --store-border-active: #C9C6BE;
-  --store-accent-surface: #F4B6CE;
-  --store-accent-border: #EFA3C0;
+  --store-bg: #FFFDFE;
+  --store-blush: #FFF4F8;
+  --store-blush-2: #FCE7F0;
+  --store-pink: #EAB0C8;
+  --store-pink-bright: #F4B6CE;
+  --store-pink-deep: #B4527D;
+  --store-pink-ink: #8E2F5A;
+  --store-media: #FAF5F7;
+  --store-ink: #1F181B;
+  --store-ink-2: #4A3E44;
+  --store-muted: #76676F;
+  --store-line: #F1DCE5;
+  --store-line-strong: #E4BDCE;
+  --store-shadow-pink: 0 12px 30px -12px rgba(234, 176, 200, 0.55);
+  --store-shadow-soft: 0 4px 16px -6px rgba(31, 24, 27, 0.08);
   --store-ok-ink: #15803D;
   --store-ok-bg: #DCFCE7;
   --store-warn-ink: #A16207;
@@ -26,7 +31,7 @@
   line-height: 1.4;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .mibi-tabular {
@@ -40,22 +45,25 @@
 .mibi-input {
   width: 100%;
   background-color: #FFFFFF;
-  border: 1px solid var(--store-border);
-  border-radius: 0px;
+  border: 1.5px solid #EAD2DD;
+  border-radius: 12px;
   color: var(--store-ink);
   min-height: 44px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   font-size: 14px;
-  transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mibi-input::placeholder {
-  color: var(--store-ink-muted);
+  color: var(--store-muted);
 }
 
 .mibi-input:focus {
   outline: none;
-  border-color: var(--store-ink);
+  border-color: #C76D94;
+  box-shadow: 0 0 0 3px rgba(234, 176, 200, 0.4);
 }
 
 .mibi-btn-primary {
@@ -64,19 +72,32 @@
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  padding: 10px 20px;
-  background-color: var(--store-ink);
-  color: #FFFFFF;
-  border: 1px solid var(--store-ink);
-  border-radius: 2px;
+  padding: 10px 22px;
+  background-color: var(--store-pink);
+  color: var(--store-ink);
+  border: 1.5px solid #D993B1;
+  border-radius: 9999px;
   font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: var(--store-shadow-soft);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
 }
 
 .mibi-btn-primary:hover:not(:disabled) {
-  background-color: #27272A;
+  background-color: var(--store-pink-deep);
+  border-color: var(--store-pink-deep);
+  color: #FFFFFF;
+  box-shadow: var(--store-shadow-pink);
+}
+
+.mibi-btn-primary:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .mibi-btn-primary:disabled {
@@ -93,21 +114,175 @@
   padding: 10px 20px;
   background-color: #FFFFFF;
   color: var(--store-ink);
-  border: 1px solid var(--store-border-active);
-  border-radius: 2px;
+  border: 1.5px solid var(--store-line-strong);
+  border-radius: 9999px;
   font-size: 13px;
-  font-weight: 500;
-  transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease;
+  font-weight: 600;
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease;
 }
 
 .mibi-btn-secondary:hover:not(:disabled) {
-  border-color: var(--store-ink);
-  background-color: var(--store-surface);
+  border-color: var(--store-pink-deep);
+  background-color: var(--store-blush);
+  color: var(--store-pink-ink);
+}
+
+.mibi-btn-secondary:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .mibi-btn-secondary:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Coreografía de movimiento GPU-accelerated */
+@keyframes mibiMarquee {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes mibiFadeUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mibiSlideDown {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mibiDrawerIn {
+  0% {
+    transform: translate3d(100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mibiZoomFade {
+  0% {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mibiBadgePop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.24);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes mibiPulseRing {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.38);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38);
+  }
+}
+
+@keyframes mibiKenBurns {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.03);
+  }
+}
+
+.mibi-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: mibiMarquee 28s linear infinite;
+  will-change: transform;
+}
+
+.mibi-marquee-wrap:hover .mibi-marquee-track {
+  animation-play-state: paused;
+}
+
+.mibi-fade-up {
+  animation: mibiFadeUp 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mibi-slide-down {
+  animation: mibiSlideDown 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mibi-drawer-in {
+  animation: mibiDrawerIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.mibi-zoom-fade {
+  animation: mibiZoomFade 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.mibi-badge-pop {
+  animation: mibiBadgePop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mibi-pulse-ring {
+  animation: mibiPulseRing 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.mibi-ken-burns {
+  animation: mibiKenBurns 6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.mibi-card {
+  border: 1.5px solid var(--store-line);
+  border-radius: 16px;
+  background-color: #FFFFFF;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mibi-card:hover {
+  border-color: var(--store-pink);
+  box-shadow: var(--store-shadow-pink);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -118,6 +293,12 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .mibi-marquee-track,
+  .mibi-ken-burns,
+  .mibi-pulse-ring {
+    animation: none !important;
   }
 }
 

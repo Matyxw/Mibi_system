@@ -45,7 +45,6 @@ export function CheckoutView({
   const [actionBusy, setActionBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Reloj 1s para cuenta regresiva visual
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -91,7 +90,6 @@ export function CheckoutView({
     }
   }, []);
 
-  // Polling 3s mientras haya un pago pendiente y el pedido no esté totalmente acreditado
   useEffect(() => {
     if (pedidoEstado.estadoPago === 'Pagado') return;
     if (!pagoActivo || pagoActivo.estado !== 'PENDIENTE') return;
@@ -160,16 +158,16 @@ export function CheckoutView({
     (todosPagos.length === 0 || todosPagos.every((p) => p.metodo === 'CUENTA_CORRIENTE'));
 
   return (
-    <div className="max-w-[1040px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
+    <div className="max-w-[1060px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Columna principal: estado o pago */}
+        {/* Columna principal: QR con marco rosa MIBI o confirmación */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="border border-[#E8E6E1] bg-white p-6 sm:p-8 space-y-6">
-            <div className="space-y-1.5 border-b border-[#E8E6E1] pb-5">
-              <p className="mibi-eyebrow text-[#63636B]">
+          <div className="rounded-2xl border-[1.5px] border-[#F1DCE5] bg-white p-6 sm:p-8 space-y-6 shadow-[0_12px_30px_-14px_rgba(234,176,200,0.45)]">
+            <div className="space-y-1.5 border-b border-[#F1DCE5] pb-5">
+              <p className="mibi-eyebrow text-[#8E2F5A]">
                 Pedido #{pedidoInicial.numeroPedido} · {cliente.nombreFantasia}
               </p>
-              <h1 className="text-[24px] font-semibold mibi-display-title text-[#111111]">
+              <h1 className="text-[24px] font-bold mibi-display-title text-[#1F181B]">
                 {completado
                   ? 'Pago acreditado · Pedido confirmado'
                   : esCuentaCorriente
@@ -180,17 +178,17 @@ export function CheckoutView({
 
             {completado || esCuentaCorriente ? (
               <div className="space-y-4">
-                <div className="p-4 bg-[#DCFCE7] border border-[#15803D]/30 flex items-start gap-3">
-                  <div className="w-7 h-7 bg-[#15803D] text-white inline-flex items-center justify-center shrink-0">
+                <div className="p-4 rounded-2xl bg-[#DCFCE7] border border-[#15803D]/30 flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-full bg-[#15803D] text-white inline-flex items-center justify-center shrink-0">
                     <Check className="w-4 h-4" />
                   </div>
-                  <div className="space-y-1 text-[13px] text-[#111111]">
+                  <div className="space-y-1 text-[13px] text-[#1F181B]">
                     <p className="font-semibold">
                       {completado
                         ? 'Acreditamos tu pago correctamente y derivamos el pedido a depósito.'
                         : 'El pedido quedó confirmado bajo tu línea de Cuenta Corriente y ya pasó a preparación.'}
                     </p>
-                    <p className="text-[#3F3F46]">
+                    <p className="text-[#4A3E44]">
                       Podés seguir el avance del armado y consultar la guía de transporte desde tu
                       panel de pedidos.
                     </p>
@@ -209,14 +207,13 @@ export function CheckoutView({
               </div>
             ) : pagoActivo ? (
               <div className="space-y-6">
-                {/* Indicador multi-tramo cuando aplica (> $2.500.000) */}
                 {todosPagos.length > 1 && (
-                  <div className="bg-[#FAF9F7] border border-[#E8E6E1] p-4 space-y-2.5">
+                  <div className="rounded-2xl bg-[#FFF4F8] border border-[#F1DCE5] p-4 space-y-2.5">
                     <div className="flex items-center justify-between text-[12px]">
-                      <span className="font-semibold text-[#111111]">
+                      <span className="font-semibold text-[#1F181B]">
                         Pago en {todosPagos.length} tramos QR secuenciales
                       </span>
-                      <span className="mibi-tabular text-[#63636B]">
+                      <span className="mibi-tabular font-semibold text-[#8E2F5A]">
                         Tramo activo {pagoActivo.tramoNumero} de {pagoActivo.tramosTotales}
                       </span>
                     </div>
@@ -227,12 +224,12 @@ export function CheckoutView({
                         return (
                           <div
                             key={tr.id}
-                            className={`px-3 py-2 border text-[12px] mibi-tabular ${
+                            className={`px-3 py-2 rounded-xl border text-[12px] mibi-tabular ${
                               isDone
                                 ? 'border-[#15803D] bg-[#DCFCE7] text-[#15803D]'
                                 : isActive
-                                  ? 'border-[#111111] bg-white text-[#111111] font-semibold'
-                                  : 'border-[#E8E6E1] bg-white text-[#63636B]'
+                                  ? 'border-[#B4527D] bg-[#FCE7F0] text-[#1F181B] font-semibold'
+                                  : 'border-[#F1DCE5] bg-white text-[#76676F]'
                             }`}
                           >
                             <div className="flex items-center justify-between">
@@ -249,10 +246,10 @@ export function CheckoutView({
 
                 {pagoActivo.metodo === 'QR_MODO' ? (
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 items-center">
-                    <div className="sm:col-span-6 flex flex-col items-center justify-center p-5 border border-[#E8E6E1] bg-[#FAF9F7]">
+                    <div className="sm:col-span-6 flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-[#EAB0C8] bg-[#FFF4F8]">
                       {pagoActivo.estado === 'EXPIRADO' ? (
                         <div className="py-10 text-center space-y-3">
-                          <p className="text-[13px] font-medium text-[#B91C1C]">
+                          <p className="text-[13px] font-semibold text-[#B91C1C]">
                             Este código QR venció.
                           </p>
                           <button
@@ -269,10 +266,10 @@ export function CheckoutView({
                         <img
                           src={qrImgSrc}
                           alt={`Código QR tramo ${pagoActivo.tramoNumero}`}
-                          className="w-56 h-56 bg-white p-2 border border-[#E8E6E1]"
+                          className="w-56 h-56 bg-white p-2.5 border border-[#F1DCE5] rounded-none"
                         />
                       ) : (
-                        <div className="w-56 h-56 bg-white border border-[#E8E6E1] flex items-center justify-center text-[12px] text-[#63636B]">
+                        <div className="w-56 h-56 bg-white border border-[#F1DCE5] flex items-center justify-center text-[12px] text-[#76676F]">
                           Preparando QR...
                         </div>
                       )}
@@ -280,20 +277,20 @@ export function CheckoutView({
 
                     <div className="sm:col-span-6 space-y-4">
                       <div>
-                        <p className="mibi-eyebrow text-[#63636B]">Importe de este tramo</p>
-                        <p className="text-[26px] font-semibold text-[#111111] mibi-tabular">
+                        <p className="mibi-eyebrow text-[#8E2F5A]">Importe de este tramo</p>
+                        <p className="text-[28px] font-bold text-[#8E2F5A] mibi-tabular">
                           {formatARS(pagoActivo.monto)}
                         </p>
                       </div>
 
                       {pagoActivo.expiraAt && pagoActivo.estado === 'PENDIENTE' && (
-                        <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#FAF9F7] border border-[#E8E6E1] text-[12px] text-[#111111] mibi-tabular">
-                          <Clock className="w-3.5 h-3.5 text-[#63636B]" />
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFF4F8] border border-[#EAB0C8] text-[12px] font-semibold text-[#1F181B] mibi-tabular">
+                          <Clock className="w-3.5 h-3.5 text-[#8E2F5A]" />
                           <span>Reserva activa por {formatCountdown(msRestantes)}</span>
                         </div>
                       )}
 
-                      <p className="text-[13px] text-[#3F3F46] leading-relaxed">
+                      <p className="text-[13px] text-[#4A3E44] leading-relaxed">
                         Escaneá el QR desde tu app bancaria o MODO. La acreditación se detecta
                         automáticamente en esta pantalla.
                       </p>
@@ -310,11 +307,11 @@ export function CheckoutView({
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-4 p-5 border border-[#E8E6E1] bg-[#FAF9F7]">
-                    <p className="text-[14px] font-medium text-[#111111]">
+                  <div className="space-y-4 p-5 rounded-2xl border border-[#F1DCE5] bg-[#FFF4F8]">
+                    <p className="text-[14px] font-semibold text-[#1F181B]">
                       Pago en 1 cuota con tarjeta ({formatARS(pagoActivo.monto)})
                     </p>
-                    <p className="text-[13px] text-[#3F3F46]">
+                    <p className="text-[13px] text-[#4A3E44]">
                       Tu reserva de mercadería está activa. Continuá en la pasarela segura para
                       finalizar la autorización con tarjeta.
                     </p>
@@ -331,33 +328,37 @@ export function CheckoutView({
                 )}
 
                 {errorMsg && (
-                  <p className="text-[12px] text-[#B91C1C] bg-[#FEE2E2] px-3 py-2">{errorMsg}</p>
+                  <p className="text-[12px] text-[#B91C1C] bg-[#FEE2E2] rounded-xl px-3 py-2">
+                    {errorMsg}
+                  </p>
                 )}
 
-                <div className="pt-4 border-t border-[#E8E6E1] flex flex-wrap items-center justify-between gap-3">
+                <div className="pt-4 border-t border-[#F1DCE5] flex flex-wrap items-center justify-between gap-3">
                   <button
                     type="button"
                     onClick={() => void consultarEstado(pagoActivo.id)}
-                    className="text-[12px] font-medium text-[#111111] underline underline-offset-4 inline-flex items-center gap-1.5"
+                    className="text-[12px] font-semibold text-[#8E2F5A] underline underline-offset-4 inline-flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Actualizar estado ahora</span>
                   </button>
 
-                  {simuladorDisponible && pagoActivo.proveedor === 'SIMULADOR' && pagoActivo.estado === 'PENDIENTE' && (
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={handleSimularPago}
-                      className="px-3 py-2 border border-[#15803D] bg-[#DCFCE7] text-[#15803D] text-[12px] font-medium rounded-[2px]"
-                    >
-                      {actionBusy ? 'Procesando...' : 'Simular acreditación (entorno local)'}
-                    </button>
-                  )}
+                  {simuladorDisponible &&
+                    pagoActivo.proveedor === 'SIMULADOR' &&
+                    pagoActivo.estado === 'PENDIENTE' && (
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={handleSimularPago}
+                        className="px-4 py-2 border border-[#15803D] bg-[#DCFCE7] text-[#15803D] text-[12px] font-semibold rounded-full"
+                      >
+                        {actionBusy ? 'Procesando...' : 'Simular acreditación (entorno local)'}
+                      </button>
+                    )}
                 </div>
               </div>
             ) : (
-              <p className="text-[13px] text-[#3F3F46]">
+              <p className="text-[13px] text-[#4A3E44]">
                 No encontramos tramos pendientes para este pedido. Podés verificarlo desde Mis
                 Pedidos.
               </p>
@@ -365,19 +366,21 @@ export function CheckoutView({
           </div>
         </div>
 
-        {/* Columna derecha: resumen financiero y seguridad */}
+        {/* Columna derecha */}
         <aside className="lg:col-span-5 space-y-4">
-          <div className="border border-[#E8E6E1] bg-[#FAF9F7] p-6 space-y-4">
-            <p className="mibi-eyebrow text-[#63636B]">Resumen del Pedido #{pedidoInicial.numeroPedido}</p>
+          <div className="rounded-2xl border-[1.5px] border-[#F1DCE5] bg-[#FFF4F8] p-6 space-y-4">
+            <p className="mibi-eyebrow text-[#8E2F5A]">
+              Resumen del Pedido #{pedidoInicial.numeroPedido}
+            </p>
 
-            <div className="divide-y divide-[#E8E6E1] border-y border-[#E8E6E1] bg-white px-4">
+            <div className="divide-y divide-[#F1DCE5] border border-[#F1DCE5] rounded-xl bg-white px-4">
               {pedidoInicial.lineas.map((l) => (
                 <div key={l.idLinea} className="py-3 flex justify-between gap-3 text-[12px]">
                   <div className="min-w-0">
-                    <p className="font-medium text-[#111111] truncate">{l.nombreProducto}</p>
-                    <p className="text-[#63636B] mibi-tabular">{l.cantidadTotal} u.</p>
+                    <p className="font-semibold text-[#1F181B] truncate">{l.nombreProducto}</p>
+                    <p className="text-[#76676F] mibi-tabular">{l.cantidadTotal} u.</p>
                   </div>
-                  <span className="font-medium text-[#111111] mibi-tabular shrink-0">
+                  <span className="font-semibold text-[#8E2F5A] mibi-tabular shrink-0">
                     {formatARS(l.precioUnitarioNeto * l.cantidadTotal)}
                   </span>
                 </div>
@@ -385,30 +388,30 @@ export function CheckoutView({
             </div>
 
             <div className="space-y-1.5 text-[13px] mibi-tabular">
-              <div className="flex justify-between text-[#3F3F46]">
+              <div className="flex justify-between text-[#4A3E44]">
                 <span>Neto gravado</span>
                 <span>{formatARS(pedidoInicial.baseImponible)}</span>
               </div>
-              <div className="flex justify-between text-[#3F3F46]">
+              <div className="flex justify-between text-[#4A3E44]">
                 <span>IVA (21%)</span>
                 <span>{formatARS(pedidoInicial.iva21)}</span>
               </div>
-              <div className="flex justify-between font-semibold text-[#111111] pt-2 border-t border-[#E8E6E1]">
+              <div className="flex justify-between font-bold text-[#1F181B] pt-2 border-t border-[#E4BDCE]">
                 <span>Total facturado</span>
-                <span>{formatARS(pedidoEstado.totalFacturado)}</span>
+                <span className="text-[#8E2F5A]">{formatARS(pedidoEstado.totalFacturado)}</span>
               </div>
-              <div className="flex justify-between text-[#15803D]">
+              <div className="flex justify-between text-[#15803D] font-medium">
                 <span>Abonado acreditado</span>
                 <span>{formatARS(pedidoEstado.montoAbonado)}</span>
               </div>
-              <div className="flex justify-between font-semibold text-[#111111]">
+              <div className="flex justify-between font-bold text-[#1F181B]">
                 <span>Saldo pendiente</span>
                 <span>{formatARS(pedidoEstado.saldoPendiente)}</span>
               </div>
             </div>
 
-            <div className="pt-3 border-t border-[#E8E6E1] flex items-start gap-2.5 text-[12px] text-[#3F3F46]">
-              <ShieldCheck className="w-4 h-4 text-[#111111] shrink-0 mt-0.5" />
+            <div className="pt-3 border-t border-[#E4BDCE] flex items-start gap-2.5 text-[12px] text-[#4A3E44]">
+              <ShieldCheck className="w-4 h-4 text-[#8E2F5A] shrink-0 mt-0.5" />
               <span>
                 El stock de tus talles queda reservado exclusivamente para este pedido durante el
                 plazo de acreditación.

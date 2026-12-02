@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { buildWhatsappCommercialUrl, requestTiendaData } from '@/lib/tienda-client';
+import { MibiBlushPattern } from './mibi-art';
 
 interface IngresarFormProps {
   whatsappComercial: string;
@@ -47,41 +48,46 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
   };
 
   return (
-    <div className="max-w-[1080px] mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-16">
-      <div className="grid grid-cols-1 lg:grid-cols-12 border border-[#E8E6E1] bg-white">
-        {/* Columna visual editorial */}
-        <div className="lg:col-span-6 bg-[#FAF9F7] border-b lg:border-b-0 lg:border-r border-[#E8E6E1] flex flex-col justify-between p-6 sm:p-8">
-          <div className="space-y-2">
-            <p className="mibi-eyebrow text-[#63636B]">MIBI Kids Argentina · B2B</p>
-            <h2 className="text-[22px] sm:text-[26px] font-semibold mibi-display-title text-[#111111]">
-              Indumentaria técnica UV y línea náutica infantil con reposición directa de fábrica
+    <div className="max-w-[1120px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-14">
+      <div className="mibi-fade-up grid grid-cols-1 lg:grid-cols-12 rounded-2xl border-[1.5px] border-[#F1DCE5] bg-white overflow-hidden shadow-[0_14px_34px_-14px_rgba(234,176,200,0.55)]">
+        {/* Columna izquierda: identidad cálida MIBI */}
+        <div className="relative lg:col-span-6 bg-[#FCEBF2] border-b lg:border-b-0 lg:border-r border-[#F1DCE5] flex flex-col justify-between p-6 sm:p-8 overflow-hidden">
+          <div className="absolute inset-0 opacity-35 pointer-events-none">
+            <MibiBlushPattern idPrefix="mibi-login-waves" />
+          </div>
+
+          <div className="relative space-y-3">
+            <img src="/mibi-logo-pink.png" alt="MIBI Kids" className="h-7 w-auto" />
+            <p className="mibi-eyebrow text-[#8E2F5A]">MIBI Kids Argentina · Canal B2B</p>
+            <h2 className="text-[22px] sm:text-[26px] font-bold mibi-display-title text-[#1F181B]">
+              Bienvenida a nuestra tienda mayorista de indumentaria de agua y verano
             </h2>
           </div>
 
-          <div className="my-6 border border-[#E8E6E1] bg-[#F6F5F2] aspect-[4/3] overflow-hidden">
+          <div className="relative my-6 rounded-2xl border-2 border-white bg-[#FAF5F7] aspect-[820/760] sm:aspect-[4/3] overflow-hidden shadow-[0_8px_22px_-8px_rgba(31,24,27,0.14)]">
             <img
-              src="/tienda/hero-editorial.webp"
+              src="/tienda/banners/hero-mobile-1.webp"
               alt="Colección mayorista MIBI Kids"
               className="w-full h-full object-cover"
             />
           </div>
 
-          <p className="text-[12px] text-[#3F3F46] leading-relaxed">
-            Precios netos de fábrica, descuentos comerciales por cliente y disponibilidad real de
-            talles sincronizada con depósito central.
+          <p className="relative text-[13px] text-[#4A3E44] leading-relaxed">
+            Precios netos de fábrica, bonificaciones asignadas a tu comercio y stock real por talle
+            sincronizado desde Belgrano, CABA.
           </p>
         </div>
 
-        {/* Columna formulario acceso */}
-        <div className="lg:col-span-6 p-6 sm:p-10 flex flex-col justify-center">
+        {/* Columna derecha: formulario */}
+        <div className="lg:col-span-6 p-6 sm:p-10 flex flex-col justify-center bg-[#FFFDFE]">
           <div className="max-w-[400px] w-full mx-auto space-y-6">
             <div className="space-y-1.5">
-              <p className="mibi-eyebrow text-[#63636B]">Acceso exclusivo mayorista</p>
-              <h1 className="text-[24px] font-semibold mibi-display-title text-[#111111]">
+              <p className="mibi-eyebrow text-[#8E2F5A]">Acceso exclusivo comercios adheridos</p>
+              <h1 className="text-[24px] font-bold mibi-display-title text-[#1F181B]">
                 Ingresar a tu cuenta
               </h1>
-              <p className="text-[13px] text-[#3F3F46]">
-                Ingresá con el email comercial o CUIT vinculado a tu comercio.
+              <p className="text-[13px] text-[#4A3E44]">
+                Ingresá con el email comercial o CUIT vinculado a tu local.
               </p>
             </div>
 
@@ -89,7 +95,7 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
               <div>
                 <label
                   htmlFor="mibi-login-id"
-                  className="block text-[12px] font-medium text-[#111111] mb-1.5"
+                  className="block text-[12px] font-semibold text-[#1F181B] mb-1.5"
                 >
                   Email comercial o CUIT
                 </label>
@@ -108,7 +114,7 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
               <div>
                 <label
                   htmlFor="mibi-login-pass"
-                  className="block text-[12px] font-medium text-[#111111] mb-1.5"
+                  className="block text-[12px] font-semibold text-[#1F181B] mb-1.5"
                 >
                   Contraseña
                 </label>
@@ -127,7 +133,7 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                    className="absolute right-0 top-0 h-11 w-11 inline-flex items-center justify-center text-[#63636B] hover:text-[#111111]"
+                    className="absolute right-0 top-0 h-11 w-11 inline-flex items-center justify-center text-[#76676F] hover:text-[#8E2F5A]"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -137,7 +143,7 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
               {errorMsg && (
                 <div
                   role="alert"
-                  className="p-3 bg-[#FEE2E2] border border-[#B91C1C]/30 text-[12px] text-[#B91C1C]"
+                  className="p-3 rounded-xl bg-[#FEE2E2] border border-[#B91C1C]/30 text-[12px] text-[#B91C1C]"
                 >
                   {errorMsg}
                 </div>
@@ -149,16 +155,16 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
               </button>
             </form>
 
-            <div className="pt-5 border-t border-[#E8E6E1] space-y-2">
-              <p className="text-[12px] text-[#3F3F46] leading-relaxed">
-                Este catálogo es privado para comercios habilitados. Si todavía no tenés enlace de
-                alta mayorista o necesitás asistencia con tu clave, escribinos por WhatsApp.
+            <div className="pt-5 border-t border-[#F1DCE5] space-y-2">
+              <p className="text-[12px] text-[#4A3E44] leading-relaxed">
+                Nuestro portal mayorista es privado para comercios adheridos. Si todavía no contás
+                con tu enlace privado de alta comercial, podés solicitarlo por WhatsApp.
               </p>
               <a
                 href={waUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#111111] underline underline-offset-4 hover:text-[#3F3F46]"
+                className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#8E2F5A] underline underline-offset-4 hover:text-[#1F181B]"
               >
                 Solicitar enlace privado por WhatsApp
                 <ArrowRight className="w-3.5 h-3.5" />
