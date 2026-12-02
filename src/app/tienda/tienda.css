@@ -1,28 +1,20 @@
 .mibi-store {
-  --store-bg: #FFFDFE;
-  --store-blush: #FFF4F8;
-  --store-blush-2: #FCE7F0;
-  --store-pink: #EAB0C8;
-  --store-pink-bright: #F4B6CE;
-  --store-pink-deep: #B4527D;
-  --store-pink-ink: #8E2F5A;
-  --store-media: #FAF5F7;
-  --store-ink: #1F181B;
-  --store-ink-2: #4A3E44;
-  --store-muted: #76676F;
-  --store-line: #F1DCE5;
-  --store-line-strong: #E4BDCE;
-  --store-shadow-pink: 0 12px 30px -12px rgba(234, 176, 200, 0.55);
-  --store-shadow-soft: 0 4px 16px -6px rgba(31, 24, 27, 0.08);
-  --store-ok-ink: #15803D;
-  --store-ok-bg: #DCFCE7;
-  --store-warn-ink: #A16207;
-  --store-warn-bg: #FEF9C3;
-  --store-err-ink: #B91C1C;
-  --store-err-bg: #FEE2E2;
+  --mibi-pink: #EAB0C8;
+  --mibi-pink-logo: #F4B6CE;
+  --mibi-pink-hover: #DF9AB8;
+  --mibi-pink-soft: #F7DCE7;
+  --mibi-pink-wash: #FDF5F8;
+  --mibi-pink-accent: #FFC7EC;
+  --mibi-bg: #FFFFFF;
+  --mibi-ink: #18181B;
+  --mibi-ink-2: #52525B;
+  --mibi-muted: #71717A;
+  --mibi-line: rgba(234, 176, 200, 0.36);
+  --mibi-shadow-pink: 0 14px 32px -12px rgba(234, 176, 200, 0.52);
+  --mibi-shadow-soft: 0 8px 24px -10px rgba(24, 24, 27, 0.08);
 
-  background-color: var(--store-bg);
-  color: var(--store-ink);
+  background-color: var(--mibi-bg);
+  color: var(--mibi-ink);
   color-scheme: light;
 }
 
@@ -45,25 +37,26 @@
 .mibi-input {
   width: 100%;
   background-color: #FFFFFF;
-  border: 1.5px solid #EAD2DD;
-  border-radius: 12px;
-  color: var(--store-ink);
+  border: 1.5px solid rgba(234, 176, 200, 0.45);
+  border-radius: 16px;
+  color: var(--mibi-ink);
   min-height: 44px;
-  padding: 10px 14px;
+  padding: 10px 16px;
   font-size: 14px;
   transition:
     border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease;
 }
 
 .mibi-input::placeholder {
-  color: var(--store-muted);
+  color: var(--mibi-muted);
 }
 
 .mibi-input:focus {
   outline: none;
-  border-color: #C76D94;
-  box-shadow: 0 0 0 3px rgba(234, 176, 200, 0.4);
+  border-color: var(--mibi-pink);
+  box-shadow: 0 0 0 4px rgba(234, 176, 200, 0.25);
 }
 
 .mibi-btn-primary {
@@ -72,36 +65,35 @@
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  padding: 10px 22px;
-  background-color: var(--store-pink);
-  color: var(--store-ink);
-  border: 1.5px solid #D993B1;
+  padding: 10px 24px;
+  background-color: var(--mibi-pink);
+  color: #FFFFFF;
+  border: 1.5px solid var(--mibi-pink);
   border-radius: 9999px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.01em;
-  box-shadow: var(--store-shadow-soft);
+  box-shadow: 0 8px 20px -8px rgba(234, 176, 200, 0.75);
   transition:
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.34, 1.4, 0.64, 1),
     background-color 180ms ease,
     border-color 180ms ease,
-    color 180ms ease,
     box-shadow 180ms ease;
 }
 
 .mibi-btn-primary:hover:not(:disabled) {
-  background-color: var(--store-pink-deep);
-  border-color: var(--store-pink-deep);
-  color: #FFFFFF;
-  box-shadow: var(--store-shadow-pink);
+  background-color: var(--mibi-pink-hover);
+  border-color: var(--mibi-pink-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -8px rgba(234, 176, 200, 0.85);
 }
 
 .mibi-btn-primary:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .mibi-btn-primary:disabled {
-  opacity: 0.45;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
@@ -111,28 +103,27 @@
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  padding: 10px 20px;
-  background-color: #FFFFFF;
-  color: var(--store-ink);
-  border: 1.5px solid var(--store-line-strong);
+  padding: 10px 22px;
+  background-color: var(--mibi-pink-wash);
+  color: var(--mibi-ink);
+  border: 1.5px solid rgba(234, 176, 200, 0.55);
   border-radius: 9999px;
   font-size: 13px;
   font-weight: 600;
   transition:
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.34, 1.4, 0.64, 1),
     border-color 180ms ease,
-    background-color 180ms ease,
-    color 180ms ease;
+    background-color 180ms ease;
 }
 
 .mibi-btn-secondary:hover:not(:disabled) {
-  border-color: var(--store-pink-deep);
-  background-color: var(--store-blush);
-  color: var(--store-pink-ink);
+  border-color: var(--mibi-pink);
+  background-color: var(--mibi-pink-soft);
+  transform: translateY(-2px);
 }
 
 .mibi-btn-secondary:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 
 .mibi-btn-secondary:disabled {
@@ -140,7 +131,7 @@
   cursor: not-allowed;
 }
 
-/* Coreografía de movimiento GPU-accelerated */
+/* Flow continuo y micro-física 60fps GPU */
 @keyframes mibiMarquee {
   0% {
     transform: translate3d(0%, 0, 0);
@@ -150,10 +141,28 @@
   }
 }
 
+@keyframes mibiWaveDriftA {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes mibiWaveDriftB {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
 @keyframes mibiFadeUp {
   0% {
     opacity: 0;
-    transform: translate3d(0, 14px, 0);
+    transform: translate3d(0, 18px, 0);
   }
   100% {
     opacity: 1;
@@ -164,11 +173,22 @@
 @keyframes mibiSlideDown {
   0% {
     opacity: 0;
-    transform: translate3d(0, -6px, 0);
+    transform: translate3d(0, -8px, 0);
   }
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mibiSlideUpToast {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -192,12 +212,12 @@
   }
 }
 
-@keyframes mibiBadgePop {
+@keyframes mibiSpringPop {
   0% {
     transform: scale(1);
   }
   45% {
-    transform: scale(1.24);
+    transform: scale(1.26);
   }
   100% {
     transform: scale(1);
@@ -207,15 +227,15 @@
 @keyframes mibiPulseRing {
   0% {
     opacity: 0.55;
-    transform: scale(0.96);
+    transform: scale(0.95);
   }
   70% {
     opacity: 0;
-    transform: scale(1.38);
+    transform: scale(1.42);
   }
   100% {
     opacity: 0;
-    transform: scale(1.38);
+    transform: scale(1.42);
   }
 }
 
@@ -224,7 +244,16 @@
     transform: scale(1);
   }
   100% {
-    transform: scale(1.03);
+    transform: scale(1.04);
+  }
+}
+
+@keyframes mibiHaloSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
   }
 }
 
@@ -239,26 +268,42 @@
   animation-play-state: paused;
 }
 
+.mibi-wave-track-a {
+  width: 200%;
+  animation: mibiWaveDriftA 18s linear infinite;
+  will-change: transform;
+}
+
+.mibi-wave-track-b {
+  width: 200%;
+  animation: mibiWaveDriftB 26s linear infinite;
+  will-change: transform;
+}
+
 .mibi-fade-up {
-  animation: mibiFadeUp 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mibiFadeUp 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .mibi-slide-down {
-  animation: mibiSlideDown 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mibiSlideDown 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mibi-toast-in {
+  animation: mibiSlideUpToast 280ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
 }
 
 .mibi-drawer-in {
-  animation: mibiDrawerIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mibiDrawerIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform;
 }
 
 .mibi-zoom-fade {
-  animation: mibiZoomFade 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mibiZoomFade 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
-.mibi-badge-pop {
-  animation: mibiBadgePop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.mibi-spring-pop {
+  animation: mibiSpringPop 360ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
 }
 
 .mibi-pulse-ring {
@@ -266,23 +311,12 @@
 }
 
 .mibi-ken-burns {
-  animation: mibiKenBurns 6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: mibiKenBurns 7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform;
 }
 
-.mibi-card {
-  border: 1.5px solid var(--store-line);
-  border-radius: 16px;
-  background-color: #FFFFFF;
-  transition:
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 220ms ease,
-    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.mibi-card:hover {
-  border-color: var(--store-pink);
-  box-shadow: var(--store-shadow-pink);
+.mibi-halo-spin {
+  animation: mibiHaloSpin 16s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -296,8 +330,11 @@
   }
 
   .mibi-marquee-track,
+  .mibi-wave-track-a,
+  .mibi-wave-track-b,
   .mibi-ken-burns,
-  .mibi-pulse-ring {
+  .mibi-pulse-ring,
+  .mibi-halo-spin {
     animation: none !important;
   }
 }

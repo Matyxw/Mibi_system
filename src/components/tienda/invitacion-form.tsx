@@ -64,12 +64,12 @@ export function InvitacionForm({
   if (!valida) {
     return (
       <div className="max-w-[620px] mx-auto px-4 py-14">
-        <div className="rounded-2xl border-[1.5px] border-[#F1DCE5] bg-[#FFF4F8] p-8 space-y-4 shadow-[0_12px_30px_-12px_rgba(234,176,200,0.45)]">
-          <p className="mibi-eyebrow text-[#8E2F5A]">Invitación Mayorista MIBI</p>
-          <h1 className="text-[22px] font-bold mibi-display-title text-[#1F181B]">
+        <div className="rounded-[28px] bg-[#FDF5F8] p-8 space-y-4 shadow-[0_14px_34px_-14px_rgba(234,176,200,0.5)]">
+          <p className="mibi-eyebrow text-[#52525B]">Invitación Mayorista MIBI</p>
+          <h1 className="text-[22px] font-bold mibi-display-title text-[#18181B]">
             Este enlace privado ya no se encuentra vigente
           </h1>
-          <p className="text-[13px] text-[#4A3E44] leading-relaxed">
+          <p className="text-[13px] text-[#52525B] leading-relaxed">
             Por cuidado de nuestros comercios adheridos, MIBI renueva periódicamente los enlaces de
             alta mayorista. Solicitá el enlace actual por nuestro WhatsApp comercial o ingresá si ya
             tenés cuenta activa.
@@ -91,14 +91,14 @@ export function InvitacionForm({
   if (pendienteAprobacion) {
     return (
       <div className="max-w-[620px] mx-auto px-4 py-14">
-        <div className="rounded-2xl border-[1.5px] border-[#15803D]/30 bg-[#FFF4F8] p-8 space-y-4">
+        <div className="rounded-[28px] bg-[#FDF5F8] p-8 space-y-4">
           <div className="w-10 h-10 rounded-full bg-[#DCFCE7] text-[#15803D] inline-flex items-center justify-center">
             <Check className="w-5 h-5" />
           </div>
-          <h1 className="text-[22px] font-bold mibi-display-title text-[#1F181B]">
+          <h1 className="text-[22px] font-bold mibi-display-title text-[#18181B]">
             Solicitud mayorista registrada
           </h1>
-          <p className="text-[13px] text-[#4A3E44] leading-relaxed">
+          <p className="text-[13px] text-[#52525B] leading-relaxed">
             Recibimos los datos fiscales de <strong>{nombreFantasia}</strong>. Nuestro equipo
             comercial revisará la cuenta y te confirmará por WhatsApp cuando quede habilitada para
             operar.
@@ -161,27 +161,27 @@ export function InvitacionForm({
   };
 
   return (
-    <div className="max-w-[1120px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
-      <div className="mibi-fade-up grid grid-cols-1 lg:grid-cols-12 rounded-2xl border-[1.5px] border-[#F1DCE5] bg-white overflow-hidden shadow-[0_14px_34px_-14px_rgba(234,176,200,0.55)]">
-        {/* Lateral rosa MIBI con arte propio */}
-        <div className="relative lg:col-span-4 bg-[#FCEBF2] border-b lg:border-b-0 lg:border-r border-[#F1DCE5] p-6 sm:p-8 flex flex-col justify-between overflow-hidden">
-          <div className="absolute inset-0 opacity-35 pointer-events-none">
+    <div className="max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
+      <div className="mibi-fade-up grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+        {/* Lateral aireado MIBI */}
+        <div className="relative lg:col-span-4 rounded-[28px] bg-[#FDF5F8] p-6 sm:p-8 flex flex-col justify-between overflow-hidden shadow-[0_16px_38px_-14px_rgba(234,176,200,0.5)]">
+          <div className="absolute inset-0 opacity-30 pointer-events-none">
             <MibiBlushPattern idPrefix="mibi-invite-waves" />
           </div>
 
           <div className="relative space-y-3">
             <img src="/mibi-logo-pink.png" alt="MIBI Kids" className="h-7 w-auto" />
-            <p className="mibi-eyebrow text-[#8E2F5A]">Invitación Privada MIBI Kids</p>
-            <h2 className="text-[22px] font-bold mibi-display-title text-[#1F181B]">
+            <p className="mibi-eyebrow text-[#52525B]">Invitación Privada MIBI Kids</p>
+            <h2 className="text-[22px] font-bold mibi-display-title text-[#18181B]">
               Sumá tu comercio a nuestra tienda mayorista
             </h2>
-            <p className="text-[13px] text-[#4A3E44] leading-relaxed">
+            <p className="text-[13px] text-[#52525B] leading-relaxed">
               Activá tu cuenta al instante y accedé al catálogo completo con stock real y despacho
               a todo el país.
             </p>
           </div>
 
-          <div className="relative mt-6 rounded-2xl border-2 border-white bg-[#FAF5F7] aspect-[820/820] overflow-hidden shadow-[0_8px_22px_-8px_rgba(31,24,27,0.14)]">
+          <div className="relative mt-6 rounded-[24px] bg-white aspect-[820/820] overflow-hidden shadow-[0_12px_26px_-12px_rgba(24,24,27,0.14)]">
             <img
               src="/tienda/banners/hero-mobile-2.webp"
               alt="Colección verano MIBI Kids"
@@ -190,19 +190,19 @@ export function InvitacionForm({
           </div>
         </div>
 
-        {/* Formulario luminoso */}
-        <div className="lg:col-span-8 bg-[#FFFDFE]">
-          <div className="bg-[#FFF4F8] border-b border-[#F1DCE5] px-6 sm:px-8 py-5 space-y-1">
-            <p className="mibi-eyebrow text-[#8E2F5A]">Registro Exclusivo B2B</p>
-            <h1 className="text-[24px] font-bold mibi-display-title text-[#1F181B]">
+        {/* Formulario fluido sin bordes duros */}
+        <div className="lg:col-span-8 bg-white rounded-[28px] p-6 sm:p-8 shadow-[0_14px_38px_-16px_rgba(234,176,200,0.4)]">
+          <div className="pb-5 mb-6 border-b border-[rgba(234,176,200,0.3)] space-y-1">
+            <p className="mibi-eyebrow text-[#EAB0C8]">Registro Exclusivo B2B</p>
+            <h1 className="text-[24px] sm:text-[28px] font-bold mibi-display-title text-[#18181B]">
               Alta de comercio mayorista
             </h1>
-            <p className="text-[13px] text-[#4A3E44]">
+            <p className="text-[13px] text-[#52525B]">
               Completá tus datos fiscales y de despacho para ingresar de inmediato al catálogo.
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6">
             <div className="sr-only" aria-hidden="true">
               <label htmlFor="mibi-website-field">Sitio web</label>
               <input
@@ -217,7 +217,7 @@ export function InvitacionForm({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Razón social o titular *
                 </label>
                 <input
@@ -231,7 +231,7 @@ export function InvitacionForm({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Nombre del local / fantasía *
                 </label>
                 <input
@@ -245,7 +245,7 @@ export function InvitacionForm({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   CUIT (11 dígitos) *
                 </label>
                 <input
@@ -263,12 +263,12 @@ export function InvitacionForm({
                   </p>
                 )}
                 {cuitValido === true && (
-                  <p className="mt-1 text-[11px] font-medium text-[#15803D]">CUIT verificado.</p>
+                  <p className="mt-1 text-[11px] font-semibold text-[#15803D]">CUIT verificado.</p>
                 )}
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Condición frente al IVA *
                 </label>
                 <select
@@ -284,9 +284,9 @@ export function InvitacionForm({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[#F1DCE5] grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="pt-4 border-t border-[rgba(234,176,200,0.28)] grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Email comercial *
                 </label>
                 <input
@@ -301,7 +301,7 @@ export function InvitacionForm({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Creá tu contraseña (mínimo 8 caracteres) *
                 </label>
                 <div className="relative">
@@ -319,7 +319,7 @@ export function InvitacionForm({
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                    className="absolute right-0 top-0 h-11 w-11 inline-flex items-center justify-center text-[#76676F] hover:text-[#8E2F5A]"
+                    className="absolute right-1 top-0 h-11 w-11 inline-flex items-center justify-center text-[#71717A] hover:text-[#18181B]"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -327,7 +327,7 @@ export function InvitacionForm({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   WhatsApp comercial *
                 </label>
                 <input
@@ -341,7 +341,7 @@ export function InvitacionForm({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Transporte habitual
                 </label>
                 <input
@@ -360,9 +360,9 @@ export function InvitacionForm({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[#F1DCE5] grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="pt-4 border-t border-[rgba(234,176,200,0.28)] grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Domicilio de entrega de mercadería *
                 </label>
                 <input
@@ -376,7 +376,7 @@ export function InvitacionForm({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Localidad *
                 </label>
                 <input
@@ -390,7 +390,7 @@ export function InvitacionForm({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Provincia *
                 </label>
                 <input
@@ -404,7 +404,7 @@ export function InvitacionForm({
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-[12px] font-semibold text-[#1F181B] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
                   Domicilio fiscal (si difiere del de entrega)
                 </label>
                 <input
@@ -420,18 +420,18 @@ export function InvitacionForm({
             {errorMsg && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-[#FEE2E2] border border-[#B91C1C]/30 text-[12px] text-[#B91C1C]"
+                className="p-3.5 rounded-2xl bg-[#FEE2E2] text-[12px] font-medium text-[#B91C1C]"
               >
                 {errorMsg}
               </div>
             )}
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
-              <p className="text-[12px] text-[#4A3E44]">
+              <p className="text-[12px] text-[#52525B]">
                 ¿Ya te registraste anteriormente?{' '}
                 <Link
                   href="/tienda/ingresar"
-                  className="font-semibold text-[#8E2F5A] underline underline-offset-4"
+                  className="font-bold text-[#18181B] underline decoration-[#EAB0C8] decoration-2 underline-offset-4"
                 >
                   Ingresar con tu email
                 </Link>

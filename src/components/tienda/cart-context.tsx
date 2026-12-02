@@ -19,6 +19,11 @@ interface StoredCartState {
   observaciones: string;
 }
 
+interface FloatingCartNotice {
+  text: string;
+  key: number;
+}
+
 interface CartContextValue {
   items: CarritoItemEntrada[];
   observaciones: string;
@@ -26,6 +31,8 @@ interface CartContextValue {
   drawerOpen: boolean;
   hydrated: boolean;
   announcement: string;
+  floatingNotice: FloatingCartNotice | null;
+  dismissFloatingNotice: () => void;
   addItem: (codigo: string, cantidad: number, label?: string) => void;
   addMany: (entries: ReadonlyArray<CarritoItemEntrada>, label?: string) => void;
   setQty: (codigo: string, cantidad: number) => void;
@@ -59,9 +66,24 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [announcement, setAnnouncement] = useState('');
+  const [floatingNotice, setFloatingNotice] = useState<FloatingCartNotice | null>(null);
 
   const lastTriggerRef = useRef<HTMLElement | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showFloatingNotice = useCallback((text: string) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setFloatingNotice({ text, key: Date.now() });
+    toastTimerRef.current = window.setTimeout(() => {
+      setFloatingNotice(null);
+    }, 2600);
+  }, []);
+
+  const dismissFloatingNotice = useCallback(() => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setFloatingNotice(null);
+  }, []);
 
   const broadcastState = useCallback((next: StoredCartState) => {
     writeBrowserStorage(CART_STORAGE_KEY, next);
@@ -109,6 +131,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('storage', onStorage);
       channelRef.current?.close();
       channelRef.current = null;
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -148,19 +171,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
       announce(label ? `Agregado a la bolsa: ${label} (${qty} u.)` : `Agregadas ${qty} unidades a la bolsa.`);
+      showFloatingNotice(`+${qty} u. sumadas a tu bolsa`);
     },
-    [observaciones, broadcastState, announce]
+    [observaciones, broadcastState, announce, showFloatingNotice]
   );
 
   const addMany = useCallback(
     (entries: ReadonlyArray<CarritoItemEntrada>, label?: string) => {
       if (entries.length === 0) return;
+      let addedTotal = 0;
       setItems((prev) => {
         const map = new Map<string, number>();
         for (const it of prev) {
           map.set(it.codigo, it.cantidad);
         }
-        let addedTotal = 0;
         for (const e of entries) {
           const code = e.codigo.trim().toUpperCase();
           const qty = Math.trunc(e.cantidad);
@@ -170,13 +194,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         }
         const next = Array.from(map.entries()).map(([codigo, cantidad]) => ({ codigo, cantidad }));
         broadcastState({ items: next, observaciones });
-        if (addedTotal > 0) {
-          announce(label ? `${label}: ${addedTotal} unidades agregadas a la bolsa.` : `${addedTotal} unidades agregadas a la bolsa.`);
-        }
         return next;
       });
+      if (addedTotal > 0) {
+        announce(
+          label
+            ? `${label}: ${addedTotal} unidades agregadas a la bolsa.`
+            : `${addedTotal} unidades agregadas a la bolsa.`
+        );
+        showFloatingNotice(`+${addedTotal} u. sumadas a tu bolsa`);
+      }
     },
-    [observaciones, broadcastState, announce]
+    [observaciones, broadcastState, announce, showFloatingNotice]
   );
 
   const setQty = useCallback(
@@ -263,6 +292,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       drawerOpen,
       hydrated,
       announcement,
+      floatingNotice,
+      dismissFloatingNotice,
       addItem,
       addMany,
       setQty,
@@ -280,6 +311,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       drawerOpen,
       hydrated,
       announcement,
+      floatingNotice,
+      dismissFloatingNotice,
       addItem,
       addMany,
       setQty,

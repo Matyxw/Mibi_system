@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -10,13 +10,14 @@ import {
   ChevronRight,
   Play,
   Plus,
-  Search
+  Search,
+  X
 } from 'lucide-react';
 import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
 import { buildTiendaFilterUrl, labelRubro } from '@/lib/tienda-client';
 import type { ClientePublicoDTO, ProductoTiendaDTO } from '@/lib/types';
 import { useCart } from './cart-context';
-import { MibiBlushPattern, MibiWaveDivider } from './mibi-art';
+import { MibiBlushPattern, MibiFlowWave } from './mibi-art';
 import { useReveal } from './use-reveal';
 
 interface CatalogoGridProps {
@@ -105,16 +106,33 @@ export function CatalogoGrid({
   const [addedFeedback, setAddedFeedback] = useState<string>('');
   const [openMatrixId, setOpenMatrixId] = useState<string | null>(null);
 
-  // Carrusel Hero
+  // Hero carousel
   const [slideIdx, setSlideIdx] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
-  // Video Universo MIBI (lazy iframe al click)
+  // Carruseles horizontales y refs
+  const rubrosTrackRef = useRef<HTMLDivElement | null>(null);
+  const favoritosTrackRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({
+    active: false,
+    startX: 0,
+    scrollLeft: 0
+  });
   const [videoPlaying, setVideoPlaying] = useState(false);
+
+  // Sliding pill física en barra de filtros
+  const filterTrackRef = useRef<HTMLDivElement | null>(null);
+  const pillBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [pillMetrics, setPillMetrics] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false
+  });
 
   const catalogAnchorRef = useRef<HTMLElement | null>(null);
   const { ref: rubrosRevealRef, visible: rubrosVisible } = useReveal<HTMLElement>();
+  const { ref: favRevealRef, visible: favVisible } = useReveal<HTMLElement>();
   const { ref: universoRevealRef, visible: universoVisible } = useReveal<HTMLElement>();
 
   useEffect(() => {
@@ -146,7 +164,6 @@ export function CatalogoGrid({
     );
   };
 
-  // Tarjetas visuales de rubro con primera foto real .webp
   const rubrosCards = useMemo(() => {
     const map = new Map<string, { rubro: string; count: number; imgUrl: string }>();
     for (const p of catalogo) {
@@ -168,10 +185,37 @@ export function CatalogoGrid({
     });
   }, [catalogo]);
 
-  const rubrosDisponibles = useMemo(
-    () => rubrosCards.map((r) => r.rubro),
-    [rubrosCards]
-  );
+  const rubrosDisponibles = useMemo(() => rubrosCards.map((r) => r.rubro), [rubrosCards]);
+
+  const measureSlidingPill = useCallback(() => {
+    const key = rubroActivo || '__ALL__';
+    const btn = pillBtnRefs.current.get(key);
+    const track = filterTrackRef.current;
+    if (!btn || !track) return;
+    setPillMetrics({
+      left: btn.offsetLeft,
+      width: btn.offsetWidth,
+      ready: true
+    });
+  }, [rubroActivo]);
+
+  useLayoutEffect(() => {
+    measureSlidingPill();
+  }, [measureSlidingPill, rubrosDisponibles.length]);
+
+  useEffect(() => {
+    window.addEventListener('resize', measureSlidingPill, { passive: true });
+    return () => window.removeEventListener('resize', measureSlidingPill);
+  }, [measureSlidingPill]);
+
+  // Carrusel de Novedades & Favoritos (solo en vista general sin filtros activos)
+  const mostrarFavoritos =
+    rubroActivo === '' && !busqueda.trim() && !soloDisponibles;
+
+  const favoritos = useMemo(() => {
+    const picked = catalogo.filter((p) => p.destacado || p.novedad);
+    return (picked.length >= 6 ? picked : catalogo).slice(0, 12);
+  }, [catalogo]);
 
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -218,7 +262,7 @@ export function CatalogoGrid({
     setAddedFeedback(codigo);
     window.setTimeout(() => {
       setAddedFeedback((prev) => (prev === codigo ? '' : prev));
-    }, 1500);
+    }, 1400);
   };
 
   const handleSelectRubroAndScroll = (rub: string) => {
@@ -227,245 +271,405 @@ export function CatalogoGrid({
     catalogAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const scrollTrackBy = (el: HTMLDivElement | null, delta: number) => {
+    el?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
   return (
-    <div>
-      {/* Hero Carrusel Interactivo con Arte Real de MIBI */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-4 space-y-4">
-        <div
-          className="relative rounded-2xl border-[1.5px] border-[#F1DCE5] bg-[#FAF5F7] overflow-hidden shadow-[0_12px_30px_-14px_rgba(234,176,200,0.5)]"
-          onMouseEnter={() => setHeroPaused(true)}
-          onMouseLeave={() => setHeroPaused(false)}
-          onTouchStart={(e) => {
-            touchStartX.current = e.changedTouches[0]?.clientX ?? null;
-          }}
-          onTouchEnd={(e) => {
-            const start = touchStartX.current;
-            const end = e.changedTouches[0]?.clientX ?? null;
-            touchStartX.current = null;
-            if (start !== null && end !== null) {
-              const delta = end - start;
-              if (Math.abs(delta) > 40) {
-                goSlide(delta < 0 ? slideIdx + 1 : slideIdx - 1);
-              }
+    <div className="bg-white">
+      {/* 1. Hero Full-Bleed edge-to-edge + doble ola SVG viva en el pie */}
+      <section
+        className="group relative w-full overflow-hidden bg-[#FDF5F8]"
+        onMouseEnter={() => setHeroPaused(true)}
+        onMouseLeave={() => setHeroPaused(false)}
+        onTouchStart={(e) => {
+          touchStartX.current = e.changedTouches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartX.current;
+          const end = e.changedTouches[0]?.clientX ?? null;
+          touchStartX.current = null;
+          if (start !== null && end !== null) {
+            const delta = end - start;
+            if (Math.abs(delta) > 40) {
+              goSlide(delta < 0 ? slideIdx + 1 : slideIdx - 1);
             }
-          }}
-        >
-          {/* Contenedor aspect ratio real de los banners (1600x461 desktop / 820x1000 mobile) */}
-          <div className="relative aspect-[820/1000] md:aspect-[1600/461] w-full overflow-hidden">
-            {HERO_SLIDES.map((slide, i) => {
-              const active = i === slideIdx;
-              return (
-                <div
-                  key={slide.id}
-                  aria-hidden={!active}
-                  className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-                    active ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-                  }`}
-                >
-                  <img
-                    src={slide.desktopImg}
-                    alt={slide.alt}
-                    className={`hidden md:block w-full h-full object-cover ${
-                      active ? 'mibi-ken-burns' : ''
-                    }`}
-                  />
-                  <img
-                    src={slide.mobileImg}
-                    alt={slide.alt}
-                    className={`block md:hidden w-full h-full object-cover ${
-                      active ? 'mibi-ken-burns' : ''
-                    }`}
-                  />
-                </div>
-              );
-            })}
-
-            {/* Flechas circulares blancas/rosas */}
-            <button
-              type="button"
-              onClick={() => goSlide(slideIdx - 1)}
-              aria-label="Banner anterior"
-              className="hidden sm:inline-flex absolute left-3.5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/90 hover:bg-[#EAB0C8] border border-[#E4BDCE] text-[#1F181B] items-center justify-center shadow-[0_4px_12px_rgba(31,24,27,0.12)] transition-all active:scale-[0.95]"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => goSlide(slideIdx + 1)}
-              aria-label="Banner siguiente"
-              className="hidden sm:inline-flex absolute right-3.5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/90 hover:bg-[#EAB0C8] border border-[#E4BDCE] text-[#1F181B] items-center justify-center shadow-[0_4px_12px_rgba(31,24,27,0.12)] transition-all active:scale-[0.95]"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-
-            {/* Indicadores inferiores de progreso */}
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/85 border border-[#F1DCE5]">
-              {HERO_SLIDES.map((s, i) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => goSlide(i)}
-                  aria-label={`Ver banner ${i + 1}`}
-                  className={`h-2 rounded-full transition-all duration-300 ${
-                    i === slideIdx ? 'w-7 bg-[#B4527D]' : 'w-2 bg-[#EAB0C8] hover:bg-[#D993B1]'
+          }
+        }}
+      >
+        <div className="relative aspect-[820/1000] md:aspect-[1600/461] w-full overflow-hidden">
+          {HERO_SLIDES.map((slide, i) => {
+            const active = i === slideIdx;
+            return (
+              <div
+                key={slide.id}
+                aria-hidden={!active}
+                className={`absolute inset-0 transition-opacity duration-700 ease-out ${
+                  active ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+                }`}
+              >
+                <img
+                  src={slide.desktopImg}
+                  alt={slide.alt}
+                  className={`hidden md:block w-full h-full object-cover ${
+                    active ? 'mibi-ken-burns' : ''
                   }`}
                 />
-              ))}
-            </div>
+                <img
+                  src={slide.mobileImg}
+                  alt={slide.alt}
+                  className={`block md:hidden w-full h-full object-cover ${
+                    active ? 'mibi-ken-burns' : ''
+                  }`}
+                />
+              </div>
+            );
+          })}
+
+          {/* Flechas minimalistas traslúcidas */}
+          <button
+            type="button"
+            onClick={() => goSlide(slideIdx - 1)}
+            aria-label="Banner anterior"
+            className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 focus:opacity-100 absolute left-5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 backdrop-blur-sm hover:bg-[#EAB0C8] text-[#18181B] hover:text-white items-center justify-center transition-all duration-200 active:scale-[0.95]"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => goSlide(slideIdx + 1)}
+            aria-label="Banner siguiente"
+            className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 focus:opacity-100 absolute right-5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 backdrop-blur-sm hover:bg-[#EAB0C8] text-[#18181B] hover:text-white items-center justify-center transition-all duration-200 active:scale-[0.95]"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+
+          {/* Barritas finas de progreso encima de la ola */}
+          <div className="absolute bottom-11 sm:bottom-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1 rounded-full bg-white/75 backdrop-blur-sm">
+            {HERO_SLIDES.map((s, i) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => goSlide(i)}
+                aria-label={`Ver banner ${i + 1}`}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  i === slideIdx ? 'w-7 bg-[#EAB0C8]' : 'w-2 bg-[#18181B]/25 hover:bg-[#EAB0C8]'
+                }`}
+              />
+            ))}
           </div>
         </div>
 
-        {/* Franja cálida de saludo mayorista integrada debajo del carrusel */}
-        <div className="rounded-2xl border-[1.5px] border-[#F1DCE5] bg-[#FFF4F8] px-5 sm:px-7 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mibi-eyebrow text-[#8E2F5A]">
-                Colección Oficial · Stock Sincronizado
-              </span>
-              {cliente && descuentoCliente > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full bg-[#EAB0C8] text-[#1F181B] text-[11px] font-bold mibi-tabular">
-                  Bonificación comercial -{descuentoCliente}%
-                </span>
-              )}
-            </div>
-            <h1 className="text-[22px] sm:text-[26px] font-bold mibi-display-title text-[#1F181B]">
-              {cliente
-                ? `Catálogo Mayorista · ${cliente.nombreFantasia}`
-                : 'Catálogo Mayorista MIBI Kids'}
-            </h1>
-            <p className="text-[13px] text-[#4A3E44]">
-              {cliente
-                ? `Hola, ${cliente.nombreFantasia}. Operás con precios netos de fábrica y compra mínima de ${formatARS(compraMinimaMontoNeto)} netos.`
-                : 'Ingresá con tu cuenta comercial habilitada para operar precios mayoristas por talle.'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                catalogAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-              }
-              className="mibi-btn-primary"
-            >
-              <span>Explorar catálogo</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            {cliente ? (
-              <Link href="/tienda/pedido-rapido" className="mibi-btn-secondary">
-                Armar pedido rápido
-              </Link>
-            ) : (
-              <Link href="/tienda/ingresar" className="mibi-btn-secondary">
-                Ingresar como mayorista
-              </Link>
-            )}
-          </div>
+        {/* Doble ola orgánica animada fundiendo el banner hacia el lienzo blanco */}
+        <div className="-mt-[34px] sm:-mt-[46px] relative z-20">
+          <MibiFlowWave
+            topColor="transparent"
+            bottomColor="#FFFFFF"
+            backColor="rgba(234, 176, 200, 0.38)"
+          />
         </div>
       </section>
 
-      {/* Onda orgánica + Tira Visual "Comprá por Rubro" */}
-      <MibiWaveDivider topColor="#FFFDFE" bottomColor="#FFF4F8" />
+      {/* Saludo flotante limpio e integrado con flow */}
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-2.5 bg-[#FDF5F8] px-4 py-2 rounded-full">
+          <h1 className="text-[14px] sm:text-[15px] font-bold text-[#18181B]">
+            {cliente ? `Hola, ${cliente.nombreFantasia}` : 'MIBI Mayorista'}
+          </h1>
+          {cliente && descuentoCliente > 0 && (
+            <span className="px-2.5 py-0.5 rounded-full bg-[#EAB0C8] text-white text-[11px] font-bold mibi-tabular">
+              -{descuentoCliente}%
+            </span>
+          )}
+          <span className="text-[12px] text-[#52525B] mibi-tabular">
+            · Mínimo {formatARS(compraMinimaMontoNeto)} netos
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {cliente ? (
+            <Link
+              href="/tienda/pedido-rapido"
+              className="mibi-btn-secondary h-9 min-h-[36px] px-4 py-1.5 text-[12px]"
+            >
+              <span>Armar pedido rápido</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          ) : (
+            <Link
+              href="/tienda/ingresar"
+              className="mibi-btn-primary h-9 min-h-[36px] px-4 py-1.5 text-[12px]"
+            >
+              <span>Ingresar como mayorista</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
+        </div>
+      </section>
+
+      {/* 2. Burbujas Orgánicas MIBI ("Comprá por Rubro" — cero cajitas) */}
       <section
         ref={rubrosRevealRef}
-        className={`bg-[#FFF4F8] py-7 transition-opacity duration-500 ${
-          rubrosVisible ? 'opacity-100' : 'opacity-95'
+        className={`max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 transition-all duration-500 ${
+          rubrosVisible ? 'opacity-100 translate-y-0' : 'opacity-95 translate-y-2'
         }`}
       >
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <p className="mibi-eyebrow text-[#8E2F5A]">Líneas de producto</p>
-              <h2 className="text-[20px] sm:text-[22px] font-bold mibi-display-title text-[#1F181B]">
-                Comprá por Rubro
-              </h2>
-            </div>
-            {rubroActivo && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRubroActivo('');
-                  syncUrlParams({ rubro: '' });
-                }}
-                className="text-[12px] font-semibold text-[#8E2F5A] underline underline-offset-4"
-              >
-                Ver todos los rubros
-              </button>
-            )}
+        <div className="flex items-end justify-between gap-3 mb-5">
+          <div>
+            <p className="mibi-eyebrow text-[#EAB0C8]">Universo MIBI</p>
+            <h2 className="text-[22px] sm:text-[26px] font-bold mibi-display-title text-[#18181B]">
+              Explorá por línea
+            </h2>
           </div>
 
-          <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x">
-            {rubrosCards
-              .filter((r) => Boolean(r.imgUrl))
-              .map((rc) => {
-                const active = rubroActivo === rc.rubro;
-                return (
-                  <button
-                    key={rc.rubro}
-                    type="button"
-                    onClick={() => handleSelectRubroAndScroll(rc.rubro)}
-                    className={`group shrink-0 snap-start w-[132px] sm:w-[148px] text-left rounded-2xl p-2 border-[1.5px] transition-all duration-200 hover:-translate-y-1 ${
-                      active
-                        ? 'bg-white border-[#B4527D] shadow-[0_10px_24px_-10px_rgba(234,176,200,0.75)]'
-                        : 'bg-[#FFFDFE] border-[#F1DCE5] hover:border-[#EAB0C8] hover:shadow-[0_10px_24px_-12px_rgba(234,176,200,0.6)]'
-                    }`}
-                  >
-                    <div className="aspect-[4/4] w-full rounded-xl bg-[#FAF5F7] overflow-hidden border border-[#F1DCE5]">
+          <div className="hidden md:flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => scrollTrackBy(rubrosTrackRef.current, -320)}
+              aria-label="Desplazar rubros hacia atrás"
+              className="w-9 h-9 rounded-full bg-[#FDF5F8] hover:bg-[#EAB0C8] text-[#18181B] hover:text-white inline-flex items-center justify-center transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollTrackBy(rubrosTrackRef.current, 320)}
+              aria-label="Desplazar rubros hacia adelante"
+              className="w-9 h-9 rounded-full bg-[#FDF5F8] hover:bg-[#EAB0C8] text-[#18181B] hover:text-white inline-flex items-center justify-center transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          ref={rubrosTrackRef}
+          className="flex gap-5 sm:gap-7 overflow-x-auto pb-3 snap-x scroll-smooth"
+        >
+          {rubrosCards
+            .filter((r) => Boolean(r.imgUrl))
+            .map((rc) => {
+              const active = rubroActivo === rc.rubro;
+              return (
+                <button
+                  key={rc.rubro}
+                  type="button"
+                  onClick={() => handleSelectRubroAndScroll(rc.rubro)}
+                  className="group shrink-0 snap-start flex flex-col items-center text-center focus:outline-none"
+                >
+                  <div className="relative w-24 h-24 md:w-28 md:h-28 rounded-full p-1.5 transition-transform duration-300 group-hover:-translate-y-1.5">
+                    {/* Halo giratorio rosa pastel MIBI */}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute inset-0 rounded-full transition-all duration-300 ${
+                        active
+                          ? 'bg-[#EAB0C8] scale-105 mibi-halo-spin'
+                          : 'bg-[#F7DCE7] group-hover:bg-[#EAB0C8] group-hover:scale-105'
+                      }`}
+                    />
+                    <div className="relative w-full h-full rounded-full overflow-hidden bg-white ring-2 ring-white">
                       <img
                         src={rc.imgUrl}
                         alt={labelRubro(rc.rubro)}
-                        loading="lazy"
+                        loading="eager"
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                     </div>
-                    <div className="pt-2 px-0.5">
-                      <p className="text-[12px] font-semibold text-[#1F181B] truncate">
-                        {labelRubro(rc.rubro)}
-                      </p>
-                      <p className="text-[11px] text-[#76676F] mibi-tabular">
-                        {rc.count} {rc.count === 1 ? 'artículo' : 'artículos'}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-          </div>
+                  </div>
+                  <span
+                    className={`mt-2.5 text-[12px] font-semibold transition-colors ${
+                      active ? 'text-[#18181B]' : 'text-[#52525B] group-hover:text-[#18181B]'
+                    }`}
+                  >
+                    {labelRubro(rc.rubro)}
+                  </span>
+                </button>
+              );
+            })}
         </div>
       </section>
-      <MibiWaveDivider topColor="#FFF4F8" bottomColor="#FFFDFE" />
 
-      {/* Barra de filtros en pastillas + Buscador */}
-      <section ref={catalogAnchorRef} className="border-b border-[#F1DCE5] bg-[#FFFDFE]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-4">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      {/* 3. Carrusel Fluido "Novedades & Favoritos" antes de la grilla */}
+      {mostrarFavoritos && favoritos.length > 0 && (
+        <>
+          <MibiFlowWave
+            topColor="#FFFFFF"
+            bottomColor="#FDF5F8"
+            backColor="rgba(234, 176, 200, 0.25)"
+          />
+          <section
+            ref={favRevealRef}
+            className={`bg-[#FDF5F8] py-8 transition-opacity duration-500 ${
+              favVisible ? 'opacity-100' : 'opacity-95'
+            }`}
+          >
+            <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="mibi-eyebrow text-[#EAB0C8]">Selección de Temporada</p>
+                  <h2 className="text-[22px] sm:text-[26px] font-bold mibi-display-title text-[#18181B]">
+                    Novedades & Favoritos
+                  </h2>
+                </div>
+
+                <div className="hidden md:flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => scrollTrackBy(favoritosTrackRef.current, -360)}
+                    aria-label="Favoritos anteriores"
+                    className="w-9 h-9 rounded-full bg-white hover:bg-[#EAB0C8] text-[#18181B] hover:text-white inline-flex items-center justify-center shadow-[0_6px_14px_-8px_rgba(24,24,27,0.16)] transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollTrackBy(favoritosTrackRef.current, 360)}
+                    aria-label="Favoritos siguientes"
+                    className="w-9 h-9 rounded-full bg-white hover:bg-[#EAB0C8] text-[#18181B] hover:text-white inline-flex items-center justify-center shadow-[0_6px_14px_-8px_rgba(24,24,27,0.16)] transition-colors"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                ref={favoritosTrackRef}
+                onMouseDown={(e) => {
+                  const el = favoritosTrackRef.current;
+                  if (!el) return;
+                  dragStateRef.current = {
+                    active: true,
+                    startX: e.pageX - el.offsetLeft,
+                    scrollLeft: el.scrollLeft
+                  };
+                }}
+                onMouseLeave={() => {
+                  dragStateRef.current.active = false;
+                }}
+                onMouseUp={() => {
+                  dragStateRef.current.active = false;
+                }}
+                onMouseMove={(e) => {
+                  const el = favoritosTrackRef.current;
+                  if (!el || !dragStateRef.current.active) return;
+                  const x = e.pageX - el.offsetLeft;
+                  el.scrollLeft = dragStateRef.current.scrollLeft - (x - dragStateRef.current.startX);
+                }}
+                className="flex gap-5 overflow-x-auto pb-2 snap-x scroll-smooth cursor-grab active:cursor-grabbing"
+              >
+                {favoritos.map((prod) => {
+                  const img1 = prod.imagenes[0]?.url;
+                  const precio = calcularPrecioNetoCliente(prod.precioNeto, descuentoCliente);
+                  return (
+                    <Link
+                      key={`fav_${prod.idGrupo}`}
+                      href={`/tienda/producto/${prod.slug}`}
+                      className="group shrink-0 snap-start w-[210px] sm:w-[245px] flex flex-col"
+                    >
+                      <div className="relative aspect-[4/5] w-full rounded-[26px] bg-white overflow-hidden shadow-[0_10px_28px_-14px_rgba(234,176,200,0.6)]">
+                        {img1 ? (
+                          <img
+                            src={img1}
+                            alt={prod.nombre}
+                            loading="eager"
+                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.05]"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[13px] font-semibold text-[#71717A] mibi-tabular">
+                            Art. {prod.idGrupo}
+                          </div>
+                        )}
+                        {prod.novedad && (
+                          <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-[#EAB0C8] text-white text-[10px] font-bold uppercase tracking-[0.06em]">
+                            Nuevo
+                          </span>
+                        )}
+                      </div>
+                      <div className="pt-3 px-1 space-y-0.5">
+                        <p className="text-[11px] font-medium text-[#71717A]">
+                          {labelRubro(prod.rubro)}
+                        </p>
+                        <p className="text-[14px] font-semibold text-[#18181B] group-hover:text-[#52525B] line-clamp-1">
+                          {prod.nombre}
+                        </p>
+                        {cliente && (
+                          <p className="text-[15px] font-bold text-[#18181B] mibi-tabular">
+                            {formatARS(precio)}{' '}
+                            <span className="text-[11px] font-normal text-[#71717A]">+ IVA</span>
+                          </p>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+          <MibiFlowWave
+            topColor="#FDF5F8"
+            bottomColor="#FFFFFF"
+            backColor="rgba(234, 176, 200, 0.25)"
+          />
+        </>
+      )}
+
+      {/* 4. Barra flotante minimalista con Sliding Pill Física */}
+      <section ref={catalogAnchorRef} className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-3 space-y-4">
+        <div className="overflow-x-auto pb-1">
+          <div
+            ref={filterTrackRef}
+            className="relative inline-flex items-center gap-1 p-1.5 rounded-full bg-[#FDF5F8]"
+          >
+            {/* Pastilla rosa deslizante con curva elástica */}
+            {pillMetrics.ready && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 bottom-1.5 rounded-full bg-[#EAB0C8] shadow-[0_6px_16px_-6px_rgba(234,176,200,0.9)] transition-[transform,width] duration-300"
+                style={{
+                  width: `${pillMetrics.width}px`,
+                  transform: `translate3d(${pillMetrics.left}px, 0, 0)`,
+                  transitionTimingFunction: 'cubic-bezier(0.34, 1.3, 0.64, 1)'
+                }}
+              />
+            )}
+
             <button
+              ref={(el) => {
+                if (el) pillBtnRefs.current.set('__ALL__', el);
+                else pillBtnRefs.current.delete('__ALL__');
+              }}
               type="button"
               onClick={() => {
                 setRubroActivo('');
                 syncUrlParams({ rubro: '' });
               }}
-              className={`px-4 py-1.5 text-[12px] whitespace-nowrap border rounded-full transition-all active:scale-[0.97] ${
+              className={`relative z-10 px-4 py-1.5 text-[12px] whitespace-nowrap rounded-full transition-colors ${
                 rubroActivo === ''
-                  ? 'bg-[#EAB0C8] text-[#1F181B] border-[#D993B1] font-semibold'
-                  : 'bg-[#FFF4F8] text-[#4A3E44] border-[#F1DCE5] hover:border-[#EAB0C8]'
+                  ? 'text-white font-bold'
+                  : 'text-[#52525B] font-semibold hover:text-[#18181B]'
               }`}
             >
-              Todo ({catalogo.length})
+              Todos ({catalogo.length})
             </button>
+
             {rubrosDisponibles.map((rub) => {
               const active = rubroActivo === rub;
               return (
                 <button
                   key={rub}
+                  ref={(el) => {
+                    if (el) pillBtnRefs.current.set(rub, el);
+                    else pillBtnRefs.current.delete(rub);
+                  }}
                   type="button"
                   onClick={() => {
                     setRubroActivo(rub);
                     syncUrlParams({ rubro: rub });
                   }}
-                  className={`px-4 py-1.5 text-[12px] whitespace-nowrap border rounded-full transition-all active:scale-[0.97] ${
+                  className={`relative z-10 px-4 py-1.5 text-[12px] whitespace-nowrap rounded-full transition-colors ${
                     active
-                      ? 'bg-[#EAB0C8] text-[#1F181B] border-[#D993B1] font-semibold'
-                      : 'bg-white text-[#4A3E44] border-[#F1DCE5] hover:bg-[#FFF4F8] hover:border-[#EAB0C8]'
+                      ? 'text-white font-bold'
+                      : 'text-[#52525B] font-semibold hover:text-[#18181B]'
                   }`}
                 >
                   {labelRubro(rub)}
@@ -473,68 +677,68 @@ export function CatalogoGrid({
               );
             })}
           </div>
+        </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-wrap">
-              <div className="relative w-full sm:w-[290px]">
-                <Search className="w-3.5 h-3.5 text-[#8E2F5A] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={busqueda}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setBusqueda(val);
-                    syncUrlParams({ q: val });
-                  }}
-                  placeholder="Filtrar por código o artículo..."
-                  className="mibi-input h-10 min-h-[40px] pl-9 pr-3 py-1.5 text-[13px]"
-                />
-              </div>
-
-              <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[#1F181B] cursor-pointer select-none px-3 py-2 rounded-full bg-[#FFF4F8] border border-[#F1DCE5]">
-                <input
-                  type="checkbox"
-                  checked={soloDisponibles}
-                  onChange={(e) => {
-                    const val = e.target.checked;
-                    setSoloDisponibles(val);
-                    syncUrlParams({ disponibles: val });
-                  }}
-                  className="w-4 h-4 accent-[#B4527D]"
-                />
-                <span>Solo con stock disponible</span>
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between sm:justify-end gap-3">
-              <span className="text-[12px] font-semibold text-[#8E2F5A] mibi-tabular">
-                {filtrados.length} artículos
-              </span>
-              <select
-                value={orden}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="relative w-full sm:w-[290px]">
+              <Search className="w-3.5 h-3.5 text-[#71717A] absolute left-4 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={busqueda}
                 onChange={(e) => {
-                  const val = e.target.value as OrdenCatalogo;
-                  setOrden(val);
-                  syncUrlParams({ orden: val });
+                  const val = e.target.value;
+                  setBusqueda(val);
+                  syncUrlParams({ q: val });
                 }}
-                aria-label="Ordenar artículos"
-                className="h-10 px-3 border-[1.5px] border-[#EAD2DD] rounded-xl bg-white text-[12px] font-medium text-[#1F181B] focus:outline-none focus:border-[#C76D94]"
-              >
-                <option value="destacados">Orden: Destacados</option>
-                <option value="codigo">Orden: Código</option>
-                <option value="precio_asc">Precio: menor a mayor</option>
-                <option value="precio_desc">Precio: mayor a menor</option>
-              </select>
+                placeholder="Filtrar por código o artículo..."
+                className="mibi-input h-10 min-h-[40px] pl-10 pr-4 py-1.5 text-[13px] rounded-full"
+              />
             </div>
+
+            <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#18181B] cursor-pointer select-none px-4 py-2 rounded-full bg-[#FDF5F8] hover:bg-[#F7DCE7] transition-colors">
+              <input
+                type="checkbox"
+                checked={soloDisponibles}
+                onChange={(e) => {
+                  const val = e.target.checked;
+                  setSoloDisponibles(val);
+                  syncUrlParams({ disponibles: val });
+                }}
+                className="w-4 h-4 accent-[#EAB0C8]"
+              />
+              <span>Solo con stock</span>
+            </label>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-3">
+            <span className="text-[12px] font-semibold text-[#52525B] mibi-tabular">
+              {filtrados.length} artículos
+            </span>
+            <select
+              value={orden}
+              onChange={(e) => {
+                const val = e.target.value as OrdenCatalogo;
+                setOrden(val);
+                syncUrlParams({ orden: val });
+              }}
+              aria-label="Ordenar artículos"
+              className="h-10 px-4 rounded-full bg-[#FDF5F8] text-[12px] font-semibold text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#EAB0C8]/50"
+            >
+              <option value="destacados">Orden: Destacados</option>
+              <option value="codigo">Orden: Código</option>
+              <option value="precio_asc">Precio: menor a mayor</option>
+              <option value="precio_desc">Precio: mayor a menor</option>
+            </select>
           </div>
         </div>
       </section>
 
-      {/* Grilla de productos vivas */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
+      {/* 5. Grilla Fluida de Fotos Libres (Cero cajas encerradas!) */}
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
         {filtrados.length === 0 ? (
-          <div className="rounded-2xl border-[1.5px] border-[#F1DCE5] bg-[#FFF4F8] py-16 px-6 text-center space-y-3">
-            <p className="text-[15px] font-semibold text-[#1F181B]">
+          <div className="rounded-[28px] bg-[#FDF5F8] py-16 px-6 text-center space-y-3">
+            <p className="text-[15px] font-semibold text-[#18181B]">
               No hay artículos que coincidan con los filtros actuales.
             </p>
             <button
@@ -551,7 +755,7 @@ export function CatalogoGrid({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 sm:gap-x-6 gap-y-10">
             {filtrados.map((prod, idx) => {
               const primaryImg = prod.imagenes[0]?.url;
               const secondaryImg = prod.imagenes[1]?.url;
@@ -566,202 +770,222 @@ export function CatalogoGrid({
                 prod.precioListaAnterior !== null &&
                 prod.precioListaAnterior > prod.precioNeto;
               const matrixOpen = openMatrixId === prod.idGrupo;
+              const staggerDelayMs = (idx % 4) * 60;
 
               return (
                 <article
                   key={prod.idGrupo}
-                  style={{ animationDelay: `${Math.min(idx, 11) * 35}ms` }}
-                  className="mibi-card mibi-fade-up group flex flex-col p-2.5 sm:p-3 hover:-translate-y-1.5"
+                  style={{ animationDelay: `${staggerDelayMs}ms` }}
+                  className="mibi-fade-up group flex flex-col"
                 >
-                  <Link
-                    href={`/tienda/producto/${prod.slug}`}
-                    className="relative aspect-[4/5] w-full bg-[#FAF5F7] border border-[#F1DCE5] rounded-xl overflow-hidden block"
-                  >
-                    {primaryImg ? (
-                      <>
-                        <img
-                          src={primaryImg}
-                          alt={prod.nombre}
-                          loading={idx < 8 ? 'eager' : 'lazy'}
-                          className={`w-full h-full object-cover transition-all duration-300 group-hover:scale-[1.04] ${
-                            secondaryImg ? 'group-hover:opacity-0' : ''
-                          }`}
-                        />
-                        {secondaryImg && (
+                  {/* Foto libre flotando sobre blanco (rounded-[26px], cero marco cuadrado) */}
+                  <div className="relative aspect-[4/5] w-full rounded-[26px] bg-[#FDF5F8] overflow-hidden">
+                    <Link
+                      href={`/tienda/producto/${prod.slug}`}
+                      className="block w-full h-full"
+                    >
+                      {primaryImg ? (
+                        <>
                           <img
-                            src={secondaryImg}
-                            alt=""
-                            loading="lazy"
-                            className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 group-hover:scale-[1.04] transition-all duration-300"
+                            src={primaryImg}
+                            alt={prod.nombre}
+                            loading={idx < 8 ? 'eager' : 'lazy'}
+                            className={`w-full h-full object-cover transition-all duration-500 group-hover:scale-[1.04] ${
+                              secondaryImg ? 'group-hover:opacity-0' : ''
+                            }`}
                           />
-                        )}
-                      </>
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-[#FFF4F8]">
-                        <span className="mibi-eyebrow text-[#8E2F5A]">
-                          {labelRubro(prod.rubro)}
-                        </span>
-                        <span className="mt-1 text-[16px] font-bold text-[#1F181B] mibi-tabular">
-                          Art. {prod.idGrupo}
-                        </span>
-                      </div>
-                    )}
+                          {secondaryImg && (
+                            <img
+                              src={secondaryImg}
+                              alt=""
+                              loading="lazy"
+                              className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 group-hover:scale-[1.04] transition-all duration-500"
+                            />
+                          )}
+                        </>
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center">
+                          <span className="mibi-eyebrow text-[#52525B]">
+                            {labelRubro(prod.rubro)}
+                          </span>
+                          <span className="mt-1 text-[16px] font-bold text-[#18181B] mibi-tabular">
+                            Art. {prod.idGrupo}
+                          </span>
+                        </div>
+                      )}
+                    </Link>
 
-                    {/* Badges cápsula con datos reales únicamente */}
-                    <div className="absolute top-2.5 left-2.5 flex flex-col gap-1">
+                    {/* Badges cápsula suaves sin ruido */}
+                    <div className="absolute top-3 left-3 flex flex-col gap-1 pointer-events-none">
                       {sinStock && (
-                        <span className="px-2.5 py-0.5 bg-[#FAF5F7] border border-[#E4BDCE] text-[#76676F] text-[10px] font-semibold uppercase tracking-[0.06em] rounded-full">
+                        <span className="px-2.5 py-0.5 bg-white/90 backdrop-blur-sm text-[#71717A] text-[10px] font-semibold uppercase tracking-[0.06em] rounded-full">
                           Sin stock
                         </span>
                       )}
                       {!sinStock && prod.novedad && (
-                        <span className="px-2.5 py-0.5 bg-[#FCE7F0] border border-[#EAB0C8] text-[#8E2F5A] text-[10px] font-bold uppercase tracking-[0.06em] rounded-full">
+                        <span className="px-2.5 py-0.5 bg-[#EAB0C8] text-white text-[10px] font-bold uppercase tracking-[0.06em] rounded-full">
                           Nuevo
                         </span>
                       )}
                       {!sinStock && !prod.novedad && cliente && descuentoCliente > 0 && (
-                        <span className="px-2.5 py-0.5 bg-[#EAB0C8] text-[#1F181B] text-[10px] font-bold rounded-full mibi-tabular">
+                        <span className="px-2.5 py-0.5 bg-white/90 backdrop-blur-sm text-[#18181B] text-[10px] font-bold rounded-full mibi-tabular">
                           -{descuentoCliente}%
                         </span>
                       )}
                     </div>
-                  </Link>
 
-                  <div className="pt-3 flex-1 flex flex-col justify-between space-y-2.5 px-0.5">
-                    <div>
-                      <p className="text-[10px] uppercase tracking-[0.08em] font-semibold text-[#8E2F5A]">
-                        {labelRubro(prod.rubro)} · {prod.idGrupo}
-                      </p>
-                      <Link
-                        href={`/tienda/producto/${prod.slug}`}
-                        className="mt-0.5 block text-[14px] font-semibold text-[#1F181B] hover:text-[#8E2F5A] transition-colors line-clamp-2"
-                      >
-                        {prod.nombre}
-                      </Link>
-                    </div>
-
-                    {cliente ? (
-                      <div className="space-y-2.5">
-                        <div className="flex items-baseline gap-2 flex-wrap">
-                          <span className="text-[16px] font-bold text-[#8E2F5A] mibi-tabular">
-                            {formatARS(precioFinal)}
-                          </span>
-                          {(descuentoCliente > 0 || tieneDescuentoLista) && (
-                            <span className="text-[12px] text-[#76676F] line-through mibi-tabular">
-                              {formatARS(
-                                descuentoCliente > 0
-                                  ? prod.precioNeto
-                                  : (prod.precioListaAnterior ?? prod.precioNeto)
-                              )}
-                            </span>
-                          )}
-                          <span className="text-[11px] text-[#76676F]">+ IVA</span>
-                        </div>
-
-                        {variantesActivas.length > 0 && (
-                          <div className="space-y-1.5">
-                            {variantesActivas.length === 1 ? (
-                              (() => {
-                                const v = variantesActivas[0]!;
-                                const disp = Math.max(0, v.stockActual - v.stockReservado);
-                                const justAdded = addedFeedback === v.codigo;
-                                return (
-                                  <button
-                                    type="button"
-                                    disabled={disp <= 0}
-                                    onClick={() => handleQuickAdd(prod, v.codigo, v.etiqueta)}
-                                    className={`w-full h-9 px-3 rounded-full text-[12px] font-semibold border transition-all active:scale-[0.97] inline-flex items-center justify-center gap-1.5 ${
-                                      disp <= 0
-                                        ? 'bg-[#FAF5F7] border-[#F1DCE5] text-[#76676F] cursor-not-allowed'
-                                        : justAdded
-                                          ? 'bg-[#DCFCE7] border-[#15803D] text-[#15803D]'
-                                          : 'bg-[#FFF4F8] border-[#E4BDCE] text-[#1F181B] hover:bg-[#EAB0C8] hover:border-[#D993B1]'
-                                    }`}
-                                  >
-                                    {disp <= 0 ? (
-                                      <span>Sin stock</span>
-                                    ) : justAdded ? (
-                                      <>
-                                        <Check className="w-3.5 h-3.5" />
-                                        <span>¡Sumado!</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Plus className="w-3.5 h-3.5 text-[#8E2F5A]" />
-                                        <span>Sumar {v.etiqueta}</span>
-                                      </>
-                                    )}
-                                  </button>
-                                );
-                              })()
-                            ) : (
+                    {/* Quick-Add flotante con flow (hover desktop / + circular móvil) */}
+                    {cliente && variantesActivas.length > 0 && !sinStock && !matrixOpen && (
+                      <>
+                        {variantesActivas.length === 1 ? (
+                          (() => {
+                            const v = variantesActivas[0]!;
+                            const justAdded = addedFeedback === v.codigo;
+                            return (
                               <>
+                                {/* Desktop barra deslizante al pie de la foto */}
                                 <button
                                   type="button"
-                                  disabled={sinStock}
-                                  onClick={() =>
-                                    setOpenMatrixId(matrixOpen ? null : prod.idGrupo)
-                                  }
-                                  className={`w-full h-9 px-3 rounded-full text-[12px] font-semibold border transition-all active:scale-[0.97] inline-flex items-center justify-center gap-1.5 ${
-                                    sinStock
-                                      ? 'bg-[#FAF5F7] border-[#F1DCE5] text-[#76676F] cursor-not-allowed'
-                                      : matrixOpen
-                                        ? 'bg-[#EAB0C8] border-[#D993B1] text-[#1F181B]'
-                                        : 'bg-[#FFF4F8] border-[#E4BDCE] text-[#1F181B] hover:bg-[#EAB0C8] hover:border-[#D993B1]'
+                                  onClick={() => handleQuickAdd(prod, v.codigo, v.etiqueta)}
+                                  className={`hidden md:inline-flex opacity-0 translate-y-3 group-hover:opacity-100 group-hover:translate-y-0 focus:opacity-100 focus:translate-y-0 transition-all duration-300 absolute bottom-3 left-3 right-3 h-10 rounded-full items-center justify-center gap-1.5 text-[12px] font-bold shadow-[0_8px_20px_-6px_rgba(24,24,27,0.2)] active:scale-[0.96] ${
+                                    justAdded
+                                      ? 'bg-[#DCFCE7] text-[#15803D]'
+                                      : 'bg-white/95 backdrop-blur-sm hover:bg-[#EAB0C8] text-[#18181B] hover:text-white'
                                   }`}
                                 >
-                                  <span>
-                                    {sinStock
-                                      ? 'Sin stock'
-                                      : matrixOpen
-                                        ? 'Cerrar talles'
-                                        : 'Elegir talles'}
-                                  </span>
+                                  {justAdded ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>¡Sumado!</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Plus className="w-3.5 h-3.5" />
+                                      <span>Sumar {v.etiqueta}</span>
+                                    </>
+                                  )}
                                 </button>
 
-                                {matrixOpen && (
-                                  <div className="mibi-slide-down pt-1 flex flex-wrap gap-1.5">
-                                    {variantesActivas.map((v) => {
-                                      const disp = Math.max(0, v.stockActual - v.stockReservado);
-                                      const justAdded = addedFeedback === v.codigo;
-                                      return (
-                                        <button
-                                          key={v.codigo}
-                                          type="button"
-                                          disabled={disp <= 0}
-                                          onClick={() => handleQuickAdd(prod, v.codigo, v.etiqueta)}
-                                          title={
-                                            disp > 0
-                                              ? `Sumar 1 u. (${v.etiqueta}) — ${disp} disponibles`
-                                              : `${v.etiqueta} sin stock`
-                                          }
-                                          className={`h-8 px-2.5 text-[11px] font-semibold border rounded-full inline-flex items-center gap-1 transition-all active:scale-[0.95] mibi-tabular ${
-                                            disp <= 0
-                                              ? 'border-[#F1DCE5] text-[#76676F] bg-[#FAF5F7] opacity-60 line-through cursor-not-allowed'
-                                              : justAdded
-                                                ? 'border-[#15803D] bg-[#DCFCE7] text-[#15803D]'
-                                                : 'border-[#E4BDCE] bg-white text-[#1F181B] hover:bg-[#EAB0C8] hover:border-[#D993B1]'
-                                          }`}
-                                        >
-                                          <span>{justAdded ? '¡Sumado!' : v.etiqueta}</span>
-                                          {disp > 0 &&
-                                            (justAdded ? (
-                                              <Check className="w-3 h-3" />
-                                            ) : (
-                                              <Plus className="w-3 h-3 text-[#8E2F5A]" />
-                                            ))}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
+                                {/* Móvil botón circular discreto en esquina */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickAdd(prod, v.codigo, v.etiqueta)}
+                                  aria-label={`Sumar ${prod.nombre}`}
+                                  className={`md:hidden absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full inline-flex items-center justify-center shadow-[0_6px_16px_rgba(24,24,27,0.16)] active:scale-[0.94] transition-colors ${
+                                    justAdded
+                                      ? 'bg-[#DCFCE7] text-[#15803D]'
+                                      : 'bg-white/95 text-[#18181B]'
+                                  }`}
+                                >
+                                  {justAdded ? (
+                                    <Check className="w-4 h-4" />
+                                  ) : (
+                                    <Plus className="w-4 h-4" />
+                                  )}
+                                </button>
                               </>
-                            )}
-                          </div>
+                            );
+                          })()
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setOpenMatrixId(prod.idGrupo)}
+                              className="hidden md:inline-flex opacity-0 translate-y-3 group-hover:opacity-100 group-hover:translate-y-0 focus:opacity-100 focus:translate-y-0 transition-all duration-300 absolute bottom-3 left-3 right-3 h-10 rounded-full bg-white/95 backdrop-blur-sm hover:bg-[#EAB0C8] text-[#18181B] hover:text-white items-center justify-center gap-1.5 text-[12px] font-bold shadow-[0_8px_20px_-6px_rgba(24,24,27,0.2)] active:scale-[0.96]"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Elegir talles</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setOpenMatrixId(prod.idGrupo)}
+                              aria-label={`Elegir talles de ${prod.nombre}`}
+                              className="md:hidden absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-white/95 text-[#18181B] inline-flex items-center justify-center shadow-[0_6px_16px_rgba(24,24,27,0.16)] active:scale-[0.94]"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </>
                         )}
+                      </>
+                    )}
+
+                    {/* Popover flotante de talles sobre la foto (sin romper altura de la fila!) */}
+                    {cliente && matrixOpen && (
+                      <div className="mibi-slide-down absolute inset-x-2.5 bottom-2.5 z-20 rounded-[20px] bg-white/95 backdrop-blur-md p-3 shadow-[0_14px_30px_-8px_rgba(24,24,27,0.25)] space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-[#18181B]">
+                          <span>Sumar talle</span>
+                          <button
+                            type="button"
+                            onClick={() => setOpenMatrixId(null)}
+                            aria-label="Cerrar talles"
+                            className="p-1 rounded-full hover:bg-[#F7DCE7]"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {variantesActivas.map((v) => {
+                            const disp = Math.max(0, v.stockActual - v.stockReservado);
+                            const justAdded = addedFeedback === v.codigo;
+                            return (
+                              <button
+                                key={v.codigo}
+                                type="button"
+                                disabled={disp <= 0}
+                                onClick={() => handleQuickAdd(prod, v.codigo, v.etiqueta)}
+                                className={`h-8 px-2.5 text-[11px] font-semibold rounded-full inline-flex items-center gap-1 transition-all active:scale-[0.95] mibi-tabular ${
+                                  disp <= 0
+                                    ? 'bg-[#FDF5F8] text-[#71717A] opacity-55 line-through cursor-not-allowed'
+                                    : justAdded
+                                      ? 'bg-[#DCFCE7] text-[#15803D]'
+                                      : 'bg-[#FDF5F8] text-[#18181B] hover:bg-[#EAB0C8] hover:text-white'
+                                }`}
+                              >
+                                <span>{justAdded ? '¡Sumado!' : v.etiqueta}</span>
+                                {disp > 0 &&
+                                  (justAdded ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : (
+                                    <Plus className="w-3 h-3" />
+                                  ))}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Información aérea y libre debajo de la foto (sin caja encerrada) */}
+                  <div className="pt-3 px-1 space-y-1">
+                    <p className="text-[11px] font-medium text-[#71717A]">
+                      {labelRubro(prod.rubro)} · Art. {prod.idGrupo}
+                    </p>
+                    <Link
+                      href={`/tienda/producto/${prod.slug}`}
+                      className="block text-[14px] font-semibold text-[#18181B] hover:text-[#52525B] transition-colors line-clamp-2"
+                    >
+                      {prod.nombre}
+                    </Link>
+                    {cliente ? (
+                      <div className="flex items-baseline gap-2 flex-wrap pt-0.5">
+                        <span className="text-[16px] font-bold text-[#18181B] mibi-tabular">
+                          {formatARS(precioFinal)}
+                        </span>
+                        {(descuentoCliente > 0 || tieneDescuentoLista) && (
+                          <span className="text-[12px] text-[#71717A] line-through mibi-tabular">
+                            {formatARS(
+                              descuentoCliente > 0
+                                ? prod.precioNeto
+                                : (prod.precioListaAnterior ?? prod.precioNeto)
+                            )}
+                          </span>
+                        )}
+                        <span className="text-[11px] text-[#71717A]">+ IVA</span>
                       </div>
                     ) : (
-                      <p className="text-[12px] text-[#8E2F5A] font-medium">
+                      <p className="text-[12px] font-semibold text-[#18181B]">
                         <Link href="/tienda/ingresar" className="underline underline-offset-4">
                           Ingresá para ver precio mayorista
                         </Link>
@@ -775,21 +999,25 @@ export function CatalogoGrid({
         )}
       </section>
 
-      {/* Sección "Universo MIBI" con Video Real (lazy al clic) */}
-      <MibiWaveDivider topColor="#FFFDFE" bottomColor="#FFF4F8" />
+      {/* 6. Sección "Universo MIBI" con Video Real (lazy al clic) */}
+      <MibiFlowWave
+        topColor="#FFFFFF"
+        bottomColor="#FDF5F8"
+        backColor="rgba(234, 176, 200, 0.25)"
+      />
       <section
         ref={universoRevealRef}
-        className={`relative bg-[#FFF4F8] py-12 overflow-hidden transition-opacity duration-500 ${
+        className={`relative bg-[#FDF5F8] py-12 overflow-hidden transition-opacity duration-500 ${
           universoVisible ? 'opacity-100' : 'opacity-95'
         }`}
       >
-        <div className="absolute inset-0 opacity-35 pointer-events-none">
+        <div className="absolute inset-0 opacity-25 pointer-events-none">
           <MibiBlushPattern idPrefix="mibi-universo" />
         </div>
 
         <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6">
-            <div className="aspect-video w-full rounded-2xl border-2 border-[#EAB0C8] bg-white overflow-hidden shadow-[0_14px_34px_-14px_rgba(234,176,200,0.65)] relative">
+            <div className="aspect-video w-full rounded-[28px] bg-white overflow-hidden shadow-[0_18px_42px_-16px_rgba(234,176,200,0.75)] relative">
               {videoPlaying ? (
                 <iframe
                   src="https://www.youtube-nocookie.com/embed/XIZgK3PZcKE?autoplay=1"
@@ -810,10 +1038,10 @@ export function CatalogoGrid({
                     alt="Universo MIBI Kids"
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                   />
-                  <div className="absolute inset-0 bg-[#1F181B]/20 group-hover:bg-[#1F181B]/10 transition-colors flex items-center justify-center">
+                  <div className="absolute inset-0 bg-[#18181B]/15 group-hover:bg-[#18181B]/10 transition-colors flex items-center justify-center">
                     <span className="relative inline-flex items-center justify-center">
                       <span className="mibi-pulse-ring absolute w-16 h-16 rounded-full bg-[#EAB0C8]" />
-                      <span className="relative w-14 h-14 rounded-full bg-[#EAB0C8] border-2 border-white text-[#1F181B] inline-flex items-center justify-center shadow-[0_6px_18px_rgba(31,24,27,0.22)] group-hover:bg-[#B4527D] group-hover:text-white transition-colors">
+                      <span className="relative w-14 h-14 rounded-full bg-[#EAB0C8] text-white inline-flex items-center justify-center shadow-[0_8px_20px_rgba(24,24,27,0.22)] group-hover:bg-[#DF9AB8] transition-colors">
                         <Play className="w-5 h-5 fill-current ml-0.5" />
                       </span>
                     </span>
@@ -824,35 +1052,39 @@ export function CatalogoGrid({
           </div>
 
           <div className="lg:col-span-6 space-y-4">
-            <p className="mibi-eyebrow text-[#8E2F5A]">Universo MIBI</p>
-            <h2 className="text-[24px] sm:text-[28px] font-bold mibi-display-title text-[#1F181B]">
+            <p className="mibi-eyebrow text-[#52525B]">Universo MIBI</p>
+            <h2 className="text-[24px] sm:text-[30px] font-bold mibi-display-title text-[#18181B]">
               Calidad técnica y color pensados para disfrutar el agua
             </h2>
-            <p className="text-[14px] text-[#4A3E44] leading-relaxed">
+            <p className="text-[14px] text-[#52525B] leading-relaxed">
               Trabajamos cada colección junto a comercios de todo el país con reposición ágil,
               atención cercana y stock unificado en tiempo real.
             </p>
-            <ul className="space-y-2.5 pt-1">
+            <div className="flex flex-col gap-2.5 pt-1">
               {[
                 'Diseño propio pensado para el agua y el juego',
                 'Showroom y despacho desde Belgrano, CABA',
                 'Atención mayorista directa por WhatsApp'
               ].map((fact) => (
-                <li
+                <div
                   key={fact}
-                  className="flex items-center gap-2.5 bg-white border border-[#F1DCE5] rounded-xl px-4 py-2.5 text-[13px] font-medium text-[#1F181B]"
+                  className="inline-flex items-center gap-3 bg-white/90 rounded-full px-4 py-2.5 text-[13px] font-semibold text-[#18181B] shadow-[0_6px_18px_-12px_rgba(24,24,27,0.12)]"
                 >
-                  <span className="w-5 h-5 rounded-full bg-[#FCE7F0] text-[#8E2F5A] inline-flex items-center justify-center shrink-0">
-                    <Check className="w-3 h-3" />
+                  <span className="w-6 h-6 rounded-full bg-[#F7DCE7] text-[#18181B] inline-flex items-center justify-center shrink-0">
+                    <Check className="w-3.5 h-3.5" />
                   </span>
                   <span>{fact}</span>
-                </li>
+                </div>
               ))}
-            </ul>
+            </div>
           </div>
         </div>
       </section>
-      <MibiWaveDivider topColor="#FFF4F8" bottomColor="#FFFDFE" />
+      <MibiFlowWave
+        topColor="#FDF5F8"
+        bottomColor="#FFFFFF"
+        backColor="rgba(234, 176, 200, 0.25)"
+      />
     </div>
   );
 }
