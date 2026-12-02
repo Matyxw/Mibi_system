@@ -1163,6 +1163,9 @@ export function PedidoDrawer({
                   {pedido.estadoArmado}
                 </StatusPill>
               )}
+              {!esDeposito && pedido.origen === 'TIENDA_WEB' && (
+                <StatusPill tone="ink">Web</StatusPill>
+              )}
               {esUrgenteDeposito && <StatusPill tone="red">Urgente</StatusPill>}
               {esDeposito && requiereRelectura && <StatusPill tone="amber">Actualizado</StatusPill>}
             </div>

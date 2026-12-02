@@ -117,6 +117,23 @@ export interface SheetJSWorkBook {
   Sheets: Record<string, SheetJSWorkSheet>;
 }
 
+export interface ImagenProductoTienda {
+  url: string;
+  alt: string;
+  orden: number;
+}
+
+export interface VarianteStockTienda {
+  codigo: string;
+  etiqueta: string;
+  aliases: string[];
+  stockActual: number;
+  stockReservado: number;
+  stockDisponible: number;
+  activo: boolean;
+  orden: number;
+}
+
 export interface VarianteCatalogo {
   codigo: string;
   etiqueta: string;
@@ -132,6 +149,17 @@ export interface ProductoCatalogo {
   esCustom?: boolean;
   activo?: boolean;
   customId?: string;
+  slug?: string;
+  descripcion?: string;
+  guiaTalles?: string;
+  precioListaAnterior?: number | null;
+  imagenes?: ReadonlyArray<ImagenProductoTienda>;
+  publicadoTienda?: boolean;
+  destacado?: boolean;
+  novedad?: boolean;
+  ordenVisual?: number;
+  minimoPorArticulo?: number;
+  variantesStock?: ReadonlyArray<VarianteStockTienda>;
 }
 
 export interface ProductoCustomRecord {
@@ -228,6 +256,10 @@ export interface PedidoBase {
   asignaciones?: PedidoAsignacion[];
   detalleManualImportado?: string;
   totalFacturadoOverride?: number;
+  clienteId?: string | null;
+  origen?: OrigenPedido;
+  checkoutIdempotencyKey?: string | null;
+  checkoutPayloadHash?: string | null;
 }
 
 export interface Pedido extends PedidoBase {
@@ -479,6 +511,184 @@ export interface CambioArticuloAjuste {
   detalle?: string;
   cantidadAnterior: number;
   cantidadNueva: number;
+}
+
+export type OrigenPedido = 'ERP' | 'TIENDA_WEB' | 'IMPORTACION';
+export type ModoAccesoTienda = 'CERRADO_LINK_PRIVADO' | 'CATALOGO_SIN_PRECIOS';
+export type CondicionIvaCliente = 'RI' | 'MONOTRIBUTO' | 'EXENTO' | 'CF';
+export type EstadoCuentaCliente = 'PENDIENTE' | 'APROBADO' | 'SUSPENDIDO';
+export type OrigenCatalogoProducto = 'OFICIAL' | 'CUSTOM';
+export type EstadoReservaStock = 'ACTIVA' | 'CONFIRMADA' | 'LIBERADA';
+export type ProveedorPagoOnline = 'NAVE' | 'PAYWAY_MODO' | 'MOBBEX' | 'SIMULADOR' | 'CUENTA_CORRIENTE';
+export type MetodoPagoOnline = 'QR_MODO' | 'TARJETA' | 'CUENTA_CORRIENTE';
+export type EstadoPagoOnline = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'EXPIRADO';
+
+export interface CatalogoProductoTiendaRecord {
+  idGrupo: string;
+  slug: string;
+  nombre: string;
+  rubro: string;
+  descripcion: string;
+  guiaTalles: string;
+  precioNeto: number;
+  precioListaAnterior: number | null;
+  imagenes: ImagenProductoTienda[];
+  publicadoTienda: boolean;
+  destacado: boolean;
+  novedad: boolean;
+  ordenVisual: number;
+  minimoPorArticulo: number;
+  activo: boolean;
+  origenCatalogo: OrigenCatalogoProducto;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CatalogoVarianteTiendaRecord {
+  codigo: string;
+  productoIdGrupo: string;
+  etiqueta: string;
+  aliases: string[];
+  stockActual: number;
+  stockReservado: number;
+  activo: boolean;
+  orden: number;
+  updatedAt: number;
+}
+
+export interface ProductoTiendaDTO {
+  idGrupo: string;
+  slug: string;
+  nombre: string;
+  rubro: string;
+  descripcion: string;
+  guiaTalles: string;
+  precioNeto: number;
+  precioListaAnterior: number | null;
+  imagenes: ImagenProductoTienda[];
+  publicadoTienda: boolean;
+  destacado: boolean;
+  novedad: boolean;
+  ordenVisual: number;
+  minimoPorArticulo: number;
+  activo: boolean;
+  origenCatalogo: OrigenCatalogoProducto;
+  variantes: VarianteStockTienda[];
+}
+
+export interface ClienteMayorista {
+  id: string;
+  razonSocial: string;
+  nombreFantasia: string;
+  cuit: string;
+  condicionIva: CondicionIvaCliente;
+  email: string;
+  whatsapp: string;
+  domicilioFiscal: string;
+  domicilioEntrega: string;
+  localidad: string;
+  provincia: string;
+  transporteHabitual: string;
+  vendedorAsignado: string;
+  descuentoPorc: number;
+  permiteCuentaCorriente: boolean;
+  estadoCuenta: EstadoCuentaCliente;
+  registradoConToken: string;
+  passwordHash: string;
+  tokenVersion: number;
+  notasInternas: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ClientePublicoDTO {
+  id: string;
+  razonSocial: string;
+  nombreFantasia: string;
+  cuit: string;
+  condicionIva: CondicionIvaCliente;
+  email: string;
+  whatsapp: string;
+  domicilioFiscal: string;
+  domicilioEntrega: string;
+  localidad: string;
+  provincia: string;
+  transporteHabitual: string;
+  descuentoPorc: number;
+  permiteCuentaCorriente: boolean;
+  estadoCuenta: EstadoCuentaCliente;
+}
+
+export interface SessionCliente {
+  scope: 'CLIENTE';
+  clienteId: string;
+  email: string;
+  nombreFantasia: string;
+  razonSocial: string;
+  cuit: string;
+  descuentoPorc: number;
+  permiteCuentaCorriente: boolean;
+  tokenVersion: number;
+}
+
+export interface TiendaConfigRecord {
+  id: number;
+  modoAcceso: ModoAccesoTienda;
+  tokenInvitacionMayorista: string;
+  invitacionActiva: boolean;
+  autoAprobarPorInvitacion: boolean;
+  compraMinimaMontoNeto: number;
+  compraMinimaUnidades: number;
+  topeQrTramo: number;
+  minutosReservaStock: number;
+  barraAnuncios: string[];
+  whatsappComercial: string;
+  emailComercial: string;
+  updatedAt: number;
+}
+
+export interface StockReservaRecord {
+  id: string;
+  pedidoId: string;
+  codigo: string;
+  cantidad: number;
+  estado: EstadoReservaStock;
+  expiraAt: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PagoOnlineRecord {
+  id: string;
+  pedidoId: string;
+  proveedor: ProveedorPagoOnline;
+  metodo: MetodoPagoOnline;
+  tramoNumero: number;
+  tramosTotales: number;
+  externalPaymentId: string | null;
+  qrData: string;
+  deepLink: string;
+  checkoutUrl: string;
+  monto: number;
+  estado: EstadoPagoOnline;
+  expiraAt: number | null;
+  acreditadoAt: number | null;
+  payloadJson: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StockInsuficienteItem {
+  codigo: string;
+  nombreProducto: string;
+  etiqueta: string;
+  solicitado: number;
+  disponible: number;
+}
+
+export interface CarritoItemPayload {
+  codigo: string;
+  cantidad: number;
 }
 
 export interface ResumenAjusteArticulos {

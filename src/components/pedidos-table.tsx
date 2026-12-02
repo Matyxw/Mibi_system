@@ -210,6 +210,9 @@ export function PedidosTable({
                     <td className="py-3.5 px-3 min-w-[200px]">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-medium text-[#111111] dark:text-[#F4F4F5]">{p.cliente}</span>
+                        {!esDeposito && p.origen === 'TIENDA_WEB' && (
+                          <StatusPill tone="ink">Web</StatusPill>
+                        )}
                         {esDeposito && esUrgente && <StatusPill tone="red">Urgente</StatusPill>}
                         {esDeposito && requiereRelectura && <StatusPill tone="amber">Actualizado</StatusPill>}
                       </div>

@@ -11,6 +11,7 @@ import {
 import { CATALOGO_EXTENDIDO_MIBI } from '@/lib/catalogo-mibi';
 import { formatARS, round2 } from '@/lib/finanzas';
 import type { ProductoCustomRecord, ToneStatus } from '@/lib/types';
+import { CatalogoTiendaTabs } from './catalogo-tienda-tabs';
 import { StatusPill } from './status-pill';
 
 interface VarianteDraft {
@@ -38,6 +39,7 @@ export function CatalogoModal({
   const [guardando, setGuardando] = useState<boolean>(false);
   const [mostrarForm, setMostrarForm] = useState<boolean>(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [tab, setTab] = useState<'custom' | 'stock' | 'config'>('custom');
 
   const [nombre, setNombre] = useState<string>('');
   const [rubroSel, setRubroSel] = useState<string>('PILUSOS');
@@ -186,7 +188,11 @@ export function CatalogoModal({
             <PackagePlus className="w-4 h-4 text-zinc-700 dark:text-zinc-300" strokeWidth={1.5} />
             <div>
               <h2 className="text-sm font-semibold text-[#111111] dark:text-[#F4F4F5]">
-                Catálogo fuera de planilla ({productos.length})
+                {tab === 'custom'
+                  ? `Catálogo fuera de planilla (${productos.length})`
+                  : tab === 'stock'
+                    ? 'Catálogo y Stock Tienda Mayorista'
+                    : 'Configuración Tienda Mayorista'}
               </h2>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                 Pilusos y artículos adicionales combinados con Lista N° 006 ({CATALOGO_EXTENDIDO_MIBI.length} grupos oficiales).
@@ -194,22 +200,24 @@ export function CatalogoModal({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (mostrarForm) {
-                  resetForm();
-                  setMostrarForm(false);
-                } else {
-                  resetForm();
-                  setMostrarForm(true);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950"
-            >
-              <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-              {mostrarForm ? 'Ver lista' : 'Nuevo producto'}
-            </button>
+            {tab === 'custom' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (mostrarForm) {
+                    resetForm();
+                    setMostrarForm(false);
+                  } else {
+                    resetForm();
+                    setMostrarForm(true);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950"
+              >
+                <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                {mostrarForm ? 'Ver lista' : 'Nuevo producto'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -221,7 +229,53 @@ export function CatalogoModal({
           </div>
         </div>
 
-        {mostrarForm && (
+        {esAdmin && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-200/80 dark:border-[#26262B] pb-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setTab('custom')}
+              className={`px-3 py-1.5 rounded-full font-medium transition-colors ${
+                tab === 'custom'
+                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#1B1B1F]'
+              }`}
+            >
+              Productos adicionales
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('stock')}
+              className={`px-3 py-1.5 rounded-full font-medium transition-colors ${
+                tab === 'stock'
+                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#1B1B1F]'
+              }`}
+            >
+              Catálogo y Stock Tienda
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('config')}
+              className={`px-3 py-1.5 rounded-full font-medium transition-colors ${
+                tab === 'config'
+                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#1B1B1F]'
+              }`}
+            >
+              Configuración Tienda
+            </button>
+          </div>
+        )}
+
+        {tab !== 'custom' && esAdmin ? (
+          <CatalogoTiendaTabs
+            modo={tab}
+            onCatalogoActualizado={onCatalogoActualizado}
+            onNotify={onNotify}
+          />
+        ) : (
+          <>
+            {mostrarForm && (
           <form
             onSubmit={(e) => void handleSubmit(e)}
             className="bg-[#FAFAFA] dark:bg-[#1B1B1F] rounded-2xl border border-zinc-200/80 dark:border-[#26262B] p-4 space-y-3.5 text-xs"
@@ -458,6 +512,8 @@ export function CatalogoModal({
               </div>
             ))}
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

@@ -61,3 +61,55 @@ export const clearLoginRateLimit = (ip: string, username: string): void => {
   store.delete(`ip:${ip}`);
   store.delete(`user:${username.toLowerCase()}`);
 };
+
+const getGenericRlStore = (): Map<string, RateLimitBucket> => {
+  const g = globalThis as unknown as {
+    __mibiGenericRateLimit?: Map<string, RateLimitBucket>;
+  };
+  if (!g.__mibiGenericRateLimit) {
+    g.__mibiGenericRateLimit = new Map<string, RateLimitBucket>();
+  }
+  return g.__mibiGenericRateLimit;
+};
+
+export const checkBucketRateLimit = (
+  keys: ReadonlyArray<string>,
+  maxAttempts: number
+): { allowed: boolean; retryAfterSec: number } => {
+  const now = Date.now();
+  const store = getGenericRlStore();
+  for (const key of keys) {
+    const bucket = store.get(key);
+    if (!bucket) continue;
+    if (now >= bucket.resetAt) {
+      store.delete(key);
+    } else if (bucket.count >= maxAttempts) {
+      return {
+        allowed: false,
+        retryAfterSec: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))
+      };
+    }
+  }
+  return { allowed: true, retryAfterSec: 0 };
+};
+
+export const recordBucketAttempt = (keys: ReadonlyArray<string>, windowMs: number): void => {
+  const now = Date.now();
+  const store = getGenericRlStore();
+  for (const key of keys) {
+    const bucket = store.get(key);
+    if (!bucket || now >= bucket.resetAt) {
+      store.set(key, { count: 1, resetAt: now + windowMs });
+    } else {
+      bucket.count += 1;
+      store.set(key, bucket);
+    }
+  }
+};
+
+export const clearBucketAttempts = (keys: ReadonlyArray<string>): void => {
+  const store = getGenericRlStore();
+  for (const key of keys) {
+    store.delete(key);
+  }
+};

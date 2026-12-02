@@ -6,10 +6,16 @@ import postgres, { type Sql } from 'postgres';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from './schema';
 import type {
+  CatalogoProductoTiendaRecord,
+  CatalogoVarianteTiendaRecord,
+  ClienteMayorista,
+  PagoOnlineRecord,
   Pedido,
   PedidoAsignacion,
   ProductoCustomRecord,
-  RolUsuario
+  RolUsuario,
+  StockReservaRecord,
+  TiendaConfigRecord
 } from '@/lib/types';
 import { hashPassword } from '@/lib/auth/password';
 
@@ -32,7 +38,33 @@ export interface LocalDevStore {
   pedidos: Pedido[];
   productosCustom: ProductoCustomRecord[];
   pedidoAsignaciones: PedidoAsignacion[];
+  catalogoProductos: CatalogoProductoTiendaRecord[];
+  catalogoVariantes: CatalogoVarianteTiendaRecord[];
+  stockReservas: StockReservaRecord[];
+  clientes: ClienteMayorista[];
+  tiendaConfig: TiendaConfigRecord;
+  pagosOnline: PagoOnlineRecord[];
 }
+
+export const buildDefaultTiendaConfig = (): TiendaConfigRecord => ({
+  id: 1,
+  modoAcceso: 'CERRADO_LINK_PRIVADO',
+  tokenInvitacionMayorista: '6978ce8e-8e86-422f-a2d3-840d290c2115',
+  invitacionActiva: true,
+  autoAprobarPorInvitacion: true,
+  compraMinimaMontoNeto: 300000,
+  compraMinimaUnidades: 12,
+  topeQrTramo: 2500000,
+  minutosReservaStock: 20,
+  barraAnuncios: [
+    'Portal Mayorista Exclusivo MIBI',
+    'Envíos a todo el país desde Belgrano, CABA',
+    'Pago inmediato con QR / MODO y Tarjetas'
+  ],
+  whatsappComercial: '541156069384',
+  emailComercial: 'contacto@mibi.com.ar',
+  updatedAt: Date.now()
+});
 
 export type DrizzleDb = PostgresJsDatabase<typeof schema>;
 
@@ -80,6 +112,10 @@ export const getDb = (): DrizzleDb => {
 
 const LOCAL_DATA_DIR = path.join(process.cwd(), '.local-data');
 const LOCAL_DATA_FILE = path.join(LOCAL_DATA_DIR, 'mibi-dev.json');
+const getLocalDataFile = (): string =>
+  process.env.MIBI_LOCAL_STORE_FILE
+    ? path.resolve(process.env.MIBI_LOCAL_STORE_FILE)
+    : LOCAL_DATA_FILE;
 
 const buildDefaultLocalUsers = (): LocalUsuarioRecord[] => {
   const now = Date.now();
@@ -159,24 +195,32 @@ const buildDefaultLocalUsers = (): LocalUsuarioRecord[] => {
 };
 
 export const readLocalStore = (): LocalDevStore => {
-  if (!fs.existsSync(LOCAL_DATA_DIR)) {
-    fs.mkdirSync(LOCAL_DATA_DIR, { recursive: true });
+  const filePath = getLocalDataFile();
+  const dirPath = path.dirname(filePath);
+  if (!fs.existsSync(dirPath)) {
+    fs.mkdirSync(dirPath, { recursive: true });
   }
-  if (!fs.existsSync(LOCAL_DATA_FILE)) {
+  if (!fs.existsSync(filePath)) {
     const initial: LocalDevStore = {
       nextNumeroSeq: 0,
       nextCustomCodeSeq: 0,
       usuarios: buildDefaultLocalUsers(),
       pedidos: [],
       productosCustom: [],
-      pedidoAsignaciones: []
+      pedidoAsignaciones: [],
+      catalogoProductos: [],
+      catalogoVariantes: [],
+      stockReservas: [],
+      clientes: [],
+      tiendaConfig: buildDefaultTiendaConfig(),
+      pagosOnline: []
     };
-    fs.writeFileSync(LOCAL_DATA_FILE, JSON.stringify(initial, null, 2), 'utf-8');
+    fs.writeFileSync(filePath, JSON.stringify(initial, null, 2), 'utf-8');
     return initial;
   }
 
   try {
-    const raw = fs.readFileSync(LOCAL_DATA_FILE, 'utf-8');
+    const raw = fs.readFileSync(filePath, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<LocalDevStore>;
     const usuarios = Array.isArray(parsed.usuarios) && parsed.usuarios.length > 0
       ? parsed.usuarios
@@ -184,6 +228,15 @@ export const readLocalStore = (): LocalDevStore => {
     const pedidos = Array.isArray(parsed.pedidos) ? parsed.pedidos : [];
     const productosCustom = Array.isArray(parsed.productosCustom) ? parsed.productosCustom : [];
     const pedidoAsignaciones = Array.isArray(parsed.pedidoAsignaciones) ? parsed.pedidoAsignaciones : [];
+    const catalogoProductos = Array.isArray(parsed.catalogoProductos) ? parsed.catalogoProductos : [];
+    const catalogoVariantes = Array.isArray(parsed.catalogoVariantes) ? parsed.catalogoVariantes : [];
+    const stockReservas = Array.isArray(parsed.stockReservas) ? parsed.stockReservas : [];
+    const clientes = Array.isArray(parsed.clientes) ? parsed.clientes : [];
+    const tiendaConfig: TiendaConfigRecord =
+      parsed.tiendaConfig && typeof parsed.tiendaConfig === 'object'
+        ? { ...buildDefaultTiendaConfig(), ...parsed.tiendaConfig }
+        : buildDefaultTiendaConfig();
+    const pagosOnline = Array.isArray(parsed.pagosOnline) ? parsed.pagosOnline : [];
     const nextNumeroSeq = typeof parsed.nextNumeroSeq === 'number' ? parsed.nextNumeroSeq : 0;
     const nextCustomCodeSeq = typeof parsed.nextCustomCodeSeq === 'number' ? parsed.nextCustomCodeSeq : 0;
     return {
@@ -192,7 +245,13 @@ export const readLocalStore = (): LocalDevStore => {
       usuarios,
       pedidos,
       productosCustom,
-      pedidoAsignaciones
+      pedidoAsignaciones,
+      catalogoProductos,
+      catalogoVariantes,
+      stockReservas,
+      clientes,
+      tiendaConfig,
+      pagosOnline
     };
   } catch {
     const fallback: LocalDevStore = {
@@ -201,18 +260,26 @@ export const readLocalStore = (): LocalDevStore => {
       usuarios: buildDefaultLocalUsers(),
       pedidos: [],
       productosCustom: [],
-      pedidoAsignaciones: []
+      pedidoAsignaciones: [],
+      catalogoProductos: [],
+      catalogoVariantes: [],
+      stockReservas: [],
+      clientes: [],
+      tiendaConfig: buildDefaultTiendaConfig(),
+      pagosOnline: []
     };
-    fs.writeFileSync(LOCAL_DATA_FILE, JSON.stringify(fallback, null, 2), 'utf-8');
+    fs.writeFileSync(filePath, JSON.stringify(fallback, null, 2), 'utf-8');
     return fallback;
   }
 };
 
 export const writeLocalStore = (store: LocalDevStore): void => {
-  if (!fs.existsSync(LOCAL_DATA_DIR)) {
-    fs.mkdirSync(LOCAL_DATA_DIR, { recursive: true });
+  const filePath = getLocalDataFile();
+  const dirPath = path.dirname(filePath);
+  if (!fs.existsSync(dirPath)) {
+    fs.mkdirSync(dirPath, { recursive: true });
   }
-  const tmpFile = `${LOCAL_DATA_FILE}.tmp`;
+  const tmpFile = `${filePath}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), 'utf-8');
-  fs.renameSync(tmpFile, LOCAL_DATA_FILE);
+  fs.renameSync(tmpFile, filePath);
 };

@@ -14,9 +14,19 @@ import {
   uuid
 } from 'drizzle-orm/pg-core';
 import type {
+  CondicionIvaCliente,
   DesgloseVariante,
   EstadoCheque,
+  EstadoCuentaCliente,
+  EstadoPagoOnline,
+  EstadoReservaStock,
+  ImagenProductoTienda,
+  MetodoPagoOnline,
+  ModoAccesoTienda,
+  OrigenCatalogoProducto,
+  OrigenPedido,
   PrioridadAsignacion,
+  ProveedorPagoOnline,
   RolUsuario,
   TipoCheque,
   VarianteCatalogo
@@ -33,6 +43,58 @@ export const usuarios = pgTable('usuarios', {
   activo: boolean('activo').notNull().default(true),
   tokenVersion: integer('token_version').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const clientes = pgTable('clientes', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  razonSocial: text('razon_social').notNull(),
+  nombreFantasia: text('nombre_fantasia').notNull(),
+  cuit: text('cuit').notNull().unique(),
+  condicionIva: text('condicion_iva').$type<CondicionIvaCliente>().notNull().default('RI'),
+  email: text('email').notNull().unique(),
+  whatsapp: text('whatsapp').notNull(),
+  domicilioFiscal: text('domicilio_fiscal').notNull().default(''),
+  domicilioEntrega: text('domicilio_entrega').notNull().default(''),
+  localidad: text('localidad').notNull().default(''),
+  provincia: text('provincia').notNull().default(''),
+  transporteHabitual: text('transporte_habitual').notNull().default(''),
+  vendedorAsignado: text('vendedor_asignado').notNull().default('Administración'),
+  descuentoPorc: numeric('descuento_porc', { precision: 5, scale: 2 }).notNull().default('0.00'),
+  permiteCuentaCorriente: boolean('permite_cuenta_corriente').notNull().default(false),
+  estadoCuenta: text('estado_cuenta').$type<EstadoCuentaCliente>().notNull().default('APROBADO'),
+  registradoConToken: text('registrado_con_token').notNull().default(''),
+  passwordHash: text('password_hash').notNull(),
+  tokenVersion: integer('token_version').notNull().default(1),
+  notasInternas: text('notas_internas').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const tiendaConfig = pgTable('tienda_config', {
+  id: integer('id').primaryKey().default(1),
+  modoAcceso: text('modo_acceso').$type<ModoAccesoTienda>().notNull().default('CERRADO_LINK_PRIVADO'),
+  tokenInvitacionMayorista: text('token_invitacion_mayorista')
+    .notNull()
+    .default('6978ce8e-8e86-422f-a2d3-840d290c2115'),
+  invitacionActiva: boolean('invitacion_activa').notNull().default(true),
+  autoAprobarPorInvitacion: boolean('auto_aprobar_por_invitacion').notNull().default(true),
+  compraMinimaMontoNeto: numeric('compra_minima_monto_neto', { precision: 14, scale: 2 })
+    .notNull()
+    .default('300000.00'),
+  compraMinimaUnidades: integer('compra_minima_unidades').notNull().default(12),
+  topeQrTramo: numeric('tope_qr_tramo', { precision: 14, scale: 2 }).notNull().default('2500000.00'),
+  minutosReservaStock: integer('minutos_reserva_stock').notNull().default(20),
+  barraAnunciosJson: jsonb('barra_anuncios_json')
+    .$type<string[]>()
+    .notNull()
+    .default([
+      'Portal Mayorista Exclusivo MIBI',
+      'Envíos a todo el país desde Belgrano, CABA',
+      'Pago inmediato con QR / MODO y Tarjetas'
+    ]),
+  whatsappComercial: text('whatsapp_comercial').notNull().default('541156069384'),
+  emailComercial: text('email_comercial').notNull().default('contacto@mibi.com.ar'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -77,6 +139,10 @@ export const pedidos = pgTable('pedidos', {
   incidenciaDeposito: text('incidencia_deposito').notNull().default(''),
   incidenciaAt: timestamp('incidencia_at', { withTimezone: true }),
   incidenciaPor: text('incidencia_por').notNull().default(''),
+  clienteId: uuid('cliente_id').references(() => clientes.id, { onDelete: 'set null' }),
+  origen: text('origen').$type<OrigenPedido>().notNull().default('ERP'),
+  checkoutIdempotencyKey: text('checkout_idempotency_key').unique(),
+  checkoutPayloadHash: text('checkout_payload_hash'),
   version: integer('version').notNull().default(1),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -164,6 +230,82 @@ export const pedidoCheques = pgTable('pedido_cheques', {
   acreditadoAt: timestamp('acreditado_at', { withTimezone: true }),
   motivoRechazo: text('motivo_rechazo').notNull().default(''),
   observaciones: text('observaciones').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const catalogoProductos = pgTable('catalogo_productos', {
+  idGrupo: text('id_grupo').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  nombre: text('nombre').notNull(),
+  rubro: text('rubro').notNull(),
+  descripcion: text('descripcion').notNull().default(''),
+  guiaTalles: text('guia_talles').notNull().default(''),
+  precioNeto: numeric('precio_neto', { precision: 14, scale: 2 }).notNull(),
+  precioListaAnterior: numeric('precio_lista_anterior', { precision: 14, scale: 2 }),
+  imagenesJson: jsonb('imagenes_json').$type<ImagenProductoTienda[]>().notNull().default([]),
+  publicadoTienda: boolean('publicado_tienda').notNull().default(true),
+  destacado: boolean('destacado').notNull().default(false),
+  novedad: boolean('novedad').notNull().default(false),
+  ordenVisual: integer('orden_visual').notNull().default(0),
+  minimoPorArticulo: integer('minimo_por_articulo').notNull().default(1),
+  activo: boolean('activo').notNull().default(true),
+  origenCatalogo: text('origen_catalogo').$type<OrigenCatalogoProducto>().notNull().default('OFICIAL'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const catalogoVariantes = pgTable('catalogo_variantes', {
+  codigo: text('codigo').primaryKey(),
+  productoIdGrupo: text('producto_id_grupo')
+    .notNull()
+    .references(() => catalogoProductos.idGrupo, { onDelete: 'cascade' }),
+  etiqueta: text('etiqueta').notNull(),
+  aliasesJson: jsonb('aliases_json').$type<string[]>().notNull().default([]),
+  stockActual: integer('stock_actual').notNull().default(0),
+  stockReservado: integer('stock_reservado').notNull().default(0),
+  activo: boolean('activo').notNull().default(true),
+  orden: integer('orden').notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const stockReservas = pgTable(
+  'stock_reservas',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    pedidoId: uuid('pedido_id')
+      .notNull()
+      .references(() => pedidos.id, { onDelete: 'cascade' }),
+    codigo: text('codigo')
+      .notNull()
+      .references(() => catalogoVariantes.codigo, { onDelete: 'restrict' }),
+    cantidad: integer('cantidad').notNull(),
+    estado: text('estado').$type<EstadoReservaStock>().notNull().default('ACTIVA'),
+    expiraAt: timestamp('expira_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => [uniqueIndex('stock_reservas_pedido_id_codigo_key').on(t.pedidoId, t.codigo)]
+);
+
+export const pagosOnline = pgTable('pagos_online', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  pedidoId: uuid('pedido_id')
+    .notNull()
+    .references(() => pedidos.id, { onDelete: 'cascade' }),
+  proveedor: text('proveedor').$type<ProveedorPagoOnline>().notNull(),
+  metodo: text('metodo').$type<MetodoPagoOnline>().notNull(),
+  tramoNumero: integer('tramo_numero').notNull().default(1),
+  tramosTotales: integer('tramos_totales').notNull().default(1),
+  externalPaymentId: text('external_payment_id').unique(),
+  qrData: text('qr_data').notNull().default(''),
+  deepLink: text('deep_link').notNull().default(''),
+  checkoutUrl: text('checkout_url').notNull().default(''),
+  monto: numeric('monto', { precision: 14, scale: 2 }).notNull(),
+  estado: text('estado').$type<EstadoPagoOnline>().notNull().default('PENDIENTE'),
+  expiraAt: timestamp('expira_at', { withTimezone: true }),
+  acreditadoAt: timestamp('acreditado_at', { withTimezone: true }),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });

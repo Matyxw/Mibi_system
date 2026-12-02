@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Store,
   Undo2,
   Upload,
   Users,
@@ -77,6 +78,7 @@ import {
   type VistaActiva
 } from '@/lib/types';
 import { CatalogoModal } from './catalogo-modal';
+import { ClientesModal } from './clientes-modal';
 import { EquipoModal } from './equipo-modal';
 import { FloatingBatchBar } from './floating-batch-bar';
 import { MibiLogo } from './mibi-logo';
@@ -164,6 +166,7 @@ export function ErpShell({
   const [drawerFocusTarget, setDrawerFocusTarget] = useState<DrawerFocusTarget>(null);
   const [modalEquipoAbierto, setModalEquipoAbierto] = useState<boolean>(false);
   const [modalCatalogoAbierto, setModalCatalogoAbierto] = useState<boolean>(false);
+  const [modalClientesAbierto, setModalClientesAbierto] = useState<boolean>(false);
   const [menuAbierto, setMenuAbierto] = useState<'herramientas' | 'cuenta' | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [conflictoVersion, setConflictoVersion] = useState<boolean>(false);
@@ -1620,9 +1623,23 @@ export function ErpShell({
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
                       <span>
-                        {esAdmin ? 'Gestionar catálogo (Pilusos y otros)' : 'Ver / agregar productos al catálogo'}
+                        {esAdmin ? 'Catálogo, Stock y Tienda Web' : 'Ver / agregar productos al catálogo'}
                       </span>
                     </button>
+
+                    {esAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuAbierto(null);
+                          setModalClientesAbierto(true);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-[#111111] dark:text-[#F4F4F5] hover:bg-zinc-100 dark:hover:bg-[#24242B] transition-colors"
+                      >
+                        <Store className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
+                        <span>Clientes mayoristas y link privado</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -2064,6 +2081,13 @@ export function ErpShell({
           esAdmin={esAdmin}
           onClose={() => setModalCatalogoAbierto(false)}
           onCatalogoActualizado={refrescarCatalogoDesdeServidor}
+          onNotify={notify}
+        />
+      )}
+
+      {modalClientesAbierto && esAdmin && (
+        <ClientesModal
+          onClose={() => setModalClientesAbierto(false)}
           onNotify={notify}
         />
       )}

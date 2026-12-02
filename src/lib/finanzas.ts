@@ -29,7 +29,7 @@ export const fromCents = (cents: number): number => {
 export const round2 = (val: number): number => fromCents(toCents(val));
 
 /** Aplica un porcentaje entero/decimal en centésimas sobre centavos enteros con redondeo half-up. */
-const multiplyPercentCents = (cents: number, ratePercent: number): number => {
+export const multiplyPercentCents = (cents: number, ratePercent: number): number => {
   if (!Number.isFinite(cents) || !Number.isFinite(ratePercent)) return 0;
   const scaled = Math.abs(cents) * Math.abs(ratePercent);
   const rounded = Math.floor((scaled + 50) / 100);
@@ -297,6 +297,24 @@ export const generarChequesMontoFijo = (params: GenerarChequesMontoFijoParams): 
     });
   }
   return out;
+};
+
+/** Divide un monto total en centavos enteros en tramos iguales al tope QR máximo hasta saldar el total exacto. */
+export const calcularTramosPagoQr = (
+  totalFacturado: number,
+  topeQrTramo: number = 2500000
+): number[] => {
+  const totalCents = toCents(totalFacturado);
+  if (totalCents <= 0) return [];
+  const topeCents = Math.max(100000, toCents(topeQrTramo));
+  const tramos: number[] = [];
+  let restante = totalCents;
+  while (restante > 0) {
+    const chunk = Math.min(restante, topeCents);
+    tramos.push(fromCents(chunk));
+    restante -= chunk;
+  }
+  return tramos;
 };
 
 export const getChequeAlertStatus = (pedido: Pedido): AlertaCheque => {

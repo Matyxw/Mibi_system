@@ -290,3 +290,175 @@ REVOKE ALL ON TABLE public.pedido_cheques FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
+
+-- ============================================================================
+-- 9. TIENDA MAYORISTA B2B (CATÁLOGO NORMALIZADO, STOCK ATÓMICO, CLIENTES, PAGOS)
+-- 100% Aditivo e idempotente — cero alteración sobre tablas ERP existentes
+-- ============================================================================
+
+-- 9A. CLIENTES MAYORISTAS (ALTA EXCLUSIVA POR LINK PRIVADO DE INVITACIÓN)
+CREATE TABLE IF NOT EXISTS public.clientes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  razon_social TEXT NOT NULL,
+  nombre_fantasia TEXT NOT NULL,
+  cuit TEXT UNIQUE NOT NULL,
+  condicion_iva TEXT NOT NULL DEFAULT 'RI' CHECK (condicion_iva IN ('RI', 'MONOTRIBUTO', 'EXENTO', 'CF')),
+  email TEXT UNIQUE NOT NULL,
+  whatsapp TEXT NOT NULL,
+  domicilio_fiscal TEXT NOT NULL DEFAULT '',
+  domicilio_entrega TEXT NOT NULL DEFAULT '',
+  localidad TEXT NOT NULL DEFAULT '',
+  provincia TEXT NOT NULL DEFAULT '',
+  transporte_habitual TEXT NOT NULL DEFAULT '',
+  vendedor_asignado TEXT NOT NULL DEFAULT 'Administración',
+  descuento_porc NUMERIC(5,2) NOT NULL DEFAULT 0 CHECK (descuento_porc >= 0 AND descuento_porc <= 100),
+  permite_cuenta_corriente BOOLEAN NOT NULL DEFAULT false,
+  estado_cuenta TEXT NOT NULL DEFAULT 'APROBADO' CHECK (estado_cuenta IN ('PENDIENTE', 'APROBADO', 'SUSPENDIDO')),
+  registrado_con_token TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL,
+  token_version INT NOT NULL DEFAULT 1,
+  notas_internas TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 9B. CONFIGURACIÓN SINGLETON DE LA TIENDA MAYORISTA
+CREATE TABLE IF NOT EXISTS public.tienda_config (
+  id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  modo_acceso TEXT NOT NULL DEFAULT 'CERRADO_LINK_PRIVADO' CHECK (modo_acceso IN ('CERRADO_LINK_PRIVADO', 'CATALOGO_SIN_PRECIOS')),
+  token_invitacion_mayorista TEXT NOT NULL DEFAULT '6978ce8e-8e86-422f-a2d3-840d290c2115',
+  invitacion_activa BOOLEAN NOT NULL DEFAULT true,
+  auto_aprobar_por_invitacion BOOLEAN NOT NULL DEFAULT true,
+  compra_minima_monto_neto NUMERIC(14,2) NOT NULL DEFAULT 300000 CHECK (compra_minima_monto_neto >= 0),
+  compra_minima_unidades INT NOT NULL DEFAULT 12 CHECK (compra_minima_unidades >= 0),
+  tope_qr_tramo NUMERIC(14,2) NOT NULL DEFAULT 2500000 CHECK (tope_qr_tramo >= 1000),
+  minutos_reserva_stock INT NOT NULL DEFAULT 20 CHECK (minutos_reserva_stock BETWEEN 5 AND 120),
+  barra_anuncios_json JSONB NOT NULL DEFAULT '["Portal Mayorista Exclusivo MIBI","Envíos a todo el país desde Belgrano, CABA","Pago inmediato con QR / MODO y Tarjetas"]'::jsonb CHECK (jsonb_typeof(barra_anuncios_json) = 'array'),
+  whatsapp_comercial TEXT NOT NULL DEFAULT '541156069384',
+  email_comercial TEXT NOT NULL DEFAULT 'contacto@mibi.com.ar',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO public.tienda_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- 9C. CATÁLOGO UNIFICADO NORMALIZADO (FUENTE ÚNICA DE VERDAD ERP + TIENDA)
+CREATE TABLE IF NOT EXISTS public.catalogo_productos (
+  id_grupo TEXT PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  nombre TEXT NOT NULL,
+  rubro TEXT NOT NULL,
+  descripcion TEXT NOT NULL DEFAULT '',
+  guia_talles TEXT NOT NULL DEFAULT '',
+  precio_neto NUMERIC(14,2) NOT NULL CHECK (precio_neto >= 0),
+  precio_lista_anterior NUMERIC(14,2) NULL CHECK (precio_lista_anterior IS NULL OR precio_lista_anterior > precio_neto),
+  imagenes_json JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(imagenes_json) = 'array'),
+  publicado_tienda BOOLEAN NOT NULL DEFAULT true,
+  destacado BOOLEAN NOT NULL DEFAULT false,
+  novedad BOOLEAN NOT NULL DEFAULT false,
+  orden_visual INT NOT NULL DEFAULT 0,
+  minimo_por_articulo INT NOT NULL DEFAULT 1 CHECK (minimo_por_articulo >= 1),
+  activo BOOLEAN NOT NULL DEFAULT true,
+  origen_catalogo TEXT NOT NULL DEFAULT 'OFICIAL' CHECK (origen_catalogo IN ('OFICIAL', 'CUSTOM')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.catalogo_variantes (
+  codigo TEXT PRIMARY KEY,
+  producto_id_grupo TEXT NOT NULL REFERENCES public.catalogo_productos(id_grupo) ON DELETE CASCADE,
+  etiqueta TEXT NOT NULL,
+  aliases_json JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(aliases_json) = 'array'),
+  stock_actual INT NOT NULL DEFAULT 0 CHECK (stock_actual >= 0),
+  stock_reservado INT NOT NULL DEFAULT 0 CHECK (stock_reservado >= 0),
+  activo BOOLEAN NOT NULL DEFAULT true,
+  orden INT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT catalogo_variantes_stock_coherente CHECK (stock_reservado <= stock_actual)
+);
+
+-- 9D. EXTENSIONES ADITIVAS SOBRE PEDIDOS PARA TIENDA WEB E IDEMPOTENCIA
+ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS cliente_id UUID NULL REFERENCES public.clientes(id) ON DELETE SET NULL;
+ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS origen TEXT NOT NULL DEFAULT 'ERP';
+ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS checkout_idempotency_key TEXT NULL;
+ALTER TABLE public.pedidos ADD COLUMN IF NOT EXISTS checkout_payload_hash TEXT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'pedidos_origen_check'
+  ) THEN
+    ALTER TABLE public.pedidos
+      ADD CONSTRAINT pedidos_origen_check
+      CHECK (origen IN ('ERP', 'TIENDA_WEB', 'IMPORTACION'));
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'pedidos_checkout_idempotency_key_key'
+  ) THEN
+    ALTER TABLE public.pedidos
+      ADD CONSTRAINT pedidos_checkout_idempotency_key_key UNIQUE (checkout_idempotency_key);
+  END IF;
+END $$;
+
+-- 9E. LEDGER IDEMPOTENTE DE RESERVAS DE STOCK Y PAGOS ONLINE MULTI-TRAMO
+CREATE TABLE IF NOT EXISTS public.stock_reservas (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  pedido_id UUID NOT NULL REFERENCES public.pedidos(id) ON DELETE CASCADE,
+  codigo TEXT NOT NULL REFERENCES public.catalogo_variantes(codigo) ON DELETE RESTRICT,
+  cantidad INT NOT NULL CHECK (cantidad > 0),
+  estado TEXT NOT NULL DEFAULT 'ACTIVA' CHECK (estado IN ('ACTIVA', 'CONFIRMADA', 'LIBERADA')),
+  expira_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (pedido_id, codigo)
+);
+
+CREATE TABLE IF NOT EXISTS public.pagos_online (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  pedido_id UUID NOT NULL REFERENCES public.pedidos(id) ON DELETE CASCADE,
+  proveedor TEXT NOT NULL CHECK (proveedor IN ('NAVE', 'PAYWAY_MODO', 'MOBBEX', 'SIMULADOR', 'CUENTA_CORRIENTE')),
+  metodo TEXT NOT NULL CHECK (metodo IN ('QR_MODO', 'TARJETA', 'CUENTA_CORRIENTE')),
+  tramo_numero INT NOT NULL DEFAULT 1 CHECK (tramo_numero >= 1),
+  tramos_totales INT NOT NULL DEFAULT 1 CHECK (tramos_totales >= tramo_numero),
+  external_payment_id TEXT UNIQUE,
+  qr_data TEXT NOT NULL DEFAULT '',
+  deep_link TEXT NOT NULL DEFAULT '',
+  checkout_url TEXT NOT NULL DEFAULT '',
+  monto NUMERIC(14,2) NOT NULL CHECK (monto > 0),
+  estado TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE', 'APROBADO', 'RECHAZADO', 'EXPIRADO')),
+  expira_at TIMESTAMPTZ NULL,
+  acreditado_at TIMESTAMPTZ NULL,
+  payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 9F. ÍNDICES DE TIENDA MAYORISTA
+CREATE INDEX IF NOT EXISTS idx_pedidos_cliente_id ON public.pedidos (cliente_id);
+CREATE INDEX IF NOT EXISTS idx_pedidos_origen ON public.pedidos (origen);
+CREATE INDEX IF NOT EXISTS idx_catalogo_variantes_grupo ON public.catalogo_variantes (producto_id_grupo);
+CREATE INDEX IF NOT EXISTS idx_stock_reservas_estado_expira ON public.stock_reservas (estado, expira_at);
+CREATE INDEX IF NOT EXISTS idx_pagos_online_pedido_tramo ON public.pagos_online (pedido_id, tramo_numero);
+CREATE INDEX IF NOT EXISTS idx_pagos_online_estado_expira ON public.pagos_online (estado, expira_at);
+CREATE INDEX IF NOT EXISTS idx_clientes_cuit ON public.clientes (cuit);
+CREATE INDEX IF NOT EXISTS idx_clientes_email ON public.clientes (email);
+
+-- 9G. LOCKDOWN RLS MODO BÚNKER EN TODAS LAS TABLAS NUEVAS
+ALTER TABLE public.clientes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.clientes FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.tienda_config ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tienda_config FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.catalogo_productos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.catalogo_productos FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.catalogo_variantes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.catalogo_variantes FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.stock_reservas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stock_reservas FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.pagos_online ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pagos_online FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.clientes FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.tienda_config FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.catalogo_productos FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.catalogo_variantes FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.stock_reservas FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.pagos_online FROM PUBLIC, anon, authenticated;

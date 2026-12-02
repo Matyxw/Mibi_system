@@ -406,7 +406,7 @@ export const normalizarDesgloseJson = (raw: unknown): DesgloseVariante[] => {
   return result;
 };
 
-const mapDbRowsToPedidos = (
+export const mapDbRowsToPedidos = (
   pedidoRows: Array<typeof pedidos.$inferSelect>,
   lineasRows: Array<typeof pedidoLineas.$inferSelect>,
   historialRows: Array<typeof pedidoHistorial.$inferSelect>,
@@ -551,7 +551,11 @@ const mapDbRowsToPedidos = (
       updatedAt: pr.updatedAt.getTime(),
       historial: histByPedido.get(pr.id) ?? [],
       detalleManualImportado: pr.detalleManualImportado ?? undefined,
-      totalFacturadoOverride: override
+      totalFacturadoOverride: override,
+      clienteId: pr.clienteId ?? null,
+      origen: pr.origen ?? 'ERP',
+      checkoutIdempotencyKey: pr.checkoutIdempotencyKey ?? null,
+      checkoutPayloadHash: pr.checkoutPayloadHash ?? null
     };
     return recalcularPedido(base);
   });
@@ -560,6 +564,11 @@ const mapDbRowsToPedidos = (
 };
 
 type DbQueryExecutor = Pick<ReturnType<typeof getDb>, 'select'>;
+
+export const fetchRelacionesPedidosExported = async (
+  dbOrTx: DbQueryExecutor,
+  ids: ReadonlyArray<string>
+) => fetchRelacionesPedidos(dbOrTx, ids);
 
 const fetchRelacionesPedidos = async (dbOrTx: DbQueryExecutor, ids: ReadonlyArray<string>) => {
   if (ids.length === 0) {

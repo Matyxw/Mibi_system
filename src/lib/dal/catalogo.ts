@@ -1,10 +1,10 @@
 import 'server-only';
 
 import { randomUUID } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { CATALOGO_EXTENDIDO_BY_CODIGO, CATALOGO_EXTENDIDO_MIBI } from '@/lib/catalogo-mibi';
 import { getDb, isLocalFallbackMode, readLocalStore, writeLocalStore } from '@/lib/db';
-import { productosCustom } from '@/lib/db/schema';
+import { catalogoProductos, catalogoVariantes, productosCustom } from '@/lib/db/schema';
 import { normalizarTexto } from '@/lib/excel-parser';
 import { round2 } from '@/lib/finanzas';
 import {
@@ -14,6 +14,11 @@ import {
   type VarianteCatalogo
 } from '@/lib/types';
 import { AuthError, requireAdmin, requireSession } from './auth';
+import {
+  mapToProductoTiendaDTO,
+  revalidateCatalogoSafely,
+  slugifyProductoTienda
+} from './tienda-catalogo';
 
 export interface VarianteInput {
   codigo?: string;
@@ -171,7 +176,146 @@ export const listarProductosCustomDal = async (includeArchived = false): Promise
 };
 
 export const getCatalogoCompletoDal = async (): Promise<ProductoCatalogo[]> => {
-  const customActivos = await listarProductosCustomDal(false);
+  await requireSession();
+
+  if (isLocalFallbackMode()) {
+    const store = readLocalStore();
+    if (store.catalogoProductos.length > 0) {
+      const varsByGrupo = new Map<string, typeof store.catalogoVariantes>();
+      for (const v of store.catalogoVariantes) {
+        if (!v.activo) continue;
+        const arr = varsByGrupo.get(v.productoIdGrupo) ?? [];
+        arr.push(v);
+        varsByGrupo.set(v.productoIdGrupo, arr);
+      }
+      const customIdByGrupo = new Map(store.productosCustom.map((c) => [c.idGrupo, c.id]));
+      return store.catalogoProductos
+        .filter((p) => p.activo)
+        .sort((a, b) => a.ordenVisual - b.ordenVisual || a.nombre.localeCompare(b.nombre))
+        .map((p) => {
+          const dto = mapToProductoTiendaDTO(p, varsByGrupo.get(p.idGrupo) ?? []);
+          return {
+            idGrupo: dto.idGrupo,
+            nombre: dto.nombre,
+            rubro: dto.rubro,
+            precioNeto: dto.precioNeto,
+            variantes: dto.variantes.map((v) => ({
+              codigo: v.codigo,
+              etiqueta: v.etiqueta,
+              aliases: v.aliases
+            })),
+            ...(dto.origenCatalogo === 'CUSTOM'
+              ? { esCustom: true, customId: customIdByGrupo.get(dto.idGrupo) }
+              : {}),
+            activo: dto.activo,
+            slug: dto.slug,
+            descripcion: dto.descripcion,
+            guiaTalles: dto.guiaTalles,
+            precioListaAnterior: dto.precioListaAnterior,
+            imagenes: dto.imagenes,
+            publicadoTienda: dto.publicadoTienda,
+            destacado: dto.destacado,
+            novedad: dto.novedad,
+            ordenVisual: dto.ordenVisual,
+            minimoPorArticulo: dto.minimoPorArticulo,
+            variantesStock: dto.variantes
+          };
+        });
+    }
+    const customActivos = store.productosCustom
+      .filter((p) => p.activo)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return [...CATALOGO_EXTENDIDO_MIBI, ...customActivos.map(customRecordToProductoCatalogo)];
+  }
+
+  const db = getDb();
+  const [normProds, normVars, customActivos] = await Promise.all([
+    db
+      .select()
+      .from(catalogoProductos)
+      .where(eq(catalogoProductos.activo, true))
+      .orderBy(asc(catalogoProductos.ordenVisual), asc(catalogoProductos.nombre)),
+    db
+      .select()
+      .from(catalogoVariantes)
+      .where(eq(catalogoVariantes.activo, true))
+      .orderBy(asc(catalogoVariantes.orden), asc(catalogoVariantes.codigo)),
+    listarProductosCustomDal(false)
+  ]);
+
+  if (normProds.length > 0) {
+    const varsByGrupo = new Map<string, typeof normVars>();
+    for (const v of normVars) {
+      const arr = varsByGrupo.get(v.productoIdGrupo) ?? [];
+      arr.push(v);
+      varsByGrupo.set(v.productoIdGrupo, arr);
+    }
+    const customIdByGrupo = new Map(customActivos.map((c) => [c.idGrupo, c.id]));
+
+    return normProds.map((pr) => {
+      const dto = mapToProductoTiendaDTO(
+        {
+          idGrupo: pr.idGrupo,
+          slug: pr.slug,
+          nombre: pr.nombre,
+          rubro: pr.rubro,
+          descripcion: pr.descripcion,
+          guiaTalles: pr.guiaTalles,
+          precioNeto: Number(pr.precioNeto) || 0,
+          precioListaAnterior:
+            pr.precioListaAnterior !== null ? Number(pr.precioListaAnterior) || null : null,
+          imagenes: Array.isArray(pr.imagenesJson) ? pr.imagenesJson : [],
+          publicadoTienda: pr.publicadoTienda,
+          destacado: pr.destacado,
+          novedad: pr.novedad,
+          ordenVisual: pr.ordenVisual,
+          minimoPorArticulo: pr.minimoPorArticulo,
+          activo: pr.activo,
+          origenCatalogo: pr.origenCatalogo,
+          createdAt: pr.createdAt.getTime(),
+          updatedAt: pr.updatedAt.getTime()
+        },
+        (varsByGrupo.get(pr.idGrupo) ?? []).map((vr) => ({
+          codigo: vr.codigo,
+          productoIdGrupo: vr.productoIdGrupo,
+          etiqueta: vr.etiqueta,
+          aliases: Array.isArray(vr.aliasesJson) ? vr.aliasesJson : [],
+          stockActual: vr.stockActual,
+          stockReservado: vr.stockReservado,
+          activo: vr.activo,
+          orden: vr.orden,
+          updatedAt: vr.updatedAt.getTime()
+        }))
+      );
+      return {
+        idGrupo: dto.idGrupo,
+        nombre: dto.nombre,
+        rubro: dto.rubro,
+        precioNeto: dto.precioNeto,
+        variantes: dto.variantes.map((v) => ({
+          codigo: v.codigo,
+          etiqueta: v.etiqueta,
+          aliases: v.aliases
+        })),
+        ...(dto.origenCatalogo === 'CUSTOM'
+          ? { esCustom: true, customId: customIdByGrupo.get(dto.idGrupo) }
+          : {}),
+        activo: dto.activo,
+        slug: dto.slug,
+        descripcion: dto.descripcion,
+        guiaTalles: dto.guiaTalles,
+        precioListaAnterior: dto.precioListaAnterior,
+        imagenes: dto.imagenes,
+        publicadoTienda: dto.publicadoTienda,
+        destacado: dto.destacado,
+        novedad: dto.novedad,
+        ordenVisual: dto.ordenVisual,
+        minimoPorArticulo: dto.minimoPorArticulo,
+        variantesStock: dto.variantes
+      };
+    });
+  }
+
   return [...CATALOGO_EXTENDIDO_MIBI, ...customActivos.map(customRecordToProductoCatalogo)];
 };
 
@@ -215,7 +359,43 @@ export const crearProductoCatalogoDal = async (
       updatedAt: now
     };
     store.productosCustom.unshift(nuevo);
+    if (store.catalogoProductos.length > 0) {
+      store.catalogoProductos.push({
+        idGrupo: nuevo.idGrupo,
+        slug: slugifyProductoTienda(nuevo.nombre, nuevo.idGrupo),
+        nombre: nuevo.nombre,
+        rubro: nuevo.rubro,
+        descripcion: '',
+        guiaTalles: '',
+        precioNeto: nuevo.precioNeto,
+        precioListaAnterior: null,
+        imagenes: [],
+        publicadoTienda: true,
+        destacado: false,
+        novedad: true,
+        ordenVisual: store.catalogoProductos.length + 1,
+        minimoPorArticulo: 1,
+        activo: true,
+        origenCatalogo: 'CUSTOM',
+        createdAt: now,
+        updatedAt: now
+      });
+      nuevo.variantes.forEach((v, vIdx) => {
+        store.catalogoVariantes.push({
+          codigo: v.codigo,
+          productoIdGrupo: nuevo.idGrupo,
+          etiqueta: v.etiqueta,
+          aliases: v.aliases,
+          stockActual: 40,
+          stockReservado: 0,
+          activo: true,
+          orden: vIdx + 1,
+          updatedAt: now
+        });
+      });
+    }
     writeLocalStore(store);
+    revalidateCatalogoSafely();
     return nuevo;
   }
 
@@ -249,6 +429,44 @@ export const crearProductoCatalogoDal = async (
   if (!created) {
     throw new Error('No se pudo guardar el producto en el catálogo.');
   }
+
+  const normCount = await db
+    .select({ idGrupo: catalogoProductos.idGrupo })
+    .from(catalogoProductos)
+    .limit(1);
+  if (normCount.length > 0) {
+    await db
+      .insert(catalogoProductos)
+      .values({
+        idGrupo: finalGrupo,
+        slug: slugifyProductoTienda(nombre, finalGrupo),
+        nombre,
+        rubro,
+        precioNeto: precioNeto.toFixed(2),
+        publicadoTienda: true,
+        novedad: true,
+        activo: true,
+        origenCatalogo: 'CUSTOM'
+      })
+      .onConflictDoNothing();
+    for (let i = 0; i < variantes.length; i++) {
+      const v = variantes[i]!;
+      await db
+        .insert(catalogoVariantes)
+        .values({
+          codigo: v.codigo,
+          productoIdGrupo: finalGrupo,
+          etiqueta: v.etiqueta,
+          aliasesJson: v.aliases,
+          stockActual: 40,
+          stockReservado: 0,
+          activo: true,
+          orden: i + 1
+        })
+        .onConflictDoNothing();
+    }
+  }
+  revalidateCatalogoSafely();
   return mapRowToCustomRecord(created);
 };
 
@@ -279,7 +497,38 @@ export const editarProductoCatalogoDal = async (
       updatedAt: Date.now()
     };
     store.productosCustom[idx] = updated;
+    const normProd = store.catalogoProductos.find((p) => p.idGrupo === updated.idGrupo);
+    if (normProd) {
+      Object.assign(normProd, {
+        nombre: updated.nombre,
+        rubro: updated.rubro,
+        precioNeto: updated.precioNeto,
+        updatedAt: updated.updatedAt
+      });
+      updated.variantes.forEach((v, vIdx) => {
+        const exV = store.catalogoVariantes.find((cv) => cv.codigo === v.codigo);
+        if (exV) {
+          exV.etiqueta = v.etiqueta;
+          exV.aliases = v.aliases;
+          exV.orden = vIdx + 1;
+          exV.updatedAt = updated.updatedAt;
+        } else {
+          store.catalogoVariantes.push({
+            codigo: v.codigo,
+            productoIdGrupo: updated.idGrupo,
+            etiqueta: v.etiqueta,
+            aliases: v.aliases,
+            stockActual: 40,
+            stockReservado: 0,
+            activo: true,
+            orden: vIdx + 1,
+            updatedAt: updated.updatedAt
+          });
+        }
+      });
+    }
     writeLocalStore(store);
+    revalidateCatalogoSafely();
     return updated;
   }
 
@@ -305,6 +554,16 @@ export const editarProductoCatalogoDal = async (
     .returning();
 
   if (!updated) throw new Error('No se pudo actualizar el producto.');
+  await db
+    .update(catalogoProductos)
+    .set({
+      nombre,
+      rubro,
+      precioNeto: precioNeto.toFixed(2),
+      updatedAt: new Date()
+    })
+    .where(eq(catalogoProductos.idGrupo, target.idGrupo));
+  revalidateCatalogoSafely();
   return mapRowToCustomRecord(updated);
 };
 
@@ -333,7 +592,13 @@ export const toggleArchivoProductoCatalogoDal = async (
       updatedAt: Date.now()
     };
     store.productosCustom[idx] = updated;
+    const normProd = store.catalogoProductos.find((p) => p.idGrupo === current.idGrupo);
+    if (normProd) {
+      normProd.activo = activo;
+      normProd.updatedAt = updated.updatedAt;
+    }
     writeLocalStore(store);
+    revalidateCatalogoSafely();
     return updated;
   }
 
@@ -359,5 +624,10 @@ export const toggleArchivoProductoCatalogoDal = async (
     .returning();
 
   if (!updated) throw new Error('No se pudo actualizar el estado del producto.');
+  await db
+    .update(catalogoProductos)
+    .set({ activo, updatedAt: new Date() })
+    .where(eq(catalogoProductos.idGrupo, current.idGrupo));
+  revalidateCatalogoSafely();
   return mapRowToCustomRecord(updated);
 };
