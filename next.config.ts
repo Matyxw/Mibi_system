@@ -20,6 +20,14 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' }
         ]
+      },
+      {
+        source: '/tienda',
+        headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }]
+      },
+      {
+        source: '/tienda/:path*',
+        headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }]
       }
     ];
   }

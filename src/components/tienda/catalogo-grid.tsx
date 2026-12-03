@@ -545,9 +545,10 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
           <div className="relative aspect-video w-full rounded-[18px] border border-[#E9C1D3] bg-[#FCEBF2] overflow-hidden">
             {videoPlaying ? (
               <iframe
-                src="https://www.youtube-nocookie.com/embed/XIZgK3PZcKE?autoplay=1"
+                src="https://www.youtube-nocookie.com/embed/XIZgK3PZcKE?autoplay=1&rel=0&modestbranding=1&playsinline=1"
                 title="Película de campaña Mibi"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
                 className="w-full h-full border-0"
               />
