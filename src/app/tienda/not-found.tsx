@@ -2,20 +2,25 @@ import Link from 'next/link';
 
 export default function TiendaNotFound() {
   return (
-    <div className="min-h-[70vh] bg-white text-[#111113] flex items-center justify-center px-4">
-      <div className="max-w-[460px] w-full rounded-[4px] border border-[#EAE7E3] border-l-[4px] border-l-[#F4B6CE] bg-[#FDF2F7] p-8 space-y-4">
-        <p className="sr-eyebrow text-[#46464D]">Página no disponible</p>
-        <h1 className="text-[22px] font-semibold sr-display-title text-[#111113]">
-          No encontramos este artículo o enlace
+    <div className="min-h-[75vh] bg-white text-[#111111] flex items-center justify-center px-4">
+      <div className="max-w-[440px] w-full border border-[#E6E6E6] bg-white p-8 space-y-5 text-center">
+        <h1 className="mibi-serif text-[34px] font-normal leading-[1.08] tracking-[-0.015em] text-[#111111]">
+          Página no encontrada
         </h1>
-        <p className="text-[13px] text-[#46464D]">
-          Verificá el enlace recibido o regresá al showroom mayorista activo.
+        <p className="text-[13px] text-[#525252] leading-[1.6]">
+          El artículo o enlace que buscás no se encuentra disponible en la colección actual.
         </p>
-        <div className="pt-2 flex flex-wrap gap-3">
-          <Link href="/tienda" className="sr-btn-pink">
-            Volver al catálogo
+        <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
+          <Link
+            href="/tienda"
+            className="h-11 px-7 bg-[#111111] text-white text-[12px] uppercase tracking-[0.12em] font-normal inline-flex items-center justify-center hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200"
+          >
+            Volver a la colección
           </Link>
-          <Link href="/tienda/ingresar" className="sr-btn-outline">
+          <Link
+            href="/tienda/ingresar"
+            className="h-11 px-7 border border-[#111111] bg-white text-[#111111] text-[12px] uppercase tracking-[0.12em] font-normal inline-flex items-center justify-center hover:bg-[#F7F6F4] transition-colors duration-200"
+          >
             Ingresar
           </Link>
         </div>

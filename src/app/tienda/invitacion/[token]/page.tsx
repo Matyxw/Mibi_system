@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation';
 import { InvitacionForm } from '@/components/tienda/invitacion-form';
-import { TiendaShell } from '@/components/tienda/tienda-shell';
 import { verificarInvitacionMayoristaDal } from '@/lib/dal/clientes';
 import { getTiendaViewerContext } from '@/lib/tienda-server';
 
@@ -12,7 +11,7 @@ export default async function TiendaInvitacionPage({
   params: Promise<{ token: string }>;
 }) {
   const { token: codigoAcceso } = await params;
-  const { cliente, config } = await getTiendaViewerContext();
+  const { cliente } = await getTiendaViewerContext();
 
   if (cliente) {
     redirect('/tienda');
@@ -21,12 +20,10 @@ export default async function TiendaInvitacionPage({
   const verificacion = await verificarInvitacionMayoristaDal(codigoAcceso);
 
   return (
-    <TiendaShell cliente={null} config={config} catalogo={[]}>
-      <InvitacionForm
-        claveInvitacion={codigoAcceso}
-        valida={verificacion.valida}
-        whatsappComercial={verificacion.whatsappComercial}
-      />
-    </TiendaShell>
+    <InvitacionForm
+      claveInvitacion={codigoAcceso}
+      valida={verificacion.valida}
+      whatsappComercial={verificacion.whatsappComercial}
+    />
   );
 }

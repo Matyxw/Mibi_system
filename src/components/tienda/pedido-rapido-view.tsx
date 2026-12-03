@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Printer, Search, ShoppingBag } from 'lucide-react';
 import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
 import {
   computeCartSummary,
@@ -35,11 +34,20 @@ export function PedidoRapidoView({
   const [codigoSalto, setCodigoSalto] = useState('');
   const [filtroTexto, setFiltroTexto] = useState('');
   const [rubroFiltro, setRubroFiltro] = useState('');
+  const [soloConStock, setSoloConStock] = useState(false);
   const [soloCargados, setSoloCargados] = useState(false);
   const [saltoAviso, setSaltoAviso] = useState('');
 
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('print') === '1') {
+      window.setTimeout(() => window.print(), 250);
+    }
+  }, []);
 
   const cartQtyMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -65,6 +73,11 @@ export function PedidoRapidoView({
     const q = filtroTexto.trim().toLowerCase();
     return catalogo.filter((prod) => {
       if (rubroFiltro && prod.rubro.toUpperCase() !== rubroFiltro) return false;
+      const stockTotal = prod.variantes.reduce(
+        (acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado),
+        0
+      );
+      if (soloConStock && stockTotal <= 0) return false;
       const tieneCargado = prod.variantes.some(
         (v) => (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0) > 0
       );
@@ -79,7 +92,7 @@ export function PedidoRapidoView({
       }
       return true;
     });
-  }, [catalogo, rubroFiltro, soloCargados, filtroTexto, cartQtyMap]);
+  }, [catalogo, rubroFiltro, soloConStock, soloCargados, filtroTexto, cartQtyMap]);
 
   const handleSaltoCodigo = (ev: React.FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
@@ -99,6 +112,7 @@ export function PedidoRapidoView({
     setSaltoAviso('');
     setRubroFiltro('');
     setFiltroTexto('');
+    setSoloConStock(false);
     setSoloCargados(false);
 
     window.setTimeout(() => {
@@ -164,344 +178,403 @@ export function PedidoRapidoView({
     return list;
   }, [productosFiltrados]);
 
-  const minPct =
-    config.compraMinimaMontoNeto <= 0
-      ? 100
-      : Math.min(100, Math.round((summary.baseImponible / config.compraMinimaMontoNeto) * 100));
+  const faltanteMinimo = Math.max(0, config.compraMinimaMontoNeto - summary.baseImponible);
+  const cumpleCompraMinima =
+    (config.compraMinimaMontoNeto <= 0 || summary.baseImponible >= config.compraMinimaMontoNeto) &&
+    (config.compraMinimaUnidades <= 0 || summary.totalUnidades >= config.compraMinimaUnidades);
 
   return (
-    <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 pb-28">
+    <div className="bg-white">
       {/* Cabecera solo impresión (papel blanco puro) */}
-      <div className="mibi-print-only mb-6 pb-4 border-b border-black">
-        <div className="flex items-start justify-between">
+      <div className="mibi-print-only max-w-[1440px] mx-auto px-6 pt-6 pb-4 border-b border-[#111111]">
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-[20px] font-bold">Presupuesto Mayorista MIBI</h1>
-            <p className="text-[12px]">
+            <h2 className="mibi-serif text-[26px] font-normal text-[#111111]">
+              Presupuesto Mayorista Mibi
+            </h2>
+            <p className="text-[12px] text-[#525252]">
               Cliente: {cliente.razonSocial} ({cliente.nombreFantasia}) · CUIT {cliente.cuit}
             </p>
           </div>
-          <div className="text-right text-[12px] sr-mono">
+          <div className="text-right text-[12px] mibi-tabular text-[#111111]">
             <p>Unidades totales: {summary.totalUnidades}</p>
             <p>Total estimado c/ IVA: {formatARS(summary.totalFacturado)}</p>
           </div>
         </div>
       </div>
 
-      {/* Cabecera interactiva */}
-      <div className="mibi-no-print flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[#EAE7E3]">
-        <div className="space-y-1.5">
-          <p className="sr-eyebrow text-[#46464D]">Carga Veloz B2B · Line Sheet por Código</p>
-          <h1 className="text-[24px] sm:text-[28px] font-medium sr-display-title text-[#111113]">
-            Planilla Line Sheet Mayorista
+      {/* Encabezado limpio */}
+      <div className="mibi-no-print max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-10 pb-6 border-b border-[#E6E6E6] flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="mibi-serif text-[30px] md:text-[36px] font-normal leading-[1.06] tracking-[-0.015em] text-[#111111]">
+            Pedido rápido
           </h1>
-          <p className="text-[13px] text-[#46464D]">
-            Ingresá cantidades por código y talle usando Tab o Enter. Los cambios se sincronizan en
-            vivo con tu Order Sheet.
+          <p className="mt-2 text-[13px] font-normal text-[#525252]">
+            Cargá cantidades por talle usando Tab o Enter, o escribí un código exacto para saltar
+            directo.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="sr-btn-outline h-10 min-h-[40px] px-4 text-[12px]"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Imprimir presupuesto</span>
-          </button>
-          <Link
-            href="/tienda"
-            className="sr-btn-pink h-10 min-h-[40px] px-4 text-[12px]"
-          >
-            Ver en Showroom
-          </Link>
-        </div>
+        <Link
+          href="/tienda"
+          className="text-[12px] font-normal text-[#111111] underline underline-offset-4 hover:text-[#525252] self-start md:self-auto"
+        >
+          Volver a la colección
+        </Link>
       </div>
 
-      {/* Barra salto por código + filtros */}
-      <div className="mibi-no-print py-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
-        <form onSubmit={handleSaltoCodigo} className="lg:col-span-4 flex gap-2">
-          <input
-            type="text"
-            value={codigoSalto}
-            onChange={(e) => setCodigoSalto(e.target.value)}
-            placeholder="Salto por código exacto (ej. 6504) + Enter"
-            className="sr-input sr-mono h-10 min-h-[40px] py-1.5 text-[12px]"
-          />
-          <button
-            type="submit"
-            className="px-5 h-10 bg-[#F4B6CE] hover:bg-[#ECA2BF] text-[#111113] border border-[#111113] text-[12px] font-semibold rounded-[3px] shrink-0 transition-colors"
-          >
-            Ir
-          </button>
-        </form>
+      {/* Barra sticky de herramientas */}
+      <div className="mibi-no-print sticky top-14 z-30 bg-white border-b border-[#E6E6E6]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-3 space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <form onSubmit={handleSaltoCodigo} className="flex items-center gap-3 w-full lg:w-[320px]">
+              <input
+                type="text"
+                value={codigoSalto}
+                onChange={(e) => setCodigoSalto(e.target.value)}
+                placeholder="Salto por código exacto + Enter"
+                className="w-full h-9 bg-transparent border-b border-[#111111] text-[13px] font-normal text-[#111111] placeholder:text-[#767676] mibi-tabular focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="shrink-0 text-[12px] font-normal text-[#111111] underline underline-offset-4 hover:text-[#525252]"
+              >
+                Ir
+              </button>
+            </form>
 
-        <div className="lg:col-span-8 flex flex-wrap items-center gap-2.5 lg:justify-end">
-          <div className="relative w-full sm:w-[220px]">
-            <Search className="w-3.5 h-3.5 text-[#6E6E77] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={filtroTexto}
-              onChange={(e) => setFiltroTexto(e.target.value)}
-              placeholder="Filtrar prenda o código..."
-              className="sr-input h-10 min-h-[40px] pl-9 pr-4 py-1.5 text-[12px]"
-            />
+            <div className="flex items-center gap-5 overflow-x-auto no-scrollbar whitespace-nowrap text-[12px] font-normal">
+              <button
+                type="button"
+                onClick={() => setRubroFiltro('')}
+                className={
+                  rubroFiltro === ''
+                    ? 'text-[#111111] underline underline-offset-[5px] decoration-1'
+                    : 'text-[#767676] hover:text-[#111111]'
+                }
+              >
+                Todos
+              </button>
+              {rubros.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRubroFiltro(r)}
+                  className={
+                    rubroFiltro === r
+                      ? 'text-[#111111] underline underline-offset-[5px] decoration-1'
+                      : 'text-[#767676] hover:text-[#111111]'
+                  }
+                >
+                  {labelRubro(r)}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-5 shrink-0 text-[12px] font-normal">
+              <input
+                type="text"
+                value={filtroTexto}
+                onChange={(e) => setFiltroTexto(e.target.value)}
+                placeholder="Filtrar nombre..."
+                className="w-36 h-8 bg-transparent border-b border-[#D4D4D4] focus:border-[#111111] text-[12px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setSoloConStock((p) => !p)}
+                className={
+                  soloConStock
+                    ? 'text-[#111111] underline underline-offset-[5px] decoration-1'
+                    : 'text-[#767676] hover:text-[#111111]'
+                }
+              >
+                Con stock
+              </button>
+              <button
+                type="button"
+                onClick={() => setSoloCargados((p) => !p)}
+                className={
+                  soloCargados
+                    ? 'text-[#111111] underline underline-offset-[5px] decoration-1 mibi-tabular'
+                    : 'text-[#767676] hover:text-[#111111] mibi-tabular'
+                }
+              >
+                Solo cargados ({cart.items.length})
+              </button>
+            </div>
           </div>
 
-          <select
-            value={rubroFiltro}
-            onChange={(e) => setRubroFiltro(e.target.value)}
-            aria-label="Filtrar por rubro"
-            className="h-10 px-3.5 rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7] text-[12px] font-semibold text-[#111113] focus:outline-none focus:border-[#111113]"
-          >
-            <option value="">Todos los rubros</option>
-            {rubros.map((r) => (
-              <option key={r} value={r}>
-                {labelRubro(r)}
-              </option>
-            ))}
-          </select>
-
-          <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#111113] px-3.5 py-2 rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={soloCargados}
-              onChange={(e) => setSoloCargados(e.target.checked)}
-              className="w-4 h-4 accent-[#111113]"
-            />
-            <span>Solo cargados ({cart.items.length})</span>
-          </label>
+          {saltoAviso && <p className="text-[12px] text-[#991B1B]">{saltoAviso}</p>}
         </div>
-
-        {saltoAviso && (
-          <p className="lg:col-span-12 text-[12px] text-[#991B1B]">{saltoAviso}</p>
-        )}
       </div>
 
-      {/* Tabla suiza Line Sheet */}
-      <div className="mt-2 rounded-[4px] border border-[#EAE7E3] overflow-x-auto bg-white">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-[#FBF9F7] border-b border-[#EAE7E3] sr-mono text-[11px] uppercase tracking-[0.06em] text-[#46464D]">
-              <th className="py-3 px-4 font-semibold w-[90px]">Código</th>
-              <th className="py-3 px-4 font-semibold">Prenda</th>
-              <th className="py-3 px-4 font-semibold w-[130px] text-right">Precio neto</th>
-              <th className="py-3 px-4 font-semibold">Variantes y cantidades</th>
-              <th className="py-3 px-4 font-semibold w-[130px] text-right">Subtotal</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#EAE7E3]">
-            {productosFiltrados.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="py-10 text-center text-[13px] text-[#6E6E77]">
-                  No hay prendas que coincidan con los filtros seleccionados.
-                </td>
+      {/* Tabla principal */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-6 pb-28">
+        {/* Desktop Table */}
+        <div className="hidden md:block">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[#111111] text-[11px] uppercase tracking-[0.08em] text-[#767676] font-normal">
+                <th className="py-3 pr-4 font-normal w-[90px]">Código</th>
+                <th className="py-3 px-4 font-normal">Artículo</th>
+                <th className="py-3 px-4 font-normal w-[130px] text-right">Neto</th>
+                <th className="py-3 px-4 font-normal">Variantes y cantidades</th>
+                <th className="py-3 pl-4 font-normal w-[130px] text-right">Subtotal</th>
               </tr>
-            ) : (
-              productosFiltrados.map((prod) => {
-                const precioCliente = calcularPrecioNetoCliente(
-                  prod.precioNeto,
-                  cliente.descuentoPorc
-                );
-                const variantesActivas = prod.variantes.filter((v) => v.activo);
-                const unidadesProd = variantesActivas.reduce(
-                  (acc, v) => acc + (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0),
-                  0
-                );
-                const subtotalProd = fromCents(toCents(precioCliente) * unidadesProd);
-                const tieneStock = variantesActivas.some(
-                  (v) => v.stockActual - v.stockReservado > 0
-                );
+            </thead>
+            <tbody>
+              {productosFiltrados.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-[13px] text-[#525252]">
+                    No hay artículos que coincidan con los filtros seleccionados.
+                  </td>
+                </tr>
+              ) : (
+                productosFiltrados.map((prod) => {
+                  const precioCliente = calcularPrecioNetoCliente(
+                    prod.precioNeto,
+                    cliente.descuentoPorc
+                  );
+                  const variantesActivas = prod.variantes.filter((v) => v.activo);
+                  const unidadesProd = variantesActivas.reduce(
+                    (acc, v) => acc + (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0),
+                    0
+                  );
+                  const subtotalProd = fromCents(toCents(precioCliente) * unidadesProd);
+                  const tieneStock = variantesActivas.some(
+                    (v) => v.stockActual - v.stockReservado > 0
+                  );
 
-                return (
-                  <tr
-                    key={prod.idGrupo}
-                    ref={(el) => {
-                      if (el) rowRefs.current.set(prod.idGrupo, el);
-                      else rowRefs.current.delete(prod.idGrupo);
-                    }}
-                    className={`transition-colors ${
-                      unidadesProd > 0
-                        ? 'bg-[#FDF2F7] border-l-[3px] border-l-[#F4B6CE]'
-                        : 'bg-white hover:bg-[#FBF9F7]'
-                    }`}
-                  >
-                    <td className="py-3.5 px-4 align-middle sr-mono text-[12px] font-semibold text-[#111113]">
-                      {prod.idGrupo}
-                    </td>
+                  return (
+                    <tr
+                      key={prod.idGrupo}
+                      ref={(el) => {
+                        if (el) rowRefs.current.set(prod.idGrupo, el);
+                        else rowRefs.current.delete(prod.idGrupo);
+                      }}
+                      className={`border-b border-[#E6E6E6] transition-colors ${
+                        unidadesProd > 0 ? 'bg-[#FBF6F8]' : 'bg-white'
+                      }`}
+                    >
+                      <td className="py-3.5 pr-4 align-middle text-[11px] text-[#767676] mibi-tabular">
+                        {prod.idGrupo}
+                      </td>
 
-                    <td className="py-3.5 px-4 align-middle">
-                      <div className="flex items-center gap-3">
-                        <div className="mibi-no-print w-12 h-[60px] rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7] shrink-0 overflow-hidden hidden sm:flex items-center justify-center">
-                          {prod.imagenes[0]?.url ? (
-                            <img
-                              src={prod.imagenes[0].url}
-                              alt=""
-                              loading="lazy"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <span className="sr-mono text-[9px] text-[#6E6E77]">
-                              {prod.idGrupo}
-                            </span>
+                      <td className="py-3.5 px-4 align-middle">
+                        <div className="flex items-center gap-3.5">
+                          <div className="mibi-no-print w-[44px] h-[55px] bg-[#F7F6F4] shrink-0 overflow-hidden flex items-center justify-center">
+                            {prod.imagenes[0]?.url ? (
+                              <img
+                                src={prod.imagenes[0].url}
+                                alt=""
+                                loading="lazy"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="mibi-serif text-[12px] text-[#767676]">Mibi</span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <Link
+                              href={`/tienda/producto/${prod.slug}`}
+                              className="text-[13px] font-normal text-[#111111] hover:underline underline-offset-4"
+                            >
+                              {prod.nombre}
+                            </Link>
+                            <p className="text-[11px] text-[#767676]">{labelRubro(prod.rubro)}</p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 align-middle text-right text-[13px] text-[#111111] mibi-tabular">
+                        {formatARS(precioCliente)}
+                      </td>
+
+                      <td className="py-3.5 px-4 align-middle">
+                        <div className="flex flex-wrap items-center gap-4">
+                          {variantesActivas.map((v) => {
+                            const code = v.codigo.toUpperCase();
+                            const disp = Math.max(0, v.stockActual - v.stockReservado);
+                            const qty = cartQtyMap.get(code) ?? 0;
+                            const orderIdx = orderedCodes.indexOf(code);
+
+                            return (
+                              <div key={v.codigo} className="flex items-center gap-2">
+                                <span
+                                  className={`text-[11px] mibi-tabular ${
+                                    disp <= 0 ? 'text-[#9A9A9A] line-through' : 'text-[#525252]'
+                                  }`}
+                                >
+                                  {v.etiqueta} ({disp})
+                                </span>
+                                <input
+                                  ref={(el) => {
+                                    if (el) inputRefs.current.set(code, el);
+                                    else inputRefs.current.delete(code);
+                                  }}
+                                  type="number"
+                                  min={0}
+                                  max={disp}
+                                  disabled={disp <= 0}
+                                  value={qty === 0 ? '' : qty}
+                                  placeholder="0"
+                                  aria-label={`${prod.nombre} ${v.etiqueta}`}
+                                  onWheel={(e) => e.currentTarget.blur()}
+                                  onChange={(e) => {
+                                    const rawNum = Math.trunc(Number(e.target.value || 0));
+                                    cart.setQty(code, Math.max(0, Math.min(disp, rawNum)));
+                                  }}
+                                  onKeyDown={(e) => handleInputKeyDown(e, orderedCodes, orderIdx)}
+                                  className="w-14 h-8 text-center bg-transparent border-b border-[#CCCCCC] focus:border-[#111111] text-[13px] font-normal text-[#111111] mibi-tabular focus:outline-none disabled:opacity-40"
+                                />
+                              </div>
+                            );
+                          })}
+
+                          {tieneStock && (
+                            <button
+                              type="button"
+                              onClick={() => handleAddCurvaRow(prod, 2)}
+                              className="mibi-no-print text-[11px] text-[#525252] hover:text-[#111111] hover:underline underline-offset-4"
+                            >
+                              +2 c/u
+                            </button>
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <Link
-                            href={`/tienda/producto/${prod.slug}`}
-                            className="text-[13px] font-medium text-[#111113] hover:underline underline-offset-4"
-                          >
-                            {prod.nombre}
-                          </Link>
-                          <p className="sr-mono text-[10px] text-[#6E6E77]">
-                            {labelRubro(prod.rubro)}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    <td className="py-3.5 px-4 align-middle text-right sr-mono">
-                      <span className="text-[13px] font-semibold text-[#111113]">
-                        {formatARS(precioCliente)}
-                      </span>
-                      <p className="text-[10px] text-[#6E6E77]">+ IVA</p>
-                    </td>
-
-                    <td className="py-3.5 px-4 align-middle">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {variantesActivas.map((v) => {
-                          const code = v.codigo.toUpperCase();
-                          const disp = Math.max(0, v.stockActual - v.stockReservado);
-                          const qty = cartQtyMap.get(code) ?? 0;
-                          const orderIdx = orderedCodes.indexOf(code);
-
-                          return (
-                            <div
-                              key={v.codigo}
-                              className={`flex items-center rounded-[3px] border px-2.5 py-1.5 gap-2 transition-colors ${
-                                disp <= 0
-                                  ? 'border-[#EAE7E3] bg-[#FBF9F7] opacity-50'
-                                  : qty > 0
-                                    ? 'border-[#111113] bg-white'
-                                    : 'border-[#EAE7E3] bg-[#FBF9F7]'
-                              }`}
-                            >
-                              <div className="sr-mono text-[11px] leading-tight">
-                                <span className="font-semibold text-[#111113] block">
-                                  {v.etiqueta}
-                                </span>
-                                <span className={disp <= 0 ? 'text-[#991B1B]' : 'text-[#6E6E77]'}>
-                                  {disp <= 0 ? 'Sin stock' : `Disp: ${disp}`}
-                                </span>
-                              </div>
-                              <input
-                                ref={(el) => {
-                                  if (el) inputRefs.current.set(code, el);
-                                  else inputRefs.current.delete(code);
-                                }}
-                                type="number"
-                                min={0}
-                                max={disp}
-                                disabled={disp <= 0}
-                                value={qty === 0 ? '' : qty}
-                                placeholder="0"
-                                aria-label={`${prod.nombre} ${v.etiqueta}`}
-                                onChange={(e) => {
-                                  const rawNum = Math.trunc(Number(e.target.value || 0));
-                                  const clamped = Math.max(0, Math.min(disp, rawNum));
-                                  cart.setQty(code, clamped);
-                                }}
-                                onKeyDown={(e) => handleInputKeyDown(e, orderedCodes, orderIdx)}
-                                className="sr-mono w-12 h-8 text-center text-[13px] font-semibold text-[#111113] rounded-[3px] border border-[#EAE7E3] focus:border-[#111113] focus:outline-none bg-white"
-                              />
-                            </div>
-                          );
-                        })}
-
-                        {tieneStock && (
-                          <button
-                            type="button"
-                            onClick={() => handleAddCurvaRow(prod, 2)}
-                            className="mibi-no-print h-8 px-2.5 rounded-[3px] bg-[#F4B6CE] hover:bg-[#ECA2BF] text-[#111113] sr-mono text-[11px] font-semibold transition-colors"
-                          >
-                            +2 c/u
-                          </button>
-                        )}
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4 align-middle text-right sr-mono">
-                      <span
-                        className={`text-[13px] font-semibold ${
-                          unidadesProd > 0 ? 'text-[#111113]' : 'text-[#6E6E77]'
-                        }`}
-                      >
+                      <td className="py-3.5 pl-4 align-middle text-right text-[13px] text-[#111111] mibi-tabular">
                         {unidadesProd > 0 ? formatARS(subtotalProd) : '—'}
-                      </span>
-                      {unidadesProd > 0 && (
-                        <p className="text-[11px] text-[#46464D]">{unidadesProd} u.</p>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      {/* Resumen solo impresión */}
-      <div className="mibi-print-only mt-6 border-t border-black pt-4 text-right text-[13px] space-y-1 sr-mono">
-        <p>Subtotal neto: {formatARS(summary.subtotalNeto)}</p>
-        {summary.descuentoPorc > 0 && (
-          <p>Descuento (-{summary.descuentoPorc}%): -{formatARS(summary.montoDescuento)}</p>
-        )}
-        <p>Base imponible: {formatARS(summary.baseImponible)}</p>
-        <p>IVA 21%: {formatARS(summary.iva21)}</p>
-        <p className="text-[15px] font-bold">Total final: {formatARS(summary.totalFacturado)}</p>
-      </div>
-
-      {/* Barra inferior fija */}
-      <div className="mibi-no-print fixed bottom-0 left-0 right-0 z-20 bg-white/[0.96] backdrop-blur-md border-t border-[#EAE7E3]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-4 sr-mono text-[12px]">
-            <div>
-              <span className="text-[#6E6E77]">Total: </span>
-              <strong className="text-[#111113]">{summary.totalUnidades} u.</strong>
-            </div>
-            <div>
-              <span className="text-[#6E6E77]">Neto: </span>
-              <strong className="text-[#111113]">{formatARS(summary.baseImponible)}</strong>
-            </div>
-            <div>
-              <span className="text-[#6E6E77]">Total c/ IVA: </span>
-              <strong className="text-[#111113]">{formatARS(summary.totalFacturado)}</strong>
-            </div>
-            <div className="hidden md:flex items-center gap-2">
-              <div className="w-28 h-2 bg-[#EAE7E3] overflow-hidden">
-                <div
-                  className={`h-full transition-[width] duration-300 ${
-                    minPct >= 100 ? 'bg-[#14532D]' : 'bg-[#F4B6CE]'
-                  }`}
-                  style={{ width: `${minPct}%` }}
-                />
+        {/* Mobile Lista sin overflow */}
+        <div className="md:hidden divide-y divide-[#E6E6E6] border-t border-[#E6E6E6]">
+          {productosFiltrados.map((prod) => {
+            const precioCliente = calcularPrecioNetoCliente(
+              prod.precioNeto,
+              cliente.descuentoPorc
+            );
+            const variantesActivas = prod.variantes.filter((v) => v.activo);
+            const unidadesProd = variantesActivas.reduce(
+              (acc, v) => acc + (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0),
+              0
+            );
+            return (
+              <div
+                key={`m_${prod.idGrupo}`}
+                className={`py-4 ${unidadesProd > 0 ? 'bg-[#FBF6F8]' : 'bg-white'}`}
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <Link
+                    href={`/tienda/producto/${prod.slug}`}
+                    className="text-[13px] font-normal text-[#111111] line-clamp-1"
+                  >
+                    {prod.nombre}
+                  </Link>
+                  <span className="text-[12.5px] text-[#111111] mibi-tabular shrink-0">
+                    {formatARS(precioCliente)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#767676] mibi-tabular mt-0.5">
+                  {prod.idGrupo} · {labelRubro(prod.rubro)}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  {variantesActivas.map((v) => {
+                    const code = v.codigo.toUpperCase();
+                    const disp = Math.max(0, v.stockActual - v.stockReservado);
+                    const qty = cartQtyMap.get(code) ?? 0;
+                    return (
+                      <div
+                        key={v.codigo}
+                        className="inline-flex items-center gap-1.5 text-[11px] mibi-tabular"
+                      >
+                        <span className={disp <= 0 ? 'text-[#9A9A9A] line-through' : 'text-[#525252]'}>
+                          {v.etiqueta}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={disp <= 0 || qty <= 0}
+                          onClick={() => cart.setQty(code, qty - 1)}
+                          aria-label={`Restar ${v.etiqueta}`}
+                          className="w-7 h-7 flex items-center justify-center border border-[#E6E6E6] bg-white text-[#111111] disabled:text-[#9A9A9A]"
+                        >
+                          −
+                        </button>
+                        <span className="w-6 text-center text-[#111111]">{qty}</span>
+                        <button
+                          type="button"
+                          disabled={disp <= 0 || qty >= disp}
+                          onClick={() => cart.setQty(code, Math.min(disp, qty + 1))}
+                          aria-label={`Sumar ${v.etiqueta}`}
+                          className="w-7 h-7 flex items-center justify-center border border-[#E6E6E6] bg-white text-[#111111] disabled:text-[#9A9A9A]"
+                        >
+                          +
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <span className="text-[11px] font-semibold text-[#111113]">
-                MOQ {minPct}%
-              </span>
-            </div>
+            );
+          })}
+        </div>
+
+        {/* Resumen solo impresión */}
+        <div className="mibi-print-only mt-8 border-t border-[#111111] pt-4 text-right text-[12px] space-y-1 mibi-tabular">
+          <p>Subtotal neto: {formatARS(summary.subtotalNeto)}</p>
+          {summary.descuentoPorc > 0 && (
+            <p>
+              Bonificación (-{summary.descuentoPorc}%): -{formatARS(summary.montoDescuento)}
+            </p>
+          )}
+          <p>Base imponible: {formatARS(summary.baseImponible)}</p>
+          <p>IVA 21%: {formatARS(summary.iva21)}</p>
+          <p className="text-[14px] font-medium text-[#111111]">
+            Total final (Factura A): {formatARS(summary.totalFacturado)}
+          </p>
+        </div>
+      </div>
+
+      {/* Barra inferior sticky */}
+      <div className="mibi-no-print sticky bottom-0 z-30 bg-white border-t border-[#111111]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] mibi-tabular">
+            <span className="text-[#111111]">{summary.totalUnidades} u.</span>
+            <span className="text-[#525252]">Neto {formatARS(summary.baseImponible)}</span>
+            <span className="text-[#111111]">
+              Total c/ IVA {formatARS(summary.totalFacturado)}
+            </span>
+            <span className={cumpleCompraMinima ? 'text-[#14532D]' : 'text-[#767676]'}>
+              {cumpleCompraMinima
+                ? 'Compra mínima alcanzada'
+                : `Faltan ${formatARS(faltanteMinimo)} neto`}
+            </span>
           </div>
 
-          <button
-            type="button"
-            disabled={summary.totalUnidades <= 0}
-            onClick={(e) => cart.openDrawer(e.currentTarget)}
-            className="sr-btn-ink"
-          >
-            <ShoppingBag className="w-4 h-4" />
-            <span>Abrir Order Sheet ({summary.totalUnidades} u.)</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-5 justify-between sm:justify-end">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="text-[12px] font-normal text-[#111111] underline underline-offset-4 hover:text-[#525252]"
+            >
+              Imprimir presupuesto
+            </button>
+            <button
+              type="button"
+              disabled={summary.totalUnidades <= 0}
+              onClick={(e) => cart.openDrawer(e.currentTarget)}
+              className="h-10 px-6 bg-[#111111] text-white text-[12px] uppercase tracking-[0.12em] font-normal hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200 disabled:bg-[#E6E6E6] disabled:text-[#767676]"
+            >
+              Revisar bolsa
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -1,26 +1,26 @@
 import type { Metadata } from 'next';
-import { IBM_Plex_Mono, Montserrat } from 'next/font/google';
+import { Cormorant_Garamond, Hanken_Grotesk } from 'next/font/google';
 import './tienda.css';
 import { CartProvider } from '@/components/tienda/cart-context';
 
-const montserrat = Montserrat({
+const cormorant = Cormorant_Garamond({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-mibi-editorial',
+  weight: ['300', '400', '500'],
+  style: ['normal', 'italic'],
+  variable: '--font-mibi-serif',
   display: 'swap'
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
+const hanken = Hanken_Grotesk({
   subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-mibi-mono',
+  weight: ['300', '400', '500'],
+  variable: '--font-mibi-sans',
   display: 'swap'
 });
 
 export const metadata: Metadata = {
-  title: 'MIBI Mayorista · Showroom Privado B2B',
-  description:
-    'Showroom privado mayorista de MIBI Kids Argentina. Indumentaria técnica de agua, verano y accesorios con stock real sincronizado.',
+  title: 'Mibi · Venta mayorista',
+  description: 'Colección mayorista de Mibi. Venta directa desde Belgrano, Buenos Aires.',
   robots: {
     index: false,
     follow: false
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
 export default function TiendaLayout({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className={`${montserrat.variable} ${ibmPlexMono.variable} ${montserrat.className} mibi-store min-h-screen bg-white text-[#111113]`}
+      className={`${cormorant.variable} ${hanken.variable} mibi-store min-h-screen bg-white text-[#111111]`}
     >
       <CartProvider>{children}</CartProvider>
     </div>

@@ -77,7 +77,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setFloatingNotice({ text, key: Date.now() });
     toastTimerRef.current = window.setTimeout(() => {
       setFloatingNotice(null);
-    }, 2600);
+    }, 2400);
   }, []);
 
   const dismissFloatingNotice = useCallback(() => {
@@ -171,7 +171,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
       announce(label ? `Agregado a la bolsa: ${label} (${qty} u.)` : `Agregadas ${qty} unidades a la bolsa.`);
-      showFloatingNotice(`+${qty} u. sumadas a tu bolsa`);
+      showFloatingNotice(`+${qty} u. en tu bolsa`);
     },
     [observaciones, broadcastState, announce, showFloatingNotice]
   );
@@ -202,7 +202,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             ? `${label}: ${addedTotal} unidades agregadas a la bolsa.`
             : `${addedTotal} unidades agregadas a la bolsa.`
         );
-        showFloatingNotice(`+${addedTotal} u. sumadas a tu bolsa`);
+        showFloatingNotice(`+${addedTotal} u. en tu bolsa`);
       }
     },
     [observaciones, broadcastState, announce, showFloatingNotice]

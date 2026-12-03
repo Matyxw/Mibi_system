@@ -2,9 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { buildWhatsappCommercialUrl, requestTiendaData } from '@/lib/tienda-client';
-import { MibiShowroomStamp } from './mibi-art';
 
 interface IngresarFormProps {
   whatsappComercial: string;
@@ -20,7 +18,7 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
 
   const waUrl = buildWhatsappCommercialUrl(
     whatsappComercial,
-    'Hola MIBI, quiero solicitar el enlace privado de acceso mayorista.'
+    'Hola Mibi, quiero solicitar el enlace privado de acceso mayorista.'
   );
 
   const handleSubmit = async (ev: React.FormEvent<HTMLFormElement>) => {
@@ -38,7 +36,7 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
     });
 
     if (!res.ok) {
-      setErrorMsg(res.error ?? 'Verificá tu email/CUIT y contraseña e intentá nuevamente.');
+      setErrorMsg(res.error ?? 'Verificá tu email o CUIT y contraseña e intentá nuevamente.');
       setLoading(false);
       return;
     }
@@ -48,131 +46,107 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
   };
 
   return (
-    <div className="bg-white">
-      <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-16">
-        <div className="sr-fade-up grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          {/* Columna izquierda: Private Showroom Invitation */}
-          <div className="lg:col-span-6 rounded-[4px] border border-[#F0D4E0] border-l-[4px] border-l-[#F4B6CE] bg-[#FDF2F7] p-6 sm:p-8 space-y-5">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <img src="/mibi-logo-pink.png" alt="MIBI Kids" className="h-7 w-auto" />
-              <MibiShowroomStamp label="PRIVATE SHOWROOM · B2B" />
-            </div>
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-white text-[#111111]">
+      {/* Mitad izquierda fotográfica a sangre completa */}
+      <div className="hidden lg:block relative min-h-screen bg-[#F7F6F4] overflow-hidden">
+        <img
+          src="/tienda/productos/poncho-shark-60x60-6514-2.webp"
+          alt="Colección verano Mibi"
+          className="absolute inset-0 w-full h-full object-cover object-[50%_58%]"
+        />
+      </div>
 
-            <div className="space-y-1.5">
-              <p className="sr-eyebrow text-[#46464D]">MIBI Kids Argentina · Belgrano, CABA</p>
-              <h2 className="text-[22px] sm:text-[26px] font-medium sr-display-title text-[#111113]">
-                Indumentaria de agua y verano con diseño propio
-              </h2>
-            </div>
+      {/* Mitad derecha editorial */}
+      <div className="flex flex-col justify-between px-6 sm:px-12 lg:px-16 xl:px-24 py-10 bg-white">
+        <div>
+          <img src="/mibi-logo-pink.png" alt="Mibi" className="h-[24px] w-auto" />
+        </div>
 
-            <div className="rounded-[4px] border border-[#EAE7E3] bg-white aspect-[4/3] overflow-hidden">
-              <img
-                src="/tienda/productos/chaleco-bug-flotacion-retirable-6540-6568-3.webp"
-                alt="Showroom mayorista MIBI Kids"
-                className="w-full h-full object-cover object-center"
+        <div className="w-full max-w-[420px] mx-auto lg:mx-0 my-auto py-8">
+          <h1 className="mibi-serif text-[34px] sm:text-[40px] font-normal leading-[1.05] text-[#111111]">
+            Acceso mayorista
+          </h1>
+          <p className="mt-3 text-[13px] font-normal text-[#525252] leading-[1.6]">
+            Ingresá con tu cuenta comercial para ver la colección y realizar pedidos.
+          </p>
+
+          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+            <div>
+              <label
+                htmlFor="mibi-login-id"
+                className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-2"
+              >
+                Email comercial o CUIT
+              </label>
+              <input
+                id="mibi-login-id"
+                type="text"
+                autoComplete="username"
+                required
+                value={identificador}
+                onChange={(e) => setIdentificador(e.target.value)}
+                placeholder="compras@tucomercio.com.ar o 30-..."
+                className="w-full h-11 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] mibi-tabular focus:outline-none"
               />
             </div>
 
-            <p className="text-[13px] text-[#46464D] leading-relaxed">
-              Lista neta de fábrica, bonificaciones comerciales por comercio y stock real por talle
-              sincronizado en tiempo real.
-            </p>
-          </div>
-
-          {/* Columna derecha: Formulario arquitectónico sin botón público de registro */}
-          <div className="lg:col-span-6 p-2 sm:p-6">
-            <div className="max-w-[420px] w-full mx-auto space-y-6">
-              <div className="space-y-1.5 pb-4 border-b border-[#EAE7E3]">
-                <p className="sr-eyebrow text-[#46464D]">Acceso exclusivo comercios adheridos</p>
-                <h1 className="text-[26px] sm:text-[30px] font-medium sr-display-title text-[#111113]">
-                  Ingresar al Showroom
-                </h1>
-                <p className="text-[13px] text-[#46464D]">
-                  Ingresá con el email comercial o CUIT vinculado a tu local.
-                </p>
-              </div>
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label
-                    htmlFor="mibi-login-id"
-                    className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5"
-                  >
-                    Email comercial o CUIT
-                  </label>
-                  <input
-                    id="mibi-login-id"
-                    type="text"
-                    autoComplete="username"
-                    required
-                    value={identificador}
-                    onChange={(e) => setIdentificador(e.target.value)}
-                    placeholder="compras@tucomercio.com.ar o 30-..."
-                    className="sr-input sr-mono"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="mibi-login-pass"
-                    className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5"
-                  >
-                    Contraseña
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="mibi-login-pass"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Tu contraseña mayorista"
-                      className="sr-input pr-11"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                      className="absolute right-0.5 top-0 h-[42px] w-10 inline-flex items-center justify-center text-[#6E6E77] hover:text-[#111113]"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {errorMsg && (
-                  <div
-                    role="alert"
-                    className="p-3 rounded-[3px] border border-[#FECACA] bg-[#FEE2E2] text-[12px] font-medium text-[#991B1B]"
-                  >
-                    {errorMsg}
-                  </div>
-                )}
-
-                <button type="submit" disabled={loading} className="sr-btn-pink w-full">
-                  <span>{loading ? 'Validando acceso...' : 'Ingresar al catálogo'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </form>
-
-              <div className="pt-5 border-t border-[#EAE7E3] space-y-2">
-                <p className="text-[12px] text-[#46464D] leading-relaxed">
-                  Nuestro portal mayorista opera exclusivamente por invitación privada. Si todavía no
-                  contás con tu enlace de alta comercial, solicitalo por WhatsApp.
-                </p>
-                <a
-                  href={waUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#111113] underline decoration-[#F4B6CE] decoration-2 underline-offset-4 hover:text-[#46464D]"
+            <div>
+              <label
+                htmlFor="mibi-login-pass"
+                className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-2"
+              >
+                Contraseña
+              </label>
+              <div className="relative">
+                <input
+                  id="mibi-login-pass"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Tu contraseña mayorista"
+                  className="w-full h-11 pl-3.5 pr-16 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-0 h-11 inline-flex items-center text-[11px] text-[#767676] hover:text-[#111111]"
                 >
-                  <span>Solicitar enlace privado por WhatsApp</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </a>
+                  {showPassword ? 'Ocultar' : 'Mostrar'}
+                </button>
               </div>
             </div>
-          </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="p-3 bg-[#FDF5F5] border border-[#E6E6E6] text-[12px] text-[#991B1B]"
+              >
+                {errorMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="mt-6 w-full h-12 bg-[#111111] text-white text-[12px] uppercase tracking-[0.12em] font-normal hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200 disabled:bg-[#E6E6E6] disabled:text-[#767676]"
+            >
+              {loading ? 'Ingresando...' : 'Ingresar'}
+            </button>
+          </form>
+        </div>
+
+        <div className="pt-8 border-t border-[#F0F0F0] text-[12px] text-[#767676]">
+          <span>¿Sos comercio y todavía no tenés acceso? </span>
+          <a
+            href={waUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#111111] underline underline-offset-4 hover:text-[#525252]"
+          >
+            Pedí tu enlace privado por WhatsApp
+          </a>
         </div>
       </div>
     </div>

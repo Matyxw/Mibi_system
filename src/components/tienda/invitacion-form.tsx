@@ -3,11 +3,9 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Check, Eye, EyeOff } from 'lucide-react';
 import { formatearCuit, normalizarCuit, validarCuit } from '@/lib/import/numeros';
 import { buildWhatsappCommercialUrl, postRegistroMayorista } from '@/lib/tienda-client';
 import type { CondicionIvaCliente } from '@/lib/types';
-import { MibiShowroomStamp } from './mibi-art';
 
 interface InvitacionFormProps {
   claveInvitacion: string;
@@ -21,7 +19,7 @@ const TRANSPORTES_SUGERIDOS = [
   'OCA',
   'Expreso Cruz del Sur',
   'Buspack / Chevallier',
-  'Retiro en depósito MIBI'
+  'Retiro en depósito Mibi'
 ];
 
 export function InvitacionForm({
@@ -58,56 +56,8 @@ export function InvitacionForm({
 
   const waUrl = buildWhatsappCommercialUrl(
     whatsappComercial,
-    'Hola MIBI, necesito el enlace privado vigente para dar de alta mi comercio mayorista.'
+    'Hola Mibi, necesito el enlace privado vigente para dar de alta mi comercio mayorista.'
   );
-
-  if (!valida) {
-    return (
-      <div className="max-w-[620px] mx-auto px-4 py-14">
-        <div className="rounded-[4px] border border-[#F0D4E0] border-l-[4px] border-l-[#F4B6CE] bg-[#FDF2F7] p-8 space-y-4">
-          <p className="sr-eyebrow text-[#46464D]">Invitación Mayorista MIBI</p>
-          <h1 className="text-[22px] font-medium sr-display-title text-[#111113]">
-            Este enlace privado ya no se encuentra vigente
-          </h1>
-          <p className="text-[13px] text-[#46464D] leading-relaxed">
-            Por resguardo de nuestros comercios adheridos, MIBI renueva periódicamente los enlaces de
-            alta mayorista. Solicitá el enlace actual por WhatsApp o ingresá si ya tenés cuenta.
-          </p>
-          <div className="pt-2 flex flex-wrap gap-3">
-            <a href={waUrl} target="_blank" rel="noopener noreferrer" className="sr-btn-pink">
-              <span>Solicitar enlace por WhatsApp</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-            <Link href="/tienda/ingresar" className="sr-btn-outline">
-              Ya tengo cuenta
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (pendienteAprobacion) {
-    return (
-      <div className="max-w-[620px] mx-auto px-4 py-14">
-        <div className="rounded-[4px] border border-[#EAE7E3] border-l-[4px] border-l-[#14532D] bg-[#FBF9F7] p-8 space-y-4">
-          <div className="w-9 h-9 rounded-[3px] bg-[#ECFDF5] border border-[#14532D] text-[#14532D] inline-flex items-center justify-center">
-            <Check className="w-4 h-4" />
-          </div>
-          <h1 className="text-[22px] font-medium sr-display-title text-[#111113]">
-            Solicitud mayorista registrada
-          </h1>
-          <p className="text-[13px] text-[#46464D] leading-relaxed">
-            Recibimos los datos fiscales de <strong>{nombreFantasia}</strong>. Nuestro equipo
-            comercial revisará la cuenta y te confirmará por WhatsApp cuando quede habilitada.
-          </p>
-          <Link href="/tienda/ingresar" className="sr-btn-outline inline-flex">
-            Ir al ingreso de clientes
-          </Link>
-        </div>
-      </div>
-    );
-  }
 
   const handleCuitChange = (val: string) => {
     const digits = val.replace(/\D/g, '').slice(0, 11);
@@ -159,290 +109,316 @@ export function InvitacionForm({
   };
 
   return (
-    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
-      <div className="sr-fade-up grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-        {/* Lateral Private Invitation */}
-        <div className="lg:col-span-4 rounded-[4px] border border-[#F0D4E0] border-l-[4px] border-l-[#F4B6CE] bg-[#FDF2F7] p-6 sm:p-7 space-y-5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <img src="/mibi-logo-pink.png" alt="MIBI Kids" className="h-7 w-auto" />
-            <MibiShowroomStamp label="ALTA PRIVADA B2B" />
-          </div>
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-white text-[#111111]">
+      {/* Mitad izquierda fotográfica a sangre completa */}
+      <div className="hidden lg:block relative min-h-screen bg-[#F7F6F4] overflow-hidden">
+        <img
+          src="/tienda/productos/poncho-shark-60x60-6514-2.webp"
+          alt="Colección verano Mibi"
+          className="absolute inset-0 w-full h-full object-cover object-[50%_58%]"
+        />
+      </div>
 
-          <div className="space-y-2">
-            <p className="sr-eyebrow text-[#46464D]">Invitación MIBI Kids</p>
-            <h2 className="text-[20px] font-medium sr-display-title text-[#111113]">
-              Activá tu cuenta mayorista
-            </h2>
-            <p className="text-[13px] text-[#46464D] leading-relaxed">
-              Accedé al Showroom Privado, Line Sheet de carga rápida y despacho a todo el país.
-            </p>
-          </div>
-
-          <div className="rounded-[4px] border border-[#EAE7E3] bg-white aspect-[4/5] overflow-hidden">
-            <img
-              src="/tienda/productos/poncho-shark-60x60-6514-2.webp"
-              alt="Colección verano MIBI Kids"
-              className="w-full h-full object-cover object-top"
-            />
-          </div>
+      {/* Mitad derecha editorial */}
+      <div className="flex flex-col justify-between px-6 sm:px-12 lg:px-14 xl:px-20 py-6 lg:py-7 bg-white">
+        <div>
+          <img src="/mibi-logo-pink.png" alt="Mibi" className="h-[22px] w-auto" />
         </div>
 
-        {/* Formulario arquitectónico */}
-        <div className="lg:col-span-8 bg-white rounded-[4px] border border-[#EAE7E3] p-6 sm:p-8">
-          <div className="pb-5 mb-6 border-b border-[#EAE7E3] space-y-1">
-            <p className="sr-eyebrow text-[#46464D]">Registro Exclusivo B2B</p>
-            <h1 className="text-[24px] sm:text-[28px] font-medium sr-display-title text-[#111113]">
-              Alta de comercio mayorista
-            </h1>
-            <p className="text-[13px] text-[#46464D]">
-              Completá tus datos fiscales y de despacho para ingresar de inmediato al showroom.
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="sr-only" aria-hidden="true">
-              <label htmlFor="mibi-website-field">Sitio web</label>
-              <input
-                id="mibi-website-field"
-                type="text"
-                tabIndex={-1}
-                autoComplete="off"
-                value={honeypot}
-                onChange={(e) => setHoneypot(e.target.value)}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Razón social o titular *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={razonSocial}
-                  onChange={(e) => setRazonSocial(e.target.value)}
-                  placeholder="Ej. Indumentaria Patagonia S.R.L."
-                  className="sr-input"
-                />
-              </div>
-
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Nombre del local / fantasía *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={nombreFantasia}
-                  onChange={(e) => setNombreFantasia(e.target.value)}
-                  placeholder="Ej. Pequeños Exploradores"
-                  className="sr-input"
-                />
-              </div>
-
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  CUIT (11 dígitos) *
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  value={cuitRaw}
-                  onChange={(e) => handleCuitChange(e.target.value)}
-                  placeholder="30-71234567-9"
-                  className="sr-input sr-mono"
-                />
-                {cuitValido === false && (
-                  <p className="mt-1 sr-mono text-[11px] text-[#991B1B]">
-                    El dígito verificador del CUIT no coincide.
-                  </p>
-                )}
-                {cuitValido === true && (
-                  <p className="mt-1 sr-mono text-[11px] font-semibold text-[#14532D]">
-                    CUIT verificado.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Condición frente al IVA *
-                </label>
-                <select
-                  value={condicionIva}
-                  onChange={(e) => setCondicionIva(e.target.value as CondicionIvaCliente)}
-                  className="sr-input"
-                >
-                  <option value="RI">Responsable Inscripto (Factura A)</option>
-                  <option value="MONOTRIBUTO">Monotributista</option>
-                  <option value="EXENTO">Exento</option>
-                  <option value="CF">Consumidor Final</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-[#EAE7E3] grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Email comercial *
-                </label>
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="compras@tucomercio.com.ar"
-                  className="sr-input sr-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Contraseña (mínimo 8 caracteres) *
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Mínimo 8 caracteres"
-                    className="sr-input pr-11"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                    className="absolute right-0.5 top-0 h-[42px] w-10 inline-flex items-center justify-center text-[#6E6E77] hover:text-[#111113]"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  WhatsApp comercial *
-                </label>
-                <input
-                  type="tel"
-                  required
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="11 5555-4444"
-                  className="sr-input sr-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Transporte habitual
-                </label>
-                <input
-                  type="text"
-                  list="mibi-transportes-list"
-                  value={transporteHabitual}
-                  onChange={(e) => setTransporteHabitual(e.target.value)}
-                  placeholder="Elegí o escribí tu expreso"
-                  className="sr-input"
-                />
-                <datalist id="mibi-transportes-list">
-                  {TRANSPORTES_SUGERIDOS.map((tr) => (
-                    <option key={tr} value={tr} />
-                  ))}
-                </datalist>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-[#EAE7E3] grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="sm:col-span-2">
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Domicilio de entrega de mercadería *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={domicilioEntrega}
-                  onChange={(e) => setDomicilioEntrega(e.target.value)}
-                  placeholder="Calle, número, piso / depósito"
-                  className="sr-input"
-                />
-              </div>
-
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Localidad *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={localidad}
-                  onChange={(e) => setLocalidad(e.target.value)}
-                  placeholder="Ej. San Carlos de Bariloche"
-                  className="sr-input"
-                />
-              </div>
-
-              <div>
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Provincia *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={provincia}
-                  onChange={(e) => setProvincia(e.target.value)}
-                  placeholder="Ej. Río Negro"
-                  className="sr-input"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
-                  Domicilio fiscal (si difiere del de entrega)
-                </label>
-                <input
-                  type="text"
-                  value={domicilioFiscal}
-                  onChange={(e) => setDomicilioFiscal(e.target.value)}
-                  placeholder="Opcional si coincide con el domicilio de entrega"
-                  className="sr-input"
-                />
-              </div>
-            </div>
-
-            {errorMsg && (
-              <div
-                role="alert"
-                className="p-3.5 rounded-[3px] border border-[#FECACA] bg-[#FEE2E2] text-[12px] font-medium text-[#991B1B]"
-              >
-                {errorMsg}
-              </div>
-            )}
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
-              <p className="text-[12px] text-[#46464D]">
-                ¿Ya te registraste anteriormente?{' '}
+        <div className="w-full max-w-[540px] mx-auto lg:mx-0 my-auto py-3">
+          {!valida ? (
+            <div className="space-y-4">
+              <h1 className="mibi-serif text-[34px] font-normal leading-[1.06] text-[#111111]">
+                Enlace no vigente
+              </h1>
+              <p className="text-[13px] font-normal text-[#525252] leading-[1.6]">
+                Este enlace privado de invitación fue renovado o desactivado. Solicitá el enlace
+                actual con nuestro equipo comercial o ingresá si ya tenés cuenta.
+              </p>
+              <div className="pt-4 flex flex-wrap items-center gap-6 text-[12px]">
                 <Link
                   href="/tienda/ingresar"
-                  className="font-semibold text-[#111113] underline decoration-[#F4B6CE] decoration-2 underline-offset-4"
+                  className="h-11 px-7 bg-[#111111] text-white uppercase tracking-[0.12em] inline-flex items-center justify-center hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200"
                 >
-                  Ingresar con tu email
+                  Ir al ingreso
                 </Link>
-              </p>
-              <button type="submit" disabled={submitting} className="sr-btn-pink">
-                <span>
-                  {submitting ? 'Activando cuenta...' : 'Crear cuenta y entrar al showroom'}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#111111] underline underline-offset-4 hover:text-[#525252]"
+                >
+                  WhatsApp
+                </a>
+              </div>
             </div>
-          </form>
+          ) : pendienteAprobacion ? (
+            <div className="space-y-4">
+              <h1 className="mibi-serif text-[34px] font-normal leading-[1.06] text-[#111111]">
+                Solicitud registrada
+              </h1>
+              <p className="text-[13px] font-normal text-[#525252] leading-[1.6]">
+                Recibimos los datos comerciales de {nombreFantasia}. Nuestro equipo habilitará tu
+                acceso mayorista a la brevedad y te avisará por WhatsApp.
+              </p>
+              <div className="pt-2">
+                <Link
+                  href="/tienda/ingresar"
+                  className="text-[12px] text-[#111111] underline underline-offset-4"
+                >
+                  Ir al ingreso
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              <h1 className="mibi-serif text-[34px] sm:text-[38px] font-normal leading-[1.06] text-[#111111]">
+                Alta de comercio
+              </h1>
+              <p className="mt-2.5 text-[13px] font-normal text-[#525252] leading-[1.6]">
+                Completá los datos fiscales y de despacho de tu comercio para acceder a la lista
+                mayorista.
+              </p>
+
+              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+                <div className="sr-only" aria-hidden="true">
+                  <label htmlFor="mibi-website-field">Sitio web</label>
+                  <input
+                    id="mibi-website-field"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Razón social *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={razonSocial}
+                      onChange={(e) => setRazonSocial(e.target.value)}
+                      placeholder="Indumentaria Patagonia S.R.L."
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Nombre de fantasía *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={nombreFantasia}
+                      onChange={(e) => setNombreFantasia(e.target.value)}
+                      placeholder="Pequeños Exploradores"
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      CUIT *
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={cuitRaw}
+                      onChange={(e) => handleCuitChange(e.target.value)}
+                      placeholder="30-71234567-9"
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] mibi-tabular focus:outline-none"
+                    />
+                    {cuitValido === false && (
+                      <p className="mt-1 text-[11px] text-[#991B1B]">
+                        Dígito verificador inválido.
+                      </p>
+                    )}
+                    {cuitValido === true && (
+                      <p className="mt-1 text-[11px] text-[#14532D]">CUIT válido.</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Condición IVA *
+                    </label>
+                    <select
+                      value={condicionIva}
+                      onChange={(e) => setCondicionIva(e.target.value as CondicionIvaCliente)}
+                      className="w-full h-10 px-3 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] focus:outline-none"
+                    >
+                      <option value="RI">Responsable Inscripto</option>
+                      <option value="MONOTRIBUTO">Monotributo</option>
+                      <option value="EXENTO">Exento</option>
+                      <option value="CF">Consumidor Final</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Email *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="compras@tucomercio.com.ar"
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Contraseña *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Mínimo 8 caracteres"
+                        className="w-full h-10 pl-3.5 pr-16 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-3 top-0 h-10 inline-flex items-center text-[11px] text-[#767676] hover:text-[#111111]"
+                      >
+                        {showPassword ? 'Ocultar' : 'Mostrar'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      WhatsApp *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={whatsapp}
+                      onChange={(e) => setWhatsapp(e.target.value)}
+                      placeholder="11 5555-4444"
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] mibi-tabular focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Transporte habitual
+                    </label>
+                    <input
+                      type="text"
+                      list="mibi-transportes-list"
+                      value={transporteHabitual}
+                      onChange={(e) => setTransporteHabitual(e.target.value)}
+                      placeholder="Andreani, Vía Cargo..."
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                    />
+                    <datalist id="mibi-transportes-list">
+                      {TRANSPORTES_SUGERIDOS.map((tr) => (
+                        <option key={tr} value={tr} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Domicilio de entrega *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={domicilioEntrega}
+                      onChange={(e) => setDomicilioEntrega(e.target.value)}
+                      placeholder="Calle, altura, piso / depósito"
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Domicilio fiscal (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={domicilioFiscal}
+                      onChange={(e) => setDomicilioFiscal(e.target.value)}
+                      placeholder="Si difiere del de entrega"
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Localidad *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={localidad}
+                      onChange={(e) => setLocalidad(e.target.value)}
+                      placeholder="Bariloche"
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-[0.08em] text-[#767676] mb-1">
+                      Provincia *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={provincia}
+                      onChange={(e) => setProvincia(e.target.value)}
+                      placeholder="Río Negro"
+                      className="w-full h-10 px-3.5 bg-white border border-[#D4D4D4] focus:border-[#111111] text-[13px] text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="p-3 bg-[#FDF5F5] border border-[#E6E6E6] text-[12px] text-[#991B1B]"
+                  >
+                    {errorMsg}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full h-11 bg-[#111111] text-white text-[12px] uppercase tracking-[0.12em] font-normal hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200 disabled:bg-[#E6E6E6] disabled:text-[#767676]"
+                >
+                  {submitting ? 'Creando cuenta...' : 'Crear cuenta e ingresar'}
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+
+        <div className="pt-4 border-t border-[#F0F0F0] text-[12px] text-[#767676]">
+          <span>¿Ya tenés cuenta? </span>
+          <Link
+            href="/tienda/ingresar"
+            className="text-[#111111] underline underline-offset-4 hover:text-[#525252]"
+          >
+            Ingresar
+          </Link>
         </div>
       </div>
     </div>

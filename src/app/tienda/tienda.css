@@ -1,276 +1,80 @@
 .mibi-store {
-  --sr-canvas: #FFFFFF;
-  --sr-alabaster: #FBF9F7;
-  --sr-pink: #F4B6CE;
-  --sr-pink-hover: #ECA2BF;
-  --sr-pink-tint: #FDF2F7;
-  --sr-pink-line: #F0D4E0;
-  --sr-ink: #111113;
-  --sr-ink-soft: #46464D;
-  --sr-muted: #6E6E77;
-  --sr-hairline: #EAE7E3;
-  --sr-ok: #14532D;
-  --sr-ok-bg: #ECFDF5;
-  --sr-warn: #854D0E;
-  --sr-warn-bg: #FEFCE8;
-  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --bg: #FFFFFF;           /* Lienzo galería puro (92%) */
+  --studio: #F7F6F4;       /* Fondo uniforme neutro de estudio fotográfico 4:5 */
+  --ink: #111111;          /* Tinta pura (contraste 18.8:1 sobre blanco, 11.2:1 sobre #F4B6CE) */
+  --ink-2: #525252;        /* Texto secundario calmo (contraste 7.5:1) */
+  --muted: #767676;        /* Códigos y metadatos (contraste 4.6:1 AA verificado) */
+  --strike: #9A9A9A;       /* Precio lista anterior tachado */
+  --hairline: #E6E6E6;     /* Divisor arquitectónico ultrafino 1px */
+  --hairline-soft: #F0F0F0;/* Divisor interno sutil de filas */
+  --input-border: #D4D4D4; /* Borde de inputs en reposo */
+  --pink: #F4B6CE;         /* Rosa original exacto muestreado de public/mibi-logo-pink.png */
+  --pink-hover: #ECA4C0;   /* Variación mínima del mismo rosa (cero bordó) */
+  --row-active: #FBF6F8;   /* Tinte apenas perceptible solo en filas cargadas de Lista */
+  --ok: #14532D;           /* Verde sobrio estado cumplido/pagado (contraste 9.1:1) */
+  --ok-bg: #F4F9F6;
+  --err: #991B1B;          /* Rojo sobrio error/agotado (contraste 8.2:1) */
+  --err-bg: #FDF5F5;
 
-  font-family: var(--font-mibi-editorial), 'Montserrat', sans-serif;
-  background-color: var(--sr-canvas);
-  color: var(--sr-ink);
+  font-family: var(--font-mibi-sans), 'Hanken Grotesk', system-ui, -apple-system, sans-serif;
+  background-color: var(--bg);
+  color: var(--ink);
   color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-.sr-mono {
-  font-family: var(--font-mibi-mono), monospace;
+.mibi-store,
+.mibi-store *,
+.mibi-store *::before,
+.mibi-store *::after {
+  border-radius: 0px !important;
+  box-shadow: none !important;
+}
+
+.mibi-serif {
+  font-family: var(--font-mibi-serif), 'Cormorant Garamond', Georgia, serif;
+}
+
+.mibi-tabular {
   font-variant-numeric: tabular-nums;
 }
 
-.sr-editorial {
-  font-family: var(--font-mibi-editorial), 'Montserrat', sans-serif;
+/* Ocultar scrollbar nativa fea en Windows/Linux manteniendo scroll táctil y rueda */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
-.sr-eyebrow {
-  font-family: var(--font-mibi-mono), monospace;
-  font-size: 11px;
-  line-height: 1.4;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-weight: 500;
+/* Foco de teclado arquitectónico (WCAG 2.2 AA) */
+.mibi-store a:focus-visible,
+.mibi-store button:focus-visible,
+.mibi-store select:focus-visible {
+  outline: 1.5px solid #111111;
+  outline-offset: 2px;
 }
 
-.sr-display-title {
-  letter-spacing: -0.025em;
-}
-
-.sr-tabular {
-  font-variant-numeric: tabular-nums;
-}
-
-.sr-input {
-  width: 100%;
-  background-color: var(--sr-canvas);
-  border: 1px solid var(--sr-hairline);
-  border-radius: 3px;
-  color: var(--sr-ink);
-  min-height: 42px;
-  padding: 9px 14px;
-  font-size: 13px;
-  transition:
-    border-color 180ms var(--ease-expo),
-    background-color 180ms ease;
-}
-
-.sr-input::placeholder {
-  color: var(--sr-muted);
-}
-
-.sr-input:focus {
+.mibi-store input:focus-visible,
+.mibi-store textarea:focus-visible {
   outline: none;
-  border-color: var(--sr-ink);
-  box-shadow: 0 0 0 2px var(--sr-pink);
+  border-color: #111111;
 }
 
-.sr-btn-pink {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 10px 20px;
-  background-color: var(--sr-pink);
-  color: var(--sr-ink);
-  border: 1px solid var(--sr-pink);
-  border-radius: 3px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  transition:
-    transform 180ms var(--ease-expo),
-    background-color 180ms ease,
-    border-color 180ms ease;
-}
-
-.sr-btn-pink:hover:not(:disabled) {
-  background-color: var(--sr-pink-hover);
-  border-color: var(--sr-pink-hover);
-}
-
-.sr-btn-pink:active:not(:disabled) {
-  transform: scale(0.985);
-}
-
-.sr-btn-pink:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.sr-btn-ink {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 10px 20px;
-  background-color: var(--sr-ink);
-  color: var(--sr-canvas);
-  border: 1px solid var(--sr-ink);
-  border-radius: 3px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  transition:
-    transform 180ms var(--ease-expo),
-    background-color 180ms ease,
-    color 180ms ease;
-}
-
-.sr-btn-ink:hover:not(:disabled) {
-  background-color: #27272B;
-}
-
-.sr-btn-ink:active:not(:disabled) {
-  transform: scale(0.985);
-}
-
-.sr-btn-ink:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.sr-btn-outline {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 10px 18px;
-  background-color: var(--sr-canvas);
-  color: var(--sr-ink);
-  border: 1px solid var(--sr-ink);
-  border-radius: 3px;
-  font-size: 13px;
-  font-weight: 600;
-  transition:
-    transform 180ms var(--ease-expo),
-    background-color 180ms ease,
-    border-color 180ms ease;
-}
-
-.sr-btn-outline:hover:not(:disabled) {
-  background-color: var(--sr-pink-tint);
-}
-
-.sr-btn-outline:active:not(:disabled) {
-  transform: scale(0.985);
-}
-
-.sr-btn-outline:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* Física suiza 60/120fps con cubic-bezier(0.16, 1, 0.3, 1) */
-@keyframes srCurtainReveal {
-  0% {
-    opacity: 0.72;
-    clip-path: inset(5% 0 0 0);
-    transform: scale(1.025);
-  }
-  100% {
-    opacity: 1;
-    clip-path: inset(0 0 0 0);
-    transform: scale(1);
-  }
-}
-
-@keyframes srFadeUp {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes srSlideDown {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, -6px, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes srDrawerIn {
-  0% {
-    transform: translate3d(100%, 0, 0);
-  }
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes srToastIn {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes srZoomFade {
-  0% {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.sr-curtain {
-  animation: srCurtainReveal 520ms var(--ease-expo) both;
-  will-change: clip-path, transform, opacity;
-}
-
-.sr-fade-up {
-  animation: srFadeUp 460ms var(--ease-expo) both;
-}
-
-.sr-slide-down {
-  animation: srSlideDown 220ms var(--ease-expo) both;
-}
-
-.sr-drawer-in {
-  animation: srDrawerIn 320ms var(--ease-expo) both;
-  will-change: transform;
-}
-
-.sr-toast-in {
-  animation: srToastIn 260ms var(--ease-expo) both;
-}
-
-.sr-zoom-fade {
-  animation: srZoomFade 220ms var(--ease-expo) both;
-  will-change: transform, opacity;
+/* Selección de texto con firma silenciosa MIBI */
+.mibi-store ::selection {
+  background-color: #F4B6CE;
+  color: #111111;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .mibi-store *,
   .mibi-store *::before,
   .mibi-store *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }
@@ -280,16 +84,16 @@
 }
 
 @media print {
+  .mibi-store {
+    background: #FFFFFF !important;
+    color: #111111 !important;
+  }
+
   .mibi-no-print {
     display: none !important;
   }
 
   .mibi-print-only {
     display: block !important;
-  }
-
-  .mibi-store {
-    background: #FFFFFF !important;
-    color: #000000 !important;
   }
 }

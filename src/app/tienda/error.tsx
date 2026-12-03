@@ -9,21 +9,27 @@ export default function TiendaError({
   reset: () => void;
 }) {
   return (
-    <div className="min-h-[70vh] bg-white text-[#111113] flex items-center justify-center px-4">
-      <div className="max-w-[460px] w-full rounded-[4px] border border-[#EAE7E3] border-l-[4px] border-l-[#F4B6CE] bg-[#FDF2F7] p-8 space-y-4">
-        <p className="sr-eyebrow text-[#46464D]">Portal Mayorista MIBI</p>
-        <h1 className="text-[20px] font-semibold sr-display-title text-[#111113]">
-          Ocurrió un inconveniente al cargar esta pantalla
+    <div className="min-h-[75vh] bg-white text-[#111111] flex items-center justify-center px-4">
+      <div className="max-w-[440px] w-full border border-[#E6E6E6] bg-white p-8 space-y-5 text-center">
+        <h1 className="mibi-serif text-[32px] font-normal leading-[1.08] tracking-[-0.015em] text-[#111111]">
+          No pudimos cargar esta pantalla
         </h1>
-        <p className="text-[13px] text-[#46464D]">
-          Podés intentar recargar o volver al inicio del showroom mayorista.
+        <p className="text-[13px] text-[#525252] leading-[1.6]">
+          Intentá recargar la vista o volvé al inicio de la colección mayorista.
         </p>
-        <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
-          <button type="button" onClick={reset} className="sr-btn-pink">
+        <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
+          <button
+            type="button"
+            onClick={reset}
+            className="h-11 px-7 bg-[#111111] text-white text-[12px] uppercase tracking-[0.12em] font-normal hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200"
+          >
             Reintentar
           </button>
-          <Link href="/tienda" className="sr-btn-outline">
-            Ir al catálogo
+          <Link
+            href="/tienda"
+            className="h-11 px-7 border border-[#111111] bg-white text-[#111111] text-[12px] uppercase tracking-[0.12em] font-normal inline-flex items-center justify-center hover:bg-[#F7F6F4] transition-colors duration-200"
+          >
+            Volver a la colección
           </Link>
         </div>
       </div>

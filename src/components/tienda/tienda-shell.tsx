@@ -3,22 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import {
-  AlertTriangle,
-  ArrowRight,
-  Check,
-  LogOut,
-  MapPin,
-  Minus,
-  Phone,
-  Plus,
-  Printer,
-  Search,
-  ShoppingBag,
-  Trash2,
-  X
-} from 'lucide-react';
-import { formatARS, formatARSCompacto, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
+import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
 import {
   buildWhatsappCommercialUrl,
   computeCartSummary,
@@ -80,6 +65,15 @@ interface CartModelGroup {
   lineas: CartGroupLine[];
 }
 
+const SUGGESTED_CATEGORIES = [
+  'Chalecos',
+  'Antiparras',
+  'Zapatillas',
+  'Mochilas',
+  'Ponchos',
+  'Pilusos'
+];
+
 const createClientIdempotencyKey = (): string => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -94,6 +88,15 @@ const calcularNetoBonificado = (precioNeto: number, descuentoPorc: number): numb
   return fromCents(baseCents - descCents);
 };
 
+const getFocusableElements = (container: HTMLElement | null): HTMLElement[] => {
+  if (!container) return [];
+  const selectors =
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return Array.from(container.querySelectorAll<HTMLElement>(selectors)).filter(
+    (el) => el.offsetParent !== null || el === document.activeElement
+  );
+};
+
 export function TiendaShell({
   cliente,
   config,
@@ -104,7 +107,7 @@ export function TiendaShell({
   const router = useRouter();
   const cart = useCart();
 
-  const [scrolled, setScrolled] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchActiveIdx, setSearchActiveIdx] = useState(0);
@@ -117,17 +120,10 @@ export function TiendaShell({
   const [signingOut, setSigningOut] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
+  const mobileMenuCloseRef = useRef<HTMLButtonElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 24);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
 
   const catalogoIndex = useMemo(() => indexCatalogoByCodigo(catalogo), [catalogo]);
   const descuentoCliente = cliente?.descuentoPorc ?? 0;
@@ -137,7 +133,6 @@ export function TiendaShell({
     [cart.items, catalogoIndex, descuentoCliente]
   );
 
-  // Agrupación inteligente de Order Sheet por modelo (idGrupo)
   const groupedItems = useMemo<CartModelGroup[]>(() => {
     const groupsMap = new Map<string, CartModelGroup>();
     const order: string[] = [];
@@ -184,6 +179,23 @@ export function TiendaShell({
     setCheckoutError('');
   }, [cart.items, metodoPago, cart.observaciones]);
 
+  // Cerrar menú móvil o buscador al navegar
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    setSearchOpen(false);
+  }, [pathname]);
+
+  // Bloquear scroll del body cuando un panel lateral está abierto
+  useEffect(() => {
+    if (!cart.drawerOpen && !mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [cart.drawerOpen, mobileMenuOpen]);
+
+  // Atajos de teclado globales y focus trap en diálogo
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       const target = ev.target as HTMLElement | null;
@@ -194,15 +206,7 @@ export function TiendaShell({
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
-      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
-        if (!cliente) return;
-        ev.preventDefault();
-        setSearchOpen(true);
-        window.setTimeout(() => searchInputRef.current?.focus(), 20);
-        return;
-      }
-
-      if (ev.key === '/' && !isInput && cliente && !searchOpen && !cart.drawerOpen) {
+      if (ev.key === '/' && !isInput && cliente && !searchOpen && !cart.drawerOpen && !mobileMenuOpen) {
         ev.preventDefault();
         setSearchOpen(true);
         window.setTimeout(() => searchInputRef.current?.focus(), 20);
@@ -212,14 +216,44 @@ export function TiendaShell({
       if (ev.key === 'Escape') {
         if (searchOpen) {
           setSearchOpen(false);
+        } else if (mobileMenuOpen) {
+          setMobileMenuOpen(false);
         } else if (cart.drawerOpen) {
           cart.closeDrawer();
+        }
+        return;
+      }
+
+      if (ev.key === 'Tab') {
+        const activeDialog = cart.drawerOpen
+          ? drawerRef.current
+          : mobileMenuOpen
+            ? mobileMenuRef.current
+            : null;
+        if (!activeDialog) return;
+
+        const focusables = getFocusableElements(activeDialog);
+        if (focusables.length === 0) return;
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cliente, searchOpen, cart]);
+  }, [cliente, searchOpen, cart, mobileMenuOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    window.setTimeout(() => mobileMenuCloseRef.current?.focus(), 20);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!cart.drawerOpen) {
@@ -244,7 +278,7 @@ export function TiendaShell({
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return catalogo.slice(0, 8);
+    if (!q) return [];
     return catalogo
       .filter((p) => {
         if (
@@ -258,7 +292,7 @@ export function TiendaShell({
           (v) => v.codigo.toLowerCase().includes(q) || v.etiqueta.toLowerCase().includes(q)
         );
       })
-      .slice(0, 10);
+      .slice(0, 14);
   }, [catalogo, searchQuery]);
 
   useEffect(() => {
@@ -287,12 +321,7 @@ export function TiendaShell({
     }
   };
 
-  const handleAddQuickCurveFromSearch = (
-    ev: React.MouseEvent<HTMLButtonElement>,
-    prod: ProductoTiendaDTO
-  ) => {
-    ev.preventDefault();
-    ev.stopPropagation();
+  const handleAddQuickCurveFromSearch = (prod: ProductoTiendaDTO) => {
     const entries: CarritoItemEntrada[] = [];
     for (const v of prod.variantes) {
       if (!v.activo) continue;
@@ -341,18 +370,13 @@ export function TiendaShell({
     setCheckoutError('');
   };
 
-  const minMontoPct = useMemo(() => {
-    if (config.compraMinimaMontoNeto <= 0) return 100;
-    return Math.min(100, Math.round((summary.baseImponible / config.compraMinimaMontoNeto) * 100));
-  }, [summary.baseImponible, config.compraMinimaMontoNeto]);
-
   const faltanteMinimo = Math.max(0, config.compraMinimaMontoNeto - summary.baseImponible);
   const faltanteUnidades = Math.max(0, config.compraMinimaUnidades - summary.totalUnidades);
   const cumpleMinimoMonto =
     config.compraMinimaMontoNeto <= 0 || summary.baseImponible >= config.compraMinimaMontoNeto;
   const cumpleMinimoUnidades =
     config.compraMinimaUnidades <= 0 || summary.totalUnidades >= config.compraMinimaUnidades;
-  const cumpleMoqCompleto = cumpleMinimoMonto && cumpleMinimoUnidades;
+  const cumpleCompraMinima = cumpleMinimoMonto && cumpleMinimoUnidades;
 
   const tramosQrEstimados = useMemo(() => {
     if (metodoPago !== 'QR_MODO' || config.topeQrTramo <= 0) return 1;
@@ -411,788 +435,794 @@ export function TiendaShell({
     },
     {
       href: '/tienda/pedido-rapido',
-      label: 'Line Sheet',
+      label: 'Pedido rápido',
       active: pathname === '/tienda/pedido-rapido'
     },
     {
       href: '/tienda/mi-cuenta',
-      label: 'Mis Pedidos',
+      label: 'Mis pedidos',
       active: pathname === '/tienda/mi-cuenta'
     }
   ];
 
   const waUrl = buildWhatsappCommercialUrl(
     config.whatsappComercial,
-    'Hola MIBI, quiero consultar sobre mi pedido mayorista.'
+    'Hola Mibi, quiero consultar sobre mi pedido mayorista.'
   );
 
   const showGlobalPrintBudget = pathname !== '/tienda/pedido-rapido' && groupedItems.length > 0;
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#111113]">
-      {/* Franja fija superior de Showroom (28px, cero marquee) */}
-      <div className="mibi-no-print h-[28px] bg-[#F4B6CE] text-[#111113] border-b border-[#F0D4E0]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-4 sr-mono text-[11px] uppercase tracking-[0.06em]">
-          <span className="truncate font-medium">
-            SHOWROOM MAYORISTA PRIVADO · TEMPORADA 26/27 · BELGRANO, CABA
-          </span>
-          <span className="hidden sm:inline shrink-0 font-semibold">
-            {cliente
-              ? descuentoCliente > 0
-                ? `BONIFICACIÓN -${descuentoCliente}% · FACTURA A`
-                : 'LISTA MAYORISTA NETA · FACTURA A'
-              : 'ACCESO PRIVADO POR INVITACIÓN'}
-          </span>
-        </div>
-      </div>
+    <div className="min-h-screen flex flex-col bg-white text-[#111111]">
+      {/* Header Silencioso 56px con centrado óptico exacto */}
+      <header className="mibi-no-print sticky top-0 z-40 h-14 bg-white border-b border-[#E6E6E6]">
+        <div className="max-w-[1440px] mx-auto w-full h-14 px-4 sm:px-6 lg:px-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center">
+          {/* Columna izquierda */}
+          <div className="justify-self-start flex items-center">
+            {cliente ? (
+              <>
+                <nav aria-label="Navegación principal" className="hidden lg:flex items-center gap-7">
+                  {navLinks.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`text-[12px] font-normal tracking-[0.01em] transition-colors duration-200 ${
+                        item.active
+                          ? 'text-[#111111] underline underline-offset-[6px] decoration-1 decoration-[#111111]'
+                          : 'text-[#525252] hover:text-[#111111]'
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </nav>
 
-      {/* Header Arquitectónico + Live MOQ Telemetry Rail */}
-      <header className="mibi-no-print sticky top-0 z-30 bg-white/[0.92] backdrop-blur-md border-b border-[#EAE7E3]">
-        <div
-          className={`max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 transition-[height] duration-300 ${
-            scrolled ? 'h-14' : 'h-16'
-          }`}
-        >
-          <div className="flex items-center gap-6 min-w-0">
-            <Link
-              href={cliente ? '/tienda' : '/tienda/ingresar'}
-              className="flex items-center gap-2.5 shrink-0 focus:outline-none group"
-            >
-              <img
-                src="/mibi-logo-pink.png"
-                alt="MIBI Kids"
-                className="h-6 sm:h-7 w-auto object-contain transition-transform duration-200 group-hover:scale-[1.03]"
-              />
-              <span className="hidden sm:inline-block sr-mono text-[10px] uppercase tracking-[0.08em] px-2 py-0.5 border border-[#EAE7E3] bg-[#FDF2F7] text-[#111113] rounded-[3px]">
-                B2B
-              </span>
-            </Link>
-
-            {cliente && (
-              <nav aria-label="Navegación principal" className="hidden md:flex items-center gap-6 h-full">
-                {navLinks.map((item) => (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`relative py-2 text-[13px] font-medium transition-colors ${
-                      item.active ? 'text-[#111113] font-semibold' : 'text-[#46464D] hover:text-[#111113]'
-                    }`}
-                  >
-                    {item.label}
-                    {item.active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 bottom-0 h-[2px] bg-[#F4B6CE]"
-                      />
-                    )}
-                  </Link>
-                ))}
-              </nav>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  aria-label="Abrir menú"
+                  className="lg:hidden min-h-[44px] flex items-center text-[12px] font-normal text-[#111111]"
+                >
+                  Menú
+                </button>
+              </>
+            ) : (
+              <span className="text-[12px] font-normal text-[#525252]">Portal mayorista</span>
             )}
           </div>
 
-          {cliente ? (
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchOpen(true);
-                  window.setTimeout(() => searchInputRef.current?.focus(), 20);
-                }}
-                aria-label="Buscar código o prenda"
-                className="h-9 px-3 border border-[#EAE7E3] bg-[#FBF9F7] hover:border-[#111113] text-[#111113] rounded-[3px] flex items-center gap-2 text-[12px] font-medium transition-colors"
-              >
-                <Search className="w-3.5 h-3.5 text-[#46464D]" />
-                <span className="hidden sm:inline">Buscar código o prenda</span>
-                <kbd className="hidden lg:inline-block sr-mono px-1.5 py-0.5 text-[10px] border border-[#EAE7E3] bg-white text-[#6E6E77] rounded-[3px]">
-                  ⌘K
-                </kbd>
-              </button>
+          {/* Columna central (logo centrado ópticamente en px reales) */}
+          <div className="justify-self-center">
+            <Link
+              href={cliente ? '/tienda' : '/tienda/ingresar'}
+              aria-label="Mibi Mayorista"
+              className="block focus:outline-none"
+            >
+              <img
+                src="/mibi-logo-pink.png"
+                alt="Mibi"
+                className="h-[20px] lg:h-[22px] w-auto block"
+              />
+            </Link>
+          </div>
 
-              <Link
-                href="/tienda/mi-cuenta"
-                className="hidden sm:flex h-9 px-3 border border-[#EAE7E3] bg-white hover:border-[#111113] rounded-[3px] items-center gap-2 text-[12px] text-[#111113] max-w-[200px] transition-colors"
-                title={cliente.razonSocial}
-              >
-                <span className="truncate font-semibold">{cliente.nombreFantasia}</span>
-                {descuentoCliente > 0 && (
-                  <span className="sr-mono shrink-0 bg-[#F4B6CE] text-[#111113] px-1.5 py-0.5 text-[10px] font-semibold rounded-[3px]">
-                    -{descuentoCliente}%
-                  </span>
-                )}
-              </Link>
+          {/* Columna derecha */}
+          <div className="justify-self-end flex items-center">
+            {cliente ? (
+              <>
+                <div className="hidden lg:flex items-center gap-6 text-[12px] font-normal">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !searchOpen;
+                      setSearchOpen(next);
+                      if (next) {
+                        window.setTimeout(() => searchInputRef.current?.focus(), 20);
+                      }
+                    }}
+                    className="text-[#525252] hover:text-[#111111] transition-colors duration-200"
+                  >
+                    {searchOpen ? 'Cerrar' : 'Buscar'}
+                  </button>
 
-              <button
-                type="button"
-                onClick={(e) => cart.openDrawer(e.currentTarget)}
-                aria-label="Abrir Order Sheet de compra mayorista"
-                className="h-9 pl-3 pr-1.5 bg-[#111113] hover:bg-[#27272B] text-white rounded-[3px] flex items-center gap-2 text-[12px] font-semibold transition-colors"
-              >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Order Sheet</span>
-                <span className="sr-mono bg-[#F4B6CE] text-[#111113] px-2 py-0.5 text-[11px] font-semibold rounded-[3px]">
-                  {cart.hydrated ? summary.totalUnidades : 0} u. ·{' '}
-                  {formatARSCompacto(cart.hydrated ? summary.baseImponible : 0)}
-                </span>
-              </button>
+                  <Link
+                    href="/tienda/mi-cuenta"
+                    className="flex items-center text-[#111111] hover:text-[#525252] transition-colors duration-200"
+                    title={cliente.razonSocial}
+                  >
+                    <span className="max-w-[170px] truncate">{cliente.nombreFantasia}</span>
+                    {descuentoCliente > 0 && (
+                      <span className="text-[#767676] ml-1.5 mibi-tabular">
+                        -{descuentoCliente}%
+                      </span>
+                    )}
+                  </Link>
 
-              <button
-                type="button"
-                onClick={handleSignOut}
-                disabled={signingOut}
-                aria-label="Cerrar sesión"
-                title="Cerrar sesión"
-                className="h-9 w-9 border border-[#EAE7E3] hover:border-[#111113] bg-white rounded-[3px] inline-flex items-center justify-center text-[#46464D] hover:text-[#111113] transition-colors"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3">
-              <span className="hidden sm:inline sr-eyebrow text-[#46464D]">
-                Portal Exclusivo Mayorista
-              </span>
+                  <button
+                    type="button"
+                    onClick={(e) => cart.openDrawer(e.currentTarget)}
+                    aria-label="Abrir bolsa mayorista"
+                    className="text-[12px] font-normal mibi-tabular text-[#111111] hover:text-[#525252] transition-colors duration-200"
+                  >
+                    Bolsa ({cart.hydrated ? summary.totalUnidades : 0})
+                  </button>
+                </div>
+
+                <div className="flex lg:hidden items-center gap-4 text-[12px] font-normal">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !searchOpen;
+                      setSearchOpen(next);
+                      if (next) {
+                        window.setTimeout(() => searchInputRef.current?.focus(), 20);
+                      }
+                    }}
+                    className="min-h-[44px] flex items-center text-[#111111]"
+                  >
+                    {searchOpen ? 'Cerrar' : 'Buscar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => cart.openDrawer(e.currentTarget)}
+                    aria-label="Abrir bolsa mayorista"
+                    className="min-h-[44px] flex items-center mibi-tabular text-[#111111]"
+                  >
+                    Bolsa ({cart.hydrated ? summary.totalUnidades : 0})
+                  </button>
+                </div>
+              </>
+            ) : (
               <a
                 href={waUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-1.5 rounded-[3px] border border-[#111113] bg-white hover:bg-[#FDF2F7] text-[12px] font-semibold text-[#111113] transition-colors"
+                className="text-[12px] font-normal text-[#111111] underline underline-offset-4"
               >
-                Asesoramiento comercial
+                WhatsApp
               </a>
-            </div>
-          )}
-        </div>
-
-        {/* Navegación móvil */}
-        {cliente && (
-          <div className="md:hidden bg-white px-4 h-10 flex items-center justify-between gap-2 overflow-x-auto border-t border-[#EAE7E3]">
-            <div className="flex items-center gap-4">
-              {navLinks.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`relative py-2 text-[12px] whitespace-nowrap font-semibold ${
-                    item.active ? 'text-[#111113]' : 'text-[#46464D]'
-                  }`}
-                >
-                  {item.label}
-                  {item.active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-[2px] bg-[#F4B6CE]"
-                    />
-                  )}
-                </Link>
-              ))}
-            </div>
-            {descuentoCliente > 0 && (
-              <span className="sr-mono shrink-0 bg-[#F4B6CE] text-[#111113] px-2 py-0.5 text-[10px] font-semibold rounded-[3px]">
-                -{descuentoCliente}%
-              </span>
             )}
           </div>
-        )}
-
-        {/* Signature Detail #1: Live MOQ Telemetry Rail (2px) */}
-        {cliente && (
-          <>
-            <div
-              role="progressbar"
-              aria-label="Progreso de compra mínima mayorista"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={cart.hydrated ? minMontoPct : 0}
-              className="w-full h-[2px] bg-[#EAE7E3] overflow-hidden"
-            >
-              <div
-                className={`h-full transition-[width,background-color] duration-500 ease-out ${
-                  cumpleMoqCompleto ? 'bg-[#14532D]' : 'bg-[#F4B6CE]'
-                }`}
-                style={{ width: `${cart.hydrated ? minMontoPct : 0}%` }}
-              />
-            </div>
-
-            {cart.hydrated && summary.totalUnidades > 0 && (
-              <button
-                type="button"
-                onClick={(e) => cart.openDrawer(e.currentTarget)}
-                className={`w-full border-t border-[#EAE7E3] text-left transition-colors ${
-                  cumpleMoqCompleto
-                    ? 'bg-[#ECFDF5] hover:bg-[#ECFDF5]'
-                    : 'bg-[#FDF2F7] hover:bg-[#F4B6CE]/25'
-                }`}
-              >
-                <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-7 flex items-center justify-between gap-4 sr-mono text-[11px]">
-                  <span
-                    className={`truncate font-medium ${
-                      cumpleMoqCompleto ? 'text-[#14532D]' : 'text-[#111113]'
-                    }`}
-                  >
-                    {cumpleMoqCompleto
-                      ? `MOQ cumplido · ${summary.totalUnidades} u. · ${formatARS(summary.baseImponible)} netos`
-                      : `MOQ ${minMontoPct}% · Faltan ${formatARS(faltanteMinimo)} neto${
-                          faltanteUnidades > 0 ? ` (${faltanteUnidades} u.)` : ''
-                        }`}
-                  </span>
-                  <span className="shrink-0 font-semibold text-[#111113] inline-flex items-center gap-1">
-                    <span>Ver Order Sheet</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </span>
-                </div>
-              </button>
-            )}
-          </>
-        )}
+        </div>
       </header>
 
-      {/* Command Bar (/ o ⌘K) */}
-      {searchOpen && cliente && (
+      {/* Menú Móvil Desplegable (Drawer izquierdo plano) */}
+      {mobileMenuOpen && cliente && (
         <div
-          className="mibi-no-print fixed inset-0 z-50 bg-[#111113]/35 backdrop-blur-[2px] flex items-start justify-center pt-14 px-4"
-          onClick={() => setSearchOpen(false)}
+          className="mibi-no-print fixed inset-0 z-50 lg:hidden flex bg-black/25"
+          onClick={() => setMobileMenuOpen(false)}
         >
+          <div
+            ref={mobileMenuRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menú principal"
+            className="w-full max-w-[320px] h-full bg-white border-r border-[#E6E6E6] flex flex-col justify-between p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <div className="flex items-center justify-between pb-6 border-b border-[#E6E6E6]">
+                <img src="/mibi-logo-pink.png" alt="Mibi" className="h-5 w-auto block" />
+                <button
+                  ref={mobileMenuCloseRef}
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="text-[12px] font-normal text-[#525252] hover:text-[#111111]"
+                >
+                  Cerrar
+                </button>
+              </div>
+
+              <nav aria-label="Menú móvil" className="mt-2 divide-y divide-[#F0F0F0]">
+                <Link
+                  href="/tienda"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="py-4 text-[14px] font-normal text-[#111111] block"
+                >
+                  Colección
+                </Link>
+                <Link
+                  href="/tienda/pedido-rapido"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="py-4 text-[14px] font-normal text-[#111111] block"
+                >
+                  Pedido rápido
+                </Link>
+                <Link
+                  href="/tienda/mi-cuenta"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="py-4 text-[14px] font-normal text-[#111111] block"
+                >
+                  Mis pedidos
+                </Link>
+                <Link
+                  href="/tienda/mi-cuenta?tab=datos"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="py-4 text-[14px] font-normal text-[#111111] block"
+                >
+                  Datos comerciales
+                </Link>
+              </nav>
+            </div>
+
+            <div className="pt-6 border-t border-[#E6E6E6] space-y-2 text-[12px] font-normal text-[#525252]">
+              <p className="text-[#111111]">{cliente.nombreFantasia}</p>
+              {descuentoCliente > 0 && (
+                <p className="mibi-tabular">Bonificación -{descuentoCliente}%</p>
+              )}
+              <p>
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4 hover:text-[#111111]"
+                >
+                  WhatsApp 11-5606-9384
+                </a>
+              </p>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="pt-2 text-[#111111] underline underline-offset-4"
+              >
+                {signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Buscador Editorial Desplegable debajo del Header */}
+      {searchOpen && cliente && (
+        <>
+          <div
+            className="mibi-no-print fixed inset-0 top-14 z-30 bg-black/20"
+            onClick={() => setSearchOpen(false)}
+          />
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Command Bar mayorista"
-            className="sr-zoom-fade w-full max-w-[700px] bg-white border border-[#111113] rounded-[4px] overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            aria-label="Buscador de colección"
+            className="mibi-no-print fixed inset-x-0 top-14 z-40 bg-white border-b border-[#111111]"
           >
-            <div className="flex items-center border-b border-[#EAE7E3] bg-[#FBF9F7] px-4">
-              <Search className="w-4 h-4 text-[#111113] shrink-0" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={handleSearchKeyDown}
-                placeholder="Buscar código exacto (ej. 6504), prenda, rubro o talle..."
-                className="w-full h-12 px-3 bg-transparent text-[13px] text-[#111113] placeholder:text-[#6E6E77] focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setSearchOpen(false)}
-                aria-label="Cerrar buscador"
-                className="p-1.5 rounded-[3px] text-[#46464D] hover:text-[#111113] hover:bg-[#FDF2F7] transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-6">
+              <div className="flex items-center gap-4 border-b border-[#111111]">
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Buscar por nombre, código o rubro..."
+                  className="w-full h-11 bg-transparent text-[14px] font-normal text-[#111111] placeholder:text-[#767676] focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    className="shrink-0 text-[12px] font-normal text-[#767676] hover:text-[#111111]"
+                  >
+                    Limpiar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(false)}
+                  className="shrink-0 text-[12px] font-normal text-[#111111] hover:text-[#525252]"
+                >
+                  Cerrar
+                </button>
+              </div>
 
-            <div className="max-h-[420px] overflow-y-auto divide-y divide-[#EAE7E3]">
-              {searchResults.length === 0 ? (
-                <div className="px-4 py-10 text-center text-[13px] text-[#6E6E77]">
-                  No encontramos prendas para &ldquo;{searchQuery}&rdquo;.
-                </div>
-              ) : (
-                searchResults.map((prod, idx) => {
-                  const variantesActivas = prod.variantes.filter((v) => v.activo);
-                  const stockTotal = variantesActivas.reduce(
-                    (acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado),
-                    0
-                  );
-                  const active = idx === searchActiveIdx;
-                  const netCliente = calcularNetoBonificado(prod.precioNeto, descuentoCliente);
-                  return (
-                    <div
-                      key={prod.idGrupo}
-                      className={`flex items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
-                        active ? 'bg-[#FDF2F7]' : 'hover:bg-[#FBF9F7]'
-                      }`}
-                    >
-                      <Link
-                        href={`/tienda/producto/${prod.slug}`}
-                        onClick={() => {
-                          setSearchOpen(false);
-                          setSearchQuery('');
-                        }}
-                        className="flex items-center gap-3 min-w-0 flex-1"
-                      >
-                        <div className="w-10 h-12 bg-[#FBF9F7] border border-[#EAE7E3] rounded-[3px] shrink-0 overflow-hidden flex items-center justify-center">
-                          {prod.imagenes[0]?.url ? (
-                            <img
-                              src={prod.imagenes[0].url}
-                              alt={prod.nombre}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <span className="sr-mono text-[10px] text-[#6E6E77]">
-                              {prod.idGrupo}
-                            </span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="sr-mono text-[10px] uppercase tracking-[0.06em] text-[#6E6E77]">
-                            {labelRubro(prod.rubro)} · {prod.idGrupo}
-                          </p>
-                          <p className="text-[13px] font-medium text-[#111113] truncate">
-                            {prod.nombre}
-                          </p>
-                          <p className="sr-mono text-[11px] text-[#46464D]">
-                            {stockTotal > 0 ? `${stockTotal} u. en stock` : 'Agotado'} ·{' '}
-                            {formatARS(netCliente)} neto
-                          </p>
-                        </div>
-                      </Link>
-
+              {!searchQuery.trim() ? (
+                <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[#767676]">
+                  <span>Sugerencias:</span>
+                  {SUGGESTED_CATEGORIES.map((cat, idx) => (
+                    <React.Fragment key={cat}>
+                      {idx > 0 && <span aria-hidden="true">·</span>}
                       <button
                         type="button"
-                        disabled={stockTotal <= 0}
-                        onClick={(ev) => handleAddQuickCurveFromSearch(ev, prod)}
-                        className="shrink-0 h-8 px-2.5 rounded-[3px] bg-[#F4B6CE] hover:bg-[#ECA2BF] disabled:bg-[#EAE7E3] disabled:text-[#6E6E77] text-[#111113] sr-mono text-[11px] font-semibold transition-colors"
+                        onClick={() => {
+                          setSearchQuery(cat);
+                          searchInputRef.current?.focus();
+                        }}
+                        className="text-[#111111] hover:underline underline-offset-4"
                       >
-                        + Curva
+                        {cat}
                       </button>
-                    </div>
-                  );
-                })
+                    </React.Fragment>
+                  ))}
+                </div>
+              ) : searchResults.length === 0 ? (
+                <p className="mt-6 text-[13px] text-[#525252]">
+                  Sin coincidencias para &ldquo;{searchQuery}&rdquo;. Probá con otro código o nombre.
+                </p>
+              ) : (
+                <div className="max-h-[60vh] overflow-y-auto mt-4 divide-y divide-[#F0F0F0]">
+                  {searchResults.map((prod, idx) => {
+                    const variantesActivas = prod.variantes.filter((v) => v.activo);
+                    const stockTotal = variantesActivas.reduce(
+                      (acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado),
+                      0
+                    );
+                    const active = idx === searchActiveIdx;
+                    const netCliente = calcularNetoBonificado(prod.precioNeto, descuentoCliente);
+                    const codigos = variantesActivas.map((v) => v.codigo).join('/') || prod.idGrupo;
+
+                    return (
+                      <div
+                        key={prod.idGrupo}
+                        className={`py-3 flex items-center justify-between gap-4 transition-colors ${
+                          active ? 'bg-[#FBF6F8]' : ''
+                        }`}
+                      >
+                        <Link
+                          href={`/tienda/producto/${prod.slug}`}
+                          onClick={() => {
+                            setSearchOpen(false);
+                            setSearchQuery('');
+                          }}
+                          className="flex items-center gap-4 min-w-0 flex-1"
+                        >
+                          <div className="w-[44px] h-[55px] bg-[#F7F6F4] shrink-0 overflow-hidden flex items-center justify-center">
+                            {prod.imagenes[0]?.url ? (
+                              <img
+                                src={prod.imagenes[0].url}
+                                alt={prod.nombre}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="mibi-serif text-[12px] text-[#767676]">Mibi</span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-normal text-[#111111] truncate">
+                              {prod.nombre}
+                            </p>
+                            <p className="text-[11px] font-normal text-[#767676] mibi-tabular truncate">
+                              {codigos} · {labelRubro(prod.rubro)}
+                            </p>
+                          </div>
+                        </Link>
+
+                        <div className="flex items-center gap-5 shrink-0">
+                          <span className="text-[13px] font-normal text-[#111111] mibi-tabular">
+                            {formatARS(netCliente)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={stockTotal <= 0}
+                            onClick={() => handleAddQuickCurveFromSearch(prod)}
+                            className="text-[11px] uppercase tracking-[0.06em] text-[#111111] underline underline-offset-4 hover:text-[#525252] disabled:text-[#9A9A9A] disabled:no-underline disabled:cursor-not-allowed"
+                          >
+                            + Curva
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
-
-            <div className="px-4 py-2 bg-[#FBF9F7] border-t border-[#EAE7E3] flex items-center justify-between sr-mono text-[10px] text-[#6E6E77]">
-              <span>↑↓ navegar · Enter abrir ficha · + Curva suma sin salir</span>
-              <span>ESC cerrar</span>
-            </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* Contenido principal */}
       <main className="flex-1 bg-white">{children}</main>
 
-      {/* Micro-aviso flotante discreto en esquina inferior */}
+      {/* Notificación silenciosa al sumar artículos */}
       {cart.floatingNotice && cliente && !cart.drawerOpen && (
-        <div className="mibi-no-print fixed bottom-5 right-5 z-40">
+        <div className="mibi-no-print fixed bottom-5 right-5 z-40 bg-[#111111] text-white px-4 py-3 text-[12px] font-normal flex items-center gap-4">
+          <span className="mibi-tabular">{cart.floatingNotice.text}</span>
           <button
-            key={cart.floatingNotice.key}
             type="button"
             onClick={() => {
               cart.dismissFloatingNotice();
               cart.openDrawer();
             }}
-            className="sr-toast-in flex items-center gap-2.5 pl-3 pr-4 py-2.5 rounded-[3px] bg-[#111113] text-white border border-[#111113] text-[12px] font-semibold hover:bg-[#27272B] transition-colors"
+            className="underline underline-offset-4 hover:text-[#F4B6CE] transition-colors duration-200"
           >
-            <span className="w-5 h-5 rounded-[3px] bg-[#F4B6CE] text-[#111113] inline-flex items-center justify-center">
-              <Check className="w-3 h-3" />
-            </span>
-            <span className="sr-mono text-[11px]">{cart.floatingNotice.text}</span>
+            Ver bolsa
           </button>
         </div>
       )}
 
-      {/* Impresión limpia en papel blanco cuando se imprime presupuesto desde catálogo/drawer */}
+      {/* Hoja imprimible limpia para presupuestos fuera de /tienda/pedido-rapido */}
       {showGlobalPrintBudget && cliente && (
-        <div className="mibi-print-only max-w-[900px] mx-auto p-6 text-black bg-white">
-          <div className="border-b border-black pb-4 mb-4 flex justify-between items-start">
+        <div className="mibi-print-only max-w-[900px] mx-auto p-6 text-[#111111] bg-white">
+          <div className="border-b border-[#111111] pb-4 mb-4 flex justify-between items-start">
             <div>
-              <h2 className="text-[18px] font-bold">Presupuesto Mayorista · MIBI Kids</h2>
+              <h2 className="mibi-serif text-[24px] font-normal">Presupuesto Mayorista Mibi</h2>
               <p className="text-[12px]">
                 Comercio: {cliente.razonSocial} ({cliente.nombreFantasia}) · CUIT {cliente.cuit}
               </p>
             </div>
-            <div className="text-right text-[12px] sr-mono">
+            <div className="text-right text-[12px] mibi-tabular">
               <p>Unidades: {summary.totalUnidades}</p>
               <p>Total c/ IVA: {formatARS(summary.totalFacturado)}</p>
             </div>
           </div>
           <table className="w-full text-left border-collapse text-[12px]">
             <thead>
-              <tr className="border-b border-black">
-                <th className="py-2">Cód.</th>
-                <th className="py-2">Artículo</th>
-                <th className="py-2">Desglose</th>
-                <th className="py-2 text-right">Unid.</th>
-                <th className="py-2 text-right">Subtotal neto</th>
+              <tr className="border-b border-[#111111]">
+                <th className="py-2 font-normal">Código</th>
+                <th className="py-2 font-normal">Artículo</th>
+                <th className="py-2 font-normal">Talles</th>
+                <th className="py-2 text-right font-normal">Unid.</th>
+                <th className="py-2 text-right font-normal">Subtotal neto</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-300">
+            <tbody className="divide-y divide-[#E6E6E6]">
               {groupedItems.map((g) => (
                 <tr key={g.idGrupo}>
-                  <td className="py-2 sr-mono">{g.idGrupo}</td>
+                  <td className="py-2 mibi-tabular">{g.idGrupo}</td>
                   <td className="py-2">{g.nombre}</td>
-                  <td className="py-2 sr-mono">
-                    {g.lineas.map((l) => `${l.etiqueta}:${l.cantidad}`).join(' · ')}
+                  <td className="py-2 mibi-tabular">
+                    {g.lineas.map((l) => `${l.etiqueta}: ${l.cantidad}`).join(' · ')}
                   </td>
-                  <td className="py-2 text-right sr-mono">{g.totalUnidades}</td>
-                  <td className="py-2 text-right sr-mono">{formatARS(g.subtotalNeto)}</td>
+                  <td className="py-2 text-right mibi-tabular">{g.totalUnidades}</td>
+                  <td className="py-2 text-right mibi-tabular">{formatARS(g.subtotalNeto)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <div className="mt-4 pt-3 border-t border-black text-right text-[12px] sr-mono space-y-1">
+          <div className="mt-4 pt-3 border-t border-[#111111] text-right text-[12px] mibi-tabular space-y-1">
             <p>Subtotal neto: {formatARS(summary.subtotalNeto)}</p>
             {summary.descuentoPorc > 0 && (
               <p>Bonificación (-{summary.descuentoPorc}%): -{formatARS(summary.montoDescuento)}</p>
             )}
             <p>Base imponible: {formatARS(summary.baseImponible)}</p>
             <p>IVA 21%: {formatARS(summary.iva21)}</p>
-            <p className="text-[14px] font-bold">Total Final (Factura A): {formatARS(summary.totalFacturado)}</p>
+            <p className="text-[14px] font-medium">
+              Total final (Factura A): {formatARS(summary.totalFacturado)}
+            </p>
           </div>
         </div>
       )}
 
-      {/* Order Sheet Drawer Agrupado por Modelo */}
+      {/* Bolsa Lateral (Drawer Agrupado por Modelo) */}
       {cart.drawerOpen && cliente && (
         <div
-          className="mibi-no-print fixed inset-0 z-50 bg-[#111113]/35 backdrop-blur-[2px] flex justify-end"
+          className="mibi-no-print fixed inset-0 z-50 bg-black/25 transition-opacity duration-200 flex justify-end"
           onClick={() => cart.closeDrawer()}
         >
           <div
             ref={drawerRef}
             role="dialog"
             aria-modal="true"
-            aria-label="Order Sheet Mayorista"
-            className="sr-drawer-in w-full max-w-[520px] h-full bg-white border-l border-[#EAE7E3] rounded-none flex flex-col overflow-hidden"
+            aria-label="Bolsa mayorista"
+            className="ml-auto w-full max-w-[460px] h-full bg-white border-l border-[#E6E6E6] flex flex-col transition-transform duration-300 ease-out"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header Drawer */}
-            <div className="px-6 py-4 bg-[#FDF2F7] border-b border-[#EAE7E3] flex items-center justify-between">
-              <div>
-                <p className="sr-eyebrow text-[#46464D]">Order Sheet · {cliente.nombreFantasia}</p>
-                <h2 className="text-[18px] font-semibold text-[#111113] sr-tabular">
-                  Hoja de Pedido ({groupedItems.length} modelos · {summary.totalUnidades} u.)
-                </h2>
-              </div>
+            {/* Cabecera */}
+            <div className="px-6 py-5 border-b border-[#E6E6E6] flex items-center justify-between">
+              <h2 className="text-[13px] font-normal text-[#111111] mibi-tabular">
+                Bolsa ({summary.totalUnidades}{' '}
+                {summary.totalUnidades === 1 ? 'unidad' : 'unidades'})
+              </h2>
               <button
                 ref={drawerCloseBtnRef}
                 type="button"
                 onClick={() => cart.closeDrawer()}
-                aria-label="Cerrar Order Sheet"
-                className="w-9 h-9 bg-white border border-[#EAE7E3] hover:border-[#111113] rounded-[3px] inline-flex items-center justify-center text-[#111113] transition-colors"
+                className="text-[12px] font-normal text-[#525252] hover:text-[#111111]"
               >
-                <X className="w-4 h-4" />
+                Cerrar
               </button>
             </div>
 
-            {/* Telemetría MOQ */}
-            <div className="px-6 py-3 bg-[#FBF9F7] border-b border-[#EAE7E3]">
-              <div className="flex items-center justify-between sr-mono text-[11px] mb-1.5">
-                <span className={cumpleMoqCompleto ? 'text-[#14532D] font-semibold' : 'text-[#111113]'}>
-                  {cumpleMoqCompleto
-                    ? 'MOQ cumplido · Listo para confirmar'
-                    : `MOQ: faltan ${formatARS(faltanteMinimo)} neto${
-                        faltanteUnidades > 0 ? ` (${faltanteUnidades} u.)` : ''
-                      }`}
-                </span>
-                <span className="font-semibold text-[#111113]">{minMontoPct}%</span>
-              </div>
-              <div className="w-full h-1.5 bg-[#EAE7E3] overflow-hidden">
-                <div
-                  className={`h-full transition-[width,background-color] duration-500 ease-out ${
-                    cumpleMoqCompleto ? 'bg-[#14532D]' : 'bg-[#F4B6CE]'
-                  }`}
-                  style={{ width: `${minMontoPct}%` }}
-                />
-              </div>
-            </div>
-
-            {validacion && validacion.ajustesStock.length > 0 && (
-              <div className="mx-6 mt-3 p-3.5 rounded-[4px] border border-[#854D0E]/30 bg-[#FEFCE8] text-[#111113] text-[12px]">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-[#854D0E] shrink-0 mt-0.5" />
-                  <div className="flex-1">
-                    <p className="font-semibold">Ajuste por disponibilidad real en depósito:</p>
-                    <ul className="mt-1 space-y-0.5 sr-mono text-[11px] text-[#46464D]">
-                      {validacion.ajustesStock.map((aj) => (
-                        <li key={aj.codigo}>
-                          {aj.nombreProducto} ({aj.etiqueta}): pedido {aj.solicitado}, disp.{' '}
-                          {aj.disponible} u.
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      onClick={handleAjustarStock}
-                      className="mt-2 px-3 py-1.5 bg-[#111113] text-white sr-mono text-[11px] font-semibold rounded-[3px]"
-                    >
-                      Ajustar al stock disponible
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Lista agrupada por modelo (idGrupo) */}
-            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
-              {groupedItems.length === 0 ? (
-                <div className="py-12 px-6 rounded-[4px] border border-[#EAE7E3] bg-[#FBF9F7] text-center space-y-3">
-                  <p className="text-[14px] font-semibold text-[#111113]">
-                    Tu Order Sheet está vacío.
-                  </p>
-                  <p className="text-[12px] text-[#46464D]">
-                    Cargá curvas directo desde la Colección o ingresá talles en el modo Line Sheet.
-                  </p>
-                  <Link
-                    href="/tienda/pedido-rapido"
-                    onClick={() => cart.closeDrawer()}
-                    className="sr-btn-pink inline-flex text-[12px]"
+            {/* Cuerpo scrolleable */}
+            <div className="flex-1 overflow-y-auto px-6">
+              {validacion && validacion.ajustesStock.length > 0 && (
+                <div className="my-4 p-4 bg-[#FDF5F5] border border-[#E6E6E6] text-[12px] text-[#111111] space-y-2">
+                  <p>Disponibilidad actualizada en depósito:</p>
+                  <ul className="space-y-0.5 text-[#525252] mibi-tabular">
+                    {validacion.ajustesStock.map((aj) => (
+                      <li key={aj.codigo}>
+                        {aj.nombreProducto} ({aj.etiqueta}): pedido {aj.solicitado}, disponible{' '}
+                        {aj.disponible} u.
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    onClick={handleAjustarStock}
+                    className="text-[12px] text-[#111111] underline underline-offset-4"
                   >
-                    Ir al Line Sheet completo
-                  </Link>
+                    Ajustar al stock disponible
+                  </button>
+                </div>
+              )}
+
+              {groupedItems.length === 0 ? (
+                <div className="py-20 text-center space-y-3">
+                  <p className="text-[13px] font-normal text-[#525252]">Tu bolsa está vacía.</p>
+                  <button
+                    type="button"
+                    onClick={() => cart.closeDrawer()}
+                    className="text-[12px] font-normal text-[#111111] underline underline-offset-4"
+                  >
+                    Explorar colección
+                  </button>
                 </div>
               ) : (
-                groupedItems.map((group) => (
-                  <div
-                    key={group.idGrupo}
-                    className="p-3.5 rounded-[4px] border border-[#EAE7E3] bg-white space-y-2.5"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-[52px] h-[65px] rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7] shrink-0 overflow-hidden flex items-center justify-center">
-                        {group.img ? (
-                          <img
-                            src={group.img}
-                            alt={group.nombre}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="sr-mono text-[10px] text-[#6E6E77]">{group.idGrupo}</span>
-                        )}
-                      </div>
+                <>
+                  <div className="divide-y divide-[#E6E6E6]">
+                    {groupedItems.map((group) => (
+                      <div key={group.idGrupo} className="py-5 flex gap-4">
+                        <div className="w-[56px] h-[70px] bg-[#F7F6F4] shrink-0 overflow-hidden flex items-center justify-center">
+                          {group.img ? (
+                            <img
+                              src={group.img}
+                              alt={group.nombre}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="mibi-serif text-[13px] text-[#767676]">Mibi</span>
+                          )}
+                        </div>
 
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="sr-mono text-[10px] uppercase tracking-[0.06em] text-[#6E6E77]">
-                              {group.rubro ? `${labelRubro(group.rubro)} · ` : ''}
-                              {group.idGrupo}
-                            </p>
-                            <p className="text-[13px] font-medium text-[#111113] truncate">
-                              {group.nombre}
-                            </p>
-                            <p className="sr-mono text-[11px] text-[#46464D]">
-                              {formatARS(group.precioUnitarioNeto)} neto c/u
-                            </p>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-baseline justify-between gap-3">
+                            {group.slug ? (
+                              <Link
+                                href={`/tienda/producto/${group.slug}`}
+                                onClick={() => cart.closeDrawer()}
+                                className="text-[13px] font-normal text-[#111111] truncate hover:underline underline-offset-4"
+                              >
+                                {group.nombre}
+                              </Link>
+                            ) : (
+                              <span className="text-[13px] font-normal text-[#111111] truncate">
+                                {group.nombre}
+                              </span>
+                            )}
+                            <span className="text-[13px] font-normal text-[#111111] mibi-tabular shrink-0">
+                              {formatARS(group.subtotalNeto)}
+                            </span>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <p className="text-[11px] text-[#767676] mibi-tabular mt-0.5">
+                            {formatARS(group.precioUnitarioNeto)} c/u
+                          </p>
+
+                          <div className="mt-3 space-y-2">
+                            {group.lineas.map((ln) => (
+                              <div
+                                key={ln.codigo}
+                                className="flex items-center justify-between text-[12px]"
+                              >
+                                <span className="text-[#525252] mibi-tabular">
+                                  {ln.etiqueta} · {ln.codigo}
+                                </span>
+
+                                <div className="flex items-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => cart.setQty(ln.codigo, ln.cantidad - 1)}
+                                    aria-label={`Restar ${ln.etiqueta}`}
+                                    className="w-7 h-7 flex items-center justify-center text-[#111111] hover:bg-[#F7F6F4]"
+                                  >
+                                    −
+                                  </button>
+                                  <span className="w-7 text-center text-[12px] text-[#111111] mibi-tabular">
+                                    {ln.cantidad}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={ln.disponible > 0 && ln.cantidad >= ln.disponible}
+                                    onClick={() =>
+                                      cart.setQty(
+                                        ln.codigo,
+                                        ln.disponible > 0
+                                          ? Math.min(ln.disponible, ln.cantidad + 1)
+                                          : ln.cantidad + 1
+                                      )
+                                    }
+                                    aria-label={`Sumar ${ln.etiqueta}`}
+                                    className="w-7 h-7 flex items-center justify-center text-[#111111] hover:bg-[#F7F6F4] disabled:text-[#9A9A9A]"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="mt-3 flex items-center gap-4 text-[11px] text-[#767676]">
                             <button
                               type="button"
                               onClick={() => handleDuplicateGroupCurve(group)}
-                              title="Duplicar curva del modelo respetando stock"
                               aria-label={`Duplicar curva ${group.nombre}`}
-                              className="h-7 px-2 rounded-[3px] border border-[#EAE7E3] bg-[#FDF2F7] hover:bg-[#F4B6CE] text-[#111113] sr-mono text-[11px] font-semibold transition-colors"
+                              className="hover:text-[#111111] underline underline-offset-4"
                             >
-                              ×2
+                              ×2 curva
                             </button>
                             <button
                               type="button"
                               onClick={() => handleRemoveGroup(group)}
                               aria-label={`Quitar ${group.nombre}`}
-                              className="w-7 h-7 rounded-[3px] border border-[#EAE7E3] hover:border-[#B91C1C] text-[#6E6E77] hover:text-[#B91C1C] inline-flex items-center justify-center transition-colors"
+                              className="hover:text-[#111111] underline underline-offset-4"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              Quitar
                             </button>
                           </div>
-                        </div>
-
-                        <div className="mt-2 flex items-center justify-between sr-mono text-[11px]">
-                          <span className="text-[#46464D]">{group.totalUnidades} u. en línea</span>
-                          <span className="font-semibold text-[#111113]">
-                            {formatARS(group.subtotalNeto)}
-                          </span>
                         </div>
                       </div>
+                    ))}
+                  </div>
+
+                  <div className="py-5 border-t border-[#E6E6E6] space-y-4">
+                    <div>
+                      <label
+                        htmlFor="mibi-cart-obs"
+                        className="block text-[11px] uppercase tracking-[0.06em] text-[#767676] mb-1"
+                      >
+                        Observaciones del pedido
+                      </label>
+                      <textarea
+                        id="mibi-cart-obs"
+                        rows={2}
+                        value={cart.observaciones}
+                        onChange={(e) => cart.setObservaciones(e.target.value)}
+                        placeholder="Indicaciones para armado o transporte..."
+                        className="w-full py-2 bg-transparent border-b border-[#D4D4D4] focus:border-[#111111] text-[12px] text-[#111111] placeholder:text-[#767676] focus:outline-none resize-none"
+                      />
                     </div>
 
-                    {/* Steppers por talle en línea */}
-                    <div className="pt-2.5 border-t border-[#EAE7E3] flex flex-wrap gap-2">
-                      {group.lineas.map((ln) => (
-                        <div
-                          key={ln.codigo}
-                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7]"
+                    <div className="text-[11px]">
+                      {!confirmClearOpen ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearOpen(true)}
+                          className="text-[#767676] hover:text-[#111111] underline underline-offset-4"
                         >
-                          <span className="sr-mono text-[11px] font-semibold text-[#111113]">
-                            {ln.etiqueta}
-                          </span>
-                          <span className="sr-mono text-[10px] text-[#6E6E77]">{ln.codigo}</span>
-                          <div className="inline-flex items-center border border-[#EAE7E3] bg-white rounded-[3px] overflow-hidden ml-1">
-                            <button
-                              type="button"
-                              onClick={() => cart.setQty(ln.codigo, ln.cantidad - 1)}
-                              aria-label={`Restar ${ln.etiqueta}`}
-                              className="w-6 h-6 inline-flex items-center justify-center hover:bg-[#FDF2F7] text-[#111113]"
-                            >
-                              <Minus className="w-2.5 h-2.5" />
-                            </button>
-                            <span className="sr-mono w-7 text-center text-[11px] font-semibold text-[#111113]">
-                              {ln.cantidad}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                cart.setQty(
-                                  ln.codigo,
-                                  ln.disponible > 0
-                                    ? Math.min(ln.disponible, ln.cantidad + 1)
-                                    : ln.cantidad + 1
-                                )
-                              }
-                              disabled={ln.disponible > 0 && ln.cantidad >= ln.disponible}
-                              aria-label={`Sumar ${ln.etiqueta}`}
-                              className="w-6 h-6 inline-flex items-center justify-center hover:bg-[#FDF2F7] text-[#111113] disabled:opacity-40"
-                            >
-                              <Plus className="w-2.5 h-2.5" />
-                            </button>
-                          </div>
+                          Vaciar bolsa
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-2 text-[#111111]">
+                          <span>¿Vaciar toda la bolsa?</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              cart.clearCart();
+                              setConfirmClearOpen(false);
+                            }}
+                            className="text-[#991B1B] underline underline-offset-4"
+                          >
+                            Sí, vaciar
+                          </button>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearOpen(false)}
+                            className="text-[#525252] underline underline-offset-4"
+                          >
+                            Cancelar
+                          </button>
                         </div>
-                      ))}
+                      )}
                     </div>
                   </div>
-                ))
+                </>
               )}
             </div>
 
-            {/* Liquidación & Pago */}
+            {/* Pie fijo */}
             {cart.items.length > 0 && (
-              <div className="bg-[#FBF9F7] border-t border-[#EAE7E3] px-6 py-4 space-y-3">
-                <div>
-                  <label className="sr-eyebrow text-[#46464D] block mb-1.5">
-                    Medio de pago mayorista
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setMetodoPago('QR_MODO')}
-                      className={`py-2 px-3 text-[12px] font-semibold rounded-[3px] border text-center transition-colors ${
-                        metodoPago === 'QR_MODO'
-                          ? 'bg-[#F4B6CE] text-[#111113] border-[#111113]'
-                          : 'bg-white text-[#46464D] border-[#EAE7E3] hover:border-[#111113]'
-                      }`}
-                    >
-                      QR / MODO
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMetodoPago('TARJETA')}
-                      className={`py-2 px-3 text-[12px] font-semibold rounded-[3px] border text-center transition-colors ${
-                        metodoPago === 'TARJETA'
-                          ? 'bg-[#F4B6CE] text-[#111113] border-[#111113]'
-                          : 'bg-white text-[#46464D] border-[#EAE7E3] hover:border-[#111113]'
-                      }`}
-                    >
-                      Tarjeta 1 pago
-                    </button>
-                    {cliente.permiteCuentaCorriente && (
-                      <button
-                        type="button"
-                        onClick={() => setMetodoPago('CUENTA_CORRIENTE')}
-                        className={`col-span-2 py-2 px-3 text-[12px] font-semibold rounded-[3px] border flex items-center justify-between transition-colors ${
-                          metodoPago === 'CUENTA_CORRIENTE'
-                            ? 'bg-[#F4B6CE] text-[#111113] border-[#111113]'
-                            : 'bg-white text-[#46464D] border-[#EAE7E3] hover:border-[#111113]'
-                        }`}
-                      >
-                        <span>Cuenta Corriente habilitada</span>
-                        {metodoPago === 'CUENTA_CORRIENTE' && <Check className="w-3.5 h-3.5" />}
-                      </button>
-                    )}
-                  </div>
-                </div>
+              <div className="px-6 py-5 border-t border-[#111111] bg-white">
+                <p
+                  className={`text-[11px] mibi-tabular mb-3 ${
+                    cumpleCompraMinima ? 'text-[#14532D]' : 'text-[#767676]'
+                  }`}
+                >
+                  {cumpleCompraMinima
+                    ? 'Compra mínima alcanzada'
+                    : !cumpleMinimoMonto
+                      ? `Compra mínima: faltan ${formatARS(faltanteMinimo)} neto`
+                      : `Compra mínima: faltan ${faltanteUnidades} unidades`}
+                </p>
 
-                {tramosQrEstimados > 1 && (
-                  <p className="sr-mono text-[11px] px-3 py-2 rounded-[3px] border border-[#F0D4E0] bg-[#FDF2F7] text-[#111113]">
-                    Pago dividido automáticamente en {tramosQrEstimados} tramos QR
-                  </p>
-                )}
-
-                <div>
-                  <input
-                    type="text"
-                    value={cart.observaciones}
-                    onChange={(e) => cart.setObservaciones(e.target.value)}
-                    placeholder="Nota para depósito o expreso (opcional)..."
-                    className="sr-input h-9 min-h-[36px] py-1.5 text-[12px]"
-                  />
-                </div>
-
-                <div className="space-y-1 sr-mono text-[12px] pt-1">
-                  <div className="flex justify-between text-[#46464D]">
+                <div className="space-y-1.5 text-[12px] font-normal mibi-tabular text-[#525252]">
+                  <div className="flex justify-between">
                     <span>Subtotal neto</span>
-                    <span>{formatARS(summary.subtotalNeto)}</span>
+                    <span className="text-[#111111]">{formatARS(summary.subtotalNeto)}</span>
                   </div>
                   {summary.descuentoPorc > 0 && (
-                    <div className="flex justify-between text-[#14532D] font-semibold">
+                    <div className="flex justify-between text-[#14532D]">
                       <span>Bonificación (-{summary.descuentoPorc}%)</span>
                       <span>-{formatARS(summary.montoDescuento)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between text-[#46464D]">
+                  <div className="flex justify-between">
                     <span>Base imponible</span>
-                    <span>{formatARS(summary.baseImponible)}</span>
+                    <span className="text-[#111111]">{formatARS(summary.baseImponible)}</span>
                   </div>
-                  <div className="flex justify-between text-[#46464D]">
-                    <span>IVA (21%)</span>
-                    <span>{formatARS(summary.iva21)}</span>
+                  <div className="flex justify-between">
+                    <span>IVA 21%</span>
+                    <span className="text-[#111111]">{formatARS(summary.iva21)}</span>
                   </div>
-                  <div className="flex justify-between text-[15px] font-semibold text-[#111113] pt-1.5 border-t border-[#EAE7E3]">
-                    <span>Total Final (Factura A)</span>
+                  <div className="pt-2.5 mt-2 border-t border-[#E6E6E6] flex justify-between text-[14px] font-medium text-[#111111]">
+                    <span>Total final (Factura A)</span>
                     <span>{formatARS(summary.totalFacturado)}</span>
                   </div>
                 </div>
 
+                <div
+                  className={`mt-4 grid gap-2 ${
+                    cliente.permiteCuentaCorriente ? 'grid-cols-3' : 'grid-cols-2'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setMetodoPago('QR_MODO')}
+                    className={`h-9 text-[11px] uppercase tracking-[0.06em] border transition-colors ${
+                      metodoPago === 'QR_MODO'
+                        ? 'bg-[#111111] text-white border-[#111111]'
+                        : 'bg-white text-[#525252] border-[#E6E6E6] hover:border-[#111111]'
+                    }`}
+                  >
+                    QR / MODO
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMetodoPago('TARJETA')}
+                    className={`h-9 text-[11px] uppercase tracking-[0.06em] border transition-colors ${
+                      metodoPago === 'TARJETA'
+                        ? 'bg-[#111111] text-white border-[#111111]'
+                        : 'bg-white text-[#525252] border-[#E6E6E6] hover:border-[#111111]'
+                    }`}
+                  >
+                    Tarjeta
+                  </button>
+                  {cliente.permiteCuentaCorriente && (
+                    <button
+                      type="button"
+                      onClick={() => setMetodoPago('CUENTA_CORRIENTE')}
+                      className={`h-9 text-[11px] uppercase tracking-[0.06em] border transition-colors ${
+                        metodoPago === 'CUENTA_CORRIENTE'
+                          ? 'bg-[#111111] text-white border-[#111111]'
+                          : 'bg-white text-[#525252] border-[#E6E6E6] hover:border-[#111111]'
+                      }`}
+                    >
+                      Cta. cte.
+                    </button>
+                  )}
+                </div>
+
+                {tramosQrEstimados > 1 && (
+                  <p className="mt-2 text-[11px] text-[#767676] mibi-tabular">
+                    Se abonará en {tramosQrEstimados} tramos QR sucesivos en la pantalla de pago.
+                  </p>
+                )}
+
                 {checkoutError && (
-                  <p className="text-[12px] text-[#991B1B] bg-[#FEE2E2] border border-[#FECACA] rounded-[3px] px-3 py-2">
+                  <p className="mt-2 text-[12px] text-[#991B1B] bg-[#FDF5F5] border border-[#E6E6E6] px-3 py-2">
                     {checkoutError}
                   </p>
                 )}
 
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={handleConfirmarPedido}
-                    disabled={submittingCheckout || !cumpleMoqCompleto}
-                    className="sr-btn-ink w-full"
+                <button
+                  type="button"
+                  onClick={handleConfirmarPedido}
+                  disabled={submittingCheckout || !cumpleCompraMinima}
+                  className="mt-4 w-full h-12 bg-[#111111] text-white text-[12px] uppercase tracking-[0.12em] font-normal hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200 disabled:bg-[#E6E6E6] disabled:text-[#767676]"
+                >
+                  {submittingCheckout ? 'Procesando...' : 'Confirmar pedido'}
+                </button>
+
+                <div className="mt-3 text-center">
+                  <Link
+                    href="/tienda/pedido-rapido?print=1"
+                    onClick={() => cart.closeDrawer()}
+                    className="text-[11px] text-[#525252] underline underline-offset-4 hover:text-[#111111]"
                   >
-                    <span>
-                      {submittingCheckout
-                        ? 'Generando pedido...'
-                        : `Confirmar pedido y pagar (${summary.totalUnidades} u.)`}
-                    </span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#111113] hover:underline underline-offset-4"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      <span>Imprimir presupuesto</span>
-                    </button>
-
-                    {!confirmClearOpen ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClearOpen(true)}
-                        className="text-[11px] font-medium text-[#6E6E77] hover:text-[#111113] underline underline-offset-2"
-                      >
-                        Vaciar hoja
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-2 text-[11px]">
-                        <span className="text-[#46464D]">¿Vaciar?</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            cart.clearCart();
-                            setConfirmClearOpen(false);
-                          }}
-                          className="font-semibold text-[#991B1B] underline"
-                        >
-                          Sí, vaciar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmClearOpen(false)}
-                          className="text-[#46464D]"
-                        >
-                          No
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                    Imprimir presupuesto
+                  </Link>
                 </div>
               </div>
             )}
@@ -1200,78 +1230,88 @@ export function TiendaShell({
         </div>
       )}
 
-      {/* Footer de Autoridad color-block MIBI (#F4B6CE + #111113 AAA 11.2:1) */}
-      <footer className="mibi-no-print mt-16 bg-[#F4B6CE] text-[#111113] border-t border-[#111113]/15">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-          <div className="space-y-3">
-            <img src="/mibi-logo-ink.png" alt="MIBI Kids" className="h-7 w-auto object-contain" />
-            <p className="text-[13px] text-[#111113] leading-relaxed">
-              Showroom privado mayorista. Indumentaria de agua, verano y accesorios infantiles con
-              reposición real para comercios de Argentina.
-            </p>
-            <p className="inline-flex items-center gap-1.5 sr-mono text-[11px] font-medium text-[#111113]">
-              <MapPin className="w-3.5 h-3.5 shrink-0" />
-              <span>Belgrano, CABA · Despacho Nacional</span>
-            </p>
-          </div>
-
-          <div className="space-y-2.5">
-            <p className="sr-eyebrow text-[#111113]">Navegación Showroom</p>
-            {cliente ? (
-              <div className="flex flex-col items-start gap-2 text-[13px] font-medium text-[#111113]">
+      {/* Footer Pleno en Rosa Original MIBI #F4B6CE */}
+      <footer className="mibi-no-print bg-[#F4B6CE] text-[#111111]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-14 md:py-20">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-12 text-[12px] leading-[1.7] font-normal">
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.08em] text-[#111111]/70 mb-3">
+                Portal mayorista
+              </p>
+              <nav aria-label="Navegación pie de página" className="flex flex-col items-start gap-1">
                 <Link href="/tienda" className="hover:underline underline-offset-4">
-                  Colección Mayorista
+                  Colección
                 </Link>
                 <Link href="/tienda/pedido-rapido" className="hover:underline underline-offset-4">
-                  Planilla Line Sheet
+                  Pedido rápido
                 </Link>
                 <Link href="/tienda/mi-cuenta" className="hover:underline underline-offset-4">
-                  Mis Pedidos y Cuenta
+                  Mis pedidos
                 </Link>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  disabled={signingOut}
+                <Link
+                  href="/tienda/mi-cuenta?tab=datos"
                   className="hover:underline underline-offset-4"
                 >
-                  Cerrar sesión
-                </button>
-              </div>
-            ) : (
-              <p className="text-[13px] text-[#111113]">
-                Acceso exclusivo con credenciales o enlace privado de invitación comercial.
-              </p>
-            )}
-          </div>
+                  Datos comerciales
+                </Link>
+              </nav>
+            </div>
 
-          <div className="space-y-2.5">
-            <p className="sr-eyebrow text-[#111113]">Atención Comercial</p>
-            <p className="sr-mono text-[12px] font-medium text-[#111113]">
-              LUN a VIE · 09:00 — 17:30 HS
-            </p>
-            <p className="sr-mono text-[12px] text-[#111113]">{config.emailComercial}</p>
-            <div className="pt-1">
-              <a
-                href={waUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-[3px] bg-[#111113] text-white text-[12px] font-semibold hover:bg-[#27272B] transition-colors"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>WhatsApp Comercial</span>
-              </a>
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.08em] text-[#111111]/70 mb-3">
+                Contacto comercial
+              </p>
+              <p>Ciudad de la Paz 2467, Belgrano, CABA</p>
+              <p>
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline underline-offset-4"
+                >
+                  WhatsApp 11-5606-9384
+                </a>
+              </p>
+              <p>{config.emailComercial || 'contacto@mibi.com.ar'}</p>
+              <p>Lunes a viernes, 9 a 18 hs</p>
+            </div>
+
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.08em] text-[#111111]/70 mb-3">
+                Tu cuenta
+              </p>
+              {cliente ? (
+                <div className="space-y-1">
+                  <p>
+                    {cliente.nombreFantasia} ({cliente.razonSocial})
+                  </p>
+                  <p>
+                    {descuentoCliente > 0
+                      ? `Bonificación comercial -${descuentoCliente}%`
+                      : 'Lista mayorista oficial'}
+                  </p>
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      disabled={signingOut}
+                      className="underline underline-offset-4 hover:text-[#111111]/75"
+                    >
+                      {signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p>Acceso exclusivo por enlace privado de invitación comercial.</p>
+              )}
             </div>
           </div>
 
-          <div className="space-y-2.5">
-            <p className="sr-eyebrow text-[#111113]">Condiciones B2B</p>
-            <ul className="space-y-1.5 text-[12px] text-[#111113] leading-relaxed">
-              <li className="sr-mono">
-                Mínimo: {formatARS(config.compraMinimaMontoNeto)} netos
-              </li>
-              <li>Precios expresados sin IVA (+21%). Facturación electrónica A o B.</li>
-              <li>Reserva inmediata de talles y despacho por expreso designado.</li>
-            </ul>
+          <div className="mt-12 pt-6 border-t border-[#111111]/15 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <img src="/mibi-logo-ink.png" alt="Mibi" className="h-[18px] w-auto self-start" />
+            <p className="text-[11px] text-[#111111]/80">
+              © Mibi · Venta mayorista directa · Buenos Aires.
+            </p>
           </div>
         </div>
       </footer>
