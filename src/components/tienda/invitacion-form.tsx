@@ -7,7 +7,7 @@ import { ArrowRight, Check, Eye, EyeOff } from 'lucide-react';
 import { formatearCuit, normalizarCuit, validarCuit } from '@/lib/import/numeros';
 import { buildWhatsappCommercialUrl, postRegistroMayorista } from '@/lib/tienda-client';
 import type { CondicionIvaCliente } from '@/lib/types';
-import { MibiBlushPattern } from './mibi-art';
+import { MibiShowroomStamp } from './mibi-art';
 
 interface InvitacionFormProps {
   claveInvitacion: string;
@@ -64,22 +64,21 @@ export function InvitacionForm({
   if (!valida) {
     return (
       <div className="max-w-[620px] mx-auto px-4 py-14">
-        <div className="rounded-[28px] bg-[#FDF5F8] p-8 space-y-4 shadow-[0_14px_34px_-14px_rgba(234,176,200,0.5)]">
-          <p className="mibi-eyebrow text-[#52525B]">Invitación Mayorista MIBI</p>
-          <h1 className="text-[22px] font-bold mibi-display-title text-[#18181B]">
+        <div className="rounded-[4px] border border-[#F0D4E0] border-l-[4px] border-l-[#F4B6CE] bg-[#FDF2F7] p-8 space-y-4">
+          <p className="sr-eyebrow text-[#46464D]">Invitación Mayorista MIBI</p>
+          <h1 className="text-[22px] font-medium sr-display-title text-[#111113]">
             Este enlace privado ya no se encuentra vigente
           </h1>
-          <p className="text-[13px] text-[#52525B] leading-relaxed">
-            Por cuidado de nuestros comercios adheridos, MIBI renueva periódicamente los enlaces de
-            alta mayorista. Solicitá el enlace actual por nuestro WhatsApp comercial o ingresá si ya
-            tenés cuenta activa.
+          <p className="text-[13px] text-[#46464D] leading-relaxed">
+            Por resguardo de nuestros comercios adheridos, MIBI renueva periódicamente los enlaces de
+            alta mayorista. Solicitá el enlace actual por WhatsApp o ingresá si ya tenés cuenta.
           </p>
           <div className="pt-2 flex flex-wrap gap-3">
-            <a href={waUrl} target="_blank" rel="noopener noreferrer" className="mibi-btn-primary">
+            <a href={waUrl} target="_blank" rel="noopener noreferrer" className="sr-btn-pink">
               <span>Solicitar enlace por WhatsApp</span>
               <ArrowRight className="w-4 h-4" />
             </a>
-            <Link href="/tienda/ingresar" className="mibi-btn-secondary">
+            <Link href="/tienda/ingresar" className="sr-btn-outline">
               Ya tengo cuenta
             </Link>
           </div>
@@ -91,19 +90,18 @@ export function InvitacionForm({
   if (pendienteAprobacion) {
     return (
       <div className="max-w-[620px] mx-auto px-4 py-14">
-        <div className="rounded-[28px] bg-[#FDF5F8] p-8 space-y-4">
-          <div className="w-10 h-10 rounded-full bg-[#DCFCE7] text-[#15803D] inline-flex items-center justify-center">
-            <Check className="w-5 h-5" />
+        <div className="rounded-[4px] border border-[#EAE7E3] border-l-[4px] border-l-[#14532D] bg-[#FBF9F7] p-8 space-y-4">
+          <div className="w-9 h-9 rounded-[3px] bg-[#ECFDF5] border border-[#14532D] text-[#14532D] inline-flex items-center justify-center">
+            <Check className="w-4 h-4" />
           </div>
-          <h1 className="text-[22px] font-bold mibi-display-title text-[#18181B]">
+          <h1 className="text-[22px] font-medium sr-display-title text-[#111113]">
             Solicitud mayorista registrada
           </h1>
-          <p className="text-[13px] text-[#52525B] leading-relaxed">
+          <p className="text-[13px] text-[#46464D] leading-relaxed">
             Recibimos los datos fiscales de <strong>{nombreFantasia}</strong>. Nuestro equipo
-            comercial revisará la cuenta y te confirmará por WhatsApp cuando quede habilitada para
-            operar.
+            comercial revisará la cuenta y te confirmará por WhatsApp cuando quede habilitada.
           </p>
-          <Link href="/tienda/ingresar" className="mibi-btn-secondary inline-flex">
+          <Link href="/tienda/ingresar" className="sr-btn-outline inline-flex">
             Ir al ingreso de clientes
           </Link>
         </div>
@@ -161,44 +159,43 @@ export function InvitacionForm({
   };
 
   return (
-    <div className="max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
-      <div className="mibi-fade-up grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-        {/* Lateral aireado MIBI */}
-        <div className="relative lg:col-span-4 rounded-[28px] bg-[#FDF5F8] p-6 sm:p-8 flex flex-col justify-between overflow-hidden shadow-[0_16px_38px_-14px_rgba(234,176,200,0.5)]">
-          <div className="absolute inset-0 opacity-30 pointer-events-none">
-            <MibiBlushPattern idPrefix="mibi-invite-waves" />
+    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
+      <div className="sr-fade-up grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+        {/* Lateral Private Invitation */}
+        <div className="lg:col-span-4 rounded-[4px] border border-[#F0D4E0] border-l-[4px] border-l-[#F4B6CE] bg-[#FDF2F7] p-6 sm:p-7 space-y-5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <img src="/mibi-logo-pink.png" alt="MIBI Kids" className="h-7 w-auto" />
+            <MibiShowroomStamp label="ALTA PRIVADA B2B" />
           </div>
 
-          <div className="relative space-y-3">
-            <img src="/mibi-logo-pink.png" alt="MIBI Kids" className="h-7 w-auto" />
-            <p className="mibi-eyebrow text-[#52525B]">Invitación Privada MIBI Kids</p>
-            <h2 className="text-[22px] font-bold mibi-display-title text-[#18181B]">
-              Sumá tu comercio a nuestra tienda mayorista
+          <div className="space-y-2">
+            <p className="sr-eyebrow text-[#46464D]">Invitación MIBI Kids</p>
+            <h2 className="text-[20px] font-medium sr-display-title text-[#111113]">
+              Activá tu cuenta mayorista
             </h2>
-            <p className="text-[13px] text-[#52525B] leading-relaxed">
-              Activá tu cuenta al instante y accedé al catálogo completo con stock real y despacho
-              a todo el país.
+            <p className="text-[13px] text-[#46464D] leading-relaxed">
+              Accedé al Showroom Privado, Line Sheet de carga rápida y despacho a todo el país.
             </p>
           </div>
 
-          <div className="relative mt-6 rounded-[24px] bg-white aspect-[820/820] overflow-hidden shadow-[0_12px_26px_-12px_rgba(24,24,27,0.14)]">
+          <div className="rounded-[4px] border border-[#EAE7E3] bg-white aspect-[4/5] overflow-hidden">
             <img
-              src="/tienda/banners/hero-mobile-2.webp"
+              src="/tienda/productos/poncho-shark-60x60-6514-2.webp"
               alt="Colección verano MIBI Kids"
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover object-top"
             />
           </div>
         </div>
 
-        {/* Formulario fluido sin bordes duros */}
-        <div className="lg:col-span-8 bg-white rounded-[28px] p-6 sm:p-8 shadow-[0_14px_38px_-16px_rgba(234,176,200,0.4)]">
-          <div className="pb-5 mb-6 border-b border-[rgba(234,176,200,0.3)] space-y-1">
-            <p className="mibi-eyebrow text-[#EAB0C8]">Registro Exclusivo B2B</p>
-            <h1 className="text-[24px] sm:text-[28px] font-bold mibi-display-title text-[#18181B]">
+        {/* Formulario arquitectónico */}
+        <div className="lg:col-span-8 bg-white rounded-[4px] border border-[#EAE7E3] p-6 sm:p-8">
+          <div className="pb-5 mb-6 border-b border-[#EAE7E3] space-y-1">
+            <p className="sr-eyebrow text-[#46464D]">Registro Exclusivo B2B</p>
+            <h1 className="text-[24px] sm:text-[28px] font-medium sr-display-title text-[#111113]">
               Alta de comercio mayorista
             </h1>
-            <p className="text-[13px] text-[#52525B]">
-              Completá tus datos fiscales y de despacho para ingresar de inmediato al catálogo.
+            <p className="text-[13px] text-[#46464D]">
+              Completá tus datos fiscales y de despacho para ingresar de inmediato al showroom.
             </p>
           </div>
 
@@ -217,7 +214,7 @@ export function InvitacionForm({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Razón social o titular *
                 </label>
                 <input
@@ -226,12 +223,12 @@ export function InvitacionForm({
                   value={razonSocial}
                   onChange={(e) => setRazonSocial(e.target.value)}
                   placeholder="Ej. Indumentaria Patagonia S.R.L."
-                  className="mibi-input"
+                  className="sr-input"
                 />
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Nombre del local / fantasía *
                 </label>
                 <input
@@ -240,12 +237,12 @@ export function InvitacionForm({
                   value={nombreFantasia}
                   onChange={(e) => setNombreFantasia(e.target.value)}
                   placeholder="Ej. Pequeños Exploradores"
-                  className="mibi-input"
+                  className="sr-input"
                 />
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   CUIT (11 dígitos) *
                 </label>
                 <input
@@ -255,26 +252,28 @@ export function InvitacionForm({
                   value={cuitRaw}
                   onChange={(e) => handleCuitChange(e.target.value)}
                   placeholder="30-71234567-9"
-                  className="mibi-input mibi-tabular"
+                  className="sr-input sr-mono"
                 />
                 {cuitValido === false && (
-                  <p className="mt-1 text-[11px] text-[#B91C1C]">
+                  <p className="mt-1 sr-mono text-[11px] text-[#991B1B]">
                     El dígito verificador del CUIT no coincide.
                   </p>
                 )}
                 {cuitValido === true && (
-                  <p className="mt-1 text-[11px] font-semibold text-[#15803D]">CUIT verificado.</p>
+                  <p className="mt-1 sr-mono text-[11px] font-semibold text-[#14532D]">
+                    CUIT verificado.
+                  </p>
                 )}
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Condición frente al IVA *
                 </label>
                 <select
                   value={condicionIva}
                   onChange={(e) => setCondicionIva(e.target.value as CondicionIvaCliente)}
-                  className="mibi-input"
+                  className="sr-input"
                 >
                   <option value="RI">Responsable Inscripto (Factura A)</option>
                   <option value="MONOTRIBUTO">Monotributista</option>
@@ -284,9 +283,9 @@ export function InvitacionForm({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[rgba(234,176,200,0.28)] grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="pt-4 border-t border-[#EAE7E3] grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Email comercial *
                 </label>
                 <input
@@ -296,13 +295,13 @@ export function InvitacionForm({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="compras@tucomercio.com.ar"
-                  className="mibi-input"
+                  className="sr-input sr-mono"
                 />
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
-                  Creá tu contraseña (mínimo 8 caracteres) *
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
+                  Contraseña (mínimo 8 caracteres) *
                 </label>
                 <div className="relative">
                   <input
@@ -313,13 +312,13 @@ export function InvitacionForm({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Mínimo 8 caracteres"
-                    className="mibi-input pr-11"
+                    className="sr-input pr-11"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                    className="absolute right-1 top-0 h-11 w-11 inline-flex items-center justify-center text-[#71717A] hover:text-[#18181B]"
+                    className="absolute right-0.5 top-0 h-[42px] w-10 inline-flex items-center justify-center text-[#6E6E77] hover:text-[#111113]"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -327,7 +326,7 @@ export function InvitacionForm({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   WhatsApp comercial *
                 </label>
                 <input
@@ -336,12 +335,12 @@ export function InvitacionForm({
                   value={whatsapp}
                   onChange={(e) => setWhatsapp(e.target.value)}
                   placeholder="11 5555-4444"
-                  className="mibi-input"
+                  className="sr-input sr-mono"
                 />
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Transporte habitual
                 </label>
                 <input
@@ -350,7 +349,7 @@ export function InvitacionForm({
                   value={transporteHabitual}
                   onChange={(e) => setTransporteHabitual(e.target.value)}
                   placeholder="Elegí o escribí tu expreso"
-                  className="mibi-input"
+                  className="sr-input"
                 />
                 <datalist id="mibi-transportes-list">
                   {TRANSPORTES_SUGERIDOS.map((tr) => (
@@ -360,9 +359,9 @@ export function InvitacionForm({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[rgba(234,176,200,0.28)] grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="pt-4 border-t border-[#EAE7E3] grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Domicilio de entrega de mercadería *
                 </label>
                 <input
@@ -371,12 +370,12 @@ export function InvitacionForm({
                   value={domicilioEntrega}
                   onChange={(e) => setDomicilioEntrega(e.target.value)}
                   placeholder="Calle, número, piso / depósito"
-                  className="mibi-input"
+                  className="sr-input"
                 />
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Localidad *
                 </label>
                 <input
@@ -385,12 +384,12 @@ export function InvitacionForm({
                   value={localidad}
                   onChange={(e) => setLocalidad(e.target.value)}
                   placeholder="Ej. San Carlos de Bariloche"
-                  className="mibi-input"
+                  className="sr-input"
                 />
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Provincia *
                 </label>
                 <input
@@ -399,12 +398,12 @@ export function InvitacionForm({
                   value={provincia}
                   onChange={(e) => setProvincia(e.target.value)}
                   placeholder="Ej. Río Negro"
-                  className="mibi-input"
+                  className="sr-input"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-[12px] font-semibold text-[#18181B] mb-1.5">
+                <label className="block sr-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#111113] mb-1.5">
                   Domicilio fiscal (si difiere del de entrega)
                 </label>
                 <input
@@ -412,7 +411,7 @@ export function InvitacionForm({
                   value={domicilioFiscal}
                   onChange={(e) => setDomicilioFiscal(e.target.value)}
                   placeholder="Opcional si coincide con el domicilio de entrega"
-                  className="mibi-input"
+                  className="sr-input"
                 />
               </div>
             </div>
@@ -420,25 +419,25 @@ export function InvitacionForm({
             {errorMsg && (
               <div
                 role="alert"
-                className="p-3.5 rounded-2xl bg-[#FEE2E2] text-[12px] font-medium text-[#B91C1C]"
+                className="p-3.5 rounded-[3px] border border-[#FECACA] bg-[#FEE2E2] text-[12px] font-medium text-[#991B1B]"
               >
                 {errorMsg}
               </div>
             )}
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
-              <p className="text-[12px] text-[#52525B]">
+              <p className="text-[12px] text-[#46464D]">
                 ¿Ya te registraste anteriormente?{' '}
                 <Link
                   href="/tienda/ingresar"
-                  className="font-bold text-[#18181B] underline decoration-[#EAB0C8] decoration-2 underline-offset-4"
+                  className="font-semibold text-[#111113] underline decoration-[#F4B6CE] decoration-2 underline-offset-4"
                 >
                   Ingresar con tu email
                 </Link>
               </p>
-              <button type="submit" disabled={submitting} className="mibi-btn-primary">
+              <button type="submit" disabled={submitting} className="sr-btn-pink">
                 <span>
-                  {submitting ? 'Activando cuenta...' : 'Crear cuenta y entrar al catálogo'}
+                  {submitting ? 'Activando cuenta...' : 'Crear cuenta y entrar al showroom'}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>

@@ -8,17 +8,19 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  LayoutGrid,
+  Minus,
   Play,
   Plus,
   Search,
+  TableProperties,
   X
 } from 'lucide-react';
 import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
-import { buildTiendaFilterUrl, labelRubro } from '@/lib/tienda-client';
+import { buildTiendaFilterUrl, labelRubro, type CarritoItemEntrada } from '@/lib/tienda-client';
 import type { ClientePublicoDTO, ProductoTiendaDTO } from '@/lib/types';
 import { useCart } from './cart-context';
-import { MibiBlushPattern, MibiFlowWave } from './mibi-art';
-import { useReveal } from './use-reveal';
+import { MibiShowroomStamp, MibiSwissHairlineRule } from './mibi-art';
 
 interface CatalogoGridProps {
   catalogo: ProductoTiendaDTO[];
@@ -27,32 +29,45 @@ interface CatalogoGridProps {
 }
 
 type OrdenCatalogo = 'destacados' | 'precio_asc' | 'precio_desc' | 'codigo';
+type VistaCatalogoModo = 'showroom' | 'linesheet';
 
-interface HeroSlide {
-  id: number;
-  desktopImg: string;
-  mobileImg: string;
-  alt: string;
+interface LookbookScene {
+  id: string;
+  code: string;
+  title: string;
+  caption: string;
+  img: string;
+  objectPos: string;
+  rubroFilter: string;
 }
 
-const HERO_SLIDES: HeroSlide[] = [
+const LOOKBOOK_SCENES: LookbookScene[] = [
   {
-    id: 1,
-    desktopImg: '/tienda/banners/hero-desktop-1.webp',
-    mobileImg: '/tienda/banners/hero-mobile-1.webp',
-    alt: 'Colección verano e indumentaria técnica infantil MIBI'
+    id: '01',
+    code: 'ESCENA 01 / 03',
+    title: 'Chalecos de Flotación Técnica',
+    caption: 'Colección Agua 26/27 · Paneles de flotación retirable con moldería anatómica.',
+    img: '/tienda/productos/chaleco-bug-flotacion-retirable-6540-6568-3.webp',
+    objectPos: 'object-center',
+    rubroFilter: 'CH'
   },
   {
-    id: 2,
-    desktopImg: '/tienda/banners/hero-desktop-2.webp',
-    mobileImg: '/tienda/banners/hero-mobile-2.webp',
-    alt: 'Chalecos de flotación y accesorios de agua MIBI Kids'
+    id: '02',
+    code: 'ESCENA 02 / 03',
+    title: 'Ponchos & Microfibra de Playa',
+    caption: 'Secado rápido 60×60 cm y estampas propias diseñadas para exhibición en local.',
+    img: '/tienda/productos/poncho-shark-60x60-6514-2.webp',
+    objectPos: 'object-top',
+    rubroFilter: 'PONCHOS'
   },
   {
-    id: 3,
-    desktopImg: '/tienda/banners/hero-desktop-3.webp',
-    mobileImg: '/tienda/banners/hero-mobile-3.webp',
-    alt: 'Novedades de temporada mayorista MIBI Argentina'
+    id: '03',
+    code: 'ESCENA 03 / 03',
+    title: 'Antiparras & Línea Verano',
+    caption: 'Antiparras siliconadas con ajuste rápido y packaging individual para retail.',
+    img: '/tienda/productos/antiparras-siren-6536-3.webp',
+    objectPos: 'object-top',
+    rubroFilter: 'ANTI'
   }
 ];
 
@@ -103,25 +118,22 @@ export function CatalogoGrid({
   );
   const [soloDisponibles, setSoloDisponibles] = useState(initialDisponibles);
   const [busqueda, setBusqueda] = useState(initialQ);
+  const [vistaModo, setVistaModo] = useState<VistaCatalogoModo>('showroom');
   const [addedFeedback, setAddedFeedback] = useState<string>('');
-  const [openMatrixId, setOpenMatrixId] = useState<string | null>(null);
+  const [openMobileMatrixId, setOpenMobileMatrixId] = useState<string | null>(null);
 
-  // Hero carousel
-  const [slideIdx, setSlideIdx] = useState(0);
-  const [heroPaused, setHeroPaused] = useState(false);
+  // Lookbook Editorial interactivo
+  const [sceneIdx, setSceneIdx] = useState(0);
+  const [lookbookPaused, setLookbookPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
   // Carruseles horizontales y refs
   const rubrosTrackRef = useRef<HTMLDivElement | null>(null);
   const favoritosTrackRef = useRef<HTMLDivElement | null>(null);
-  const dragStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({
-    active: false,
-    startX: 0,
-    scrollLeft: 0
-  });
+  const lineSheetInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const [videoPlaying, setVideoPlaying] = useState(false);
 
-  // Sliding pill física en barra de filtros
+  // Píldora deslizante elástica sobre rubros
   const filterTrackRef = useRef<HTMLDivElement | null>(null);
   const pillBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const [pillMetrics, setPillMetrics] = useState<{ left: number; width: number; ready: boolean }>({
@@ -131,20 +143,37 @@ export function CatalogoGrid({
   });
 
   const catalogAnchorRef = useRef<HTMLElement | null>(null);
-  const { ref: rubrosRevealRef, visible: rubrosVisible } = useReveal<HTMLElement>();
-  const { ref: favRevealRef, visible: favVisible } = useReveal<HTMLElement>();
-  const { ref: universoRevealRef, visible: universoVisible } = useReveal<HTMLElement>();
 
   useEffect(() => {
-    if (heroPaused) return;
+    if (lookbookPaused) return;
     const timer = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 5500);
+      setSceneIdx((prev) => (prev + 1) % LOOKBOOK_SCENES.length);
+    }, 6000);
     return () => window.clearInterval(timer);
-  }, [heroPaused]);
+  }, [lookbookPaused]);
 
-  const goSlide = (nextIdx: number) => {
-    setSlideIdx((nextIdx + HERO_SLIDES.length) % HERO_SLIDES.length);
+  // Atajo tecla V para alternar Showroom <-> Line Sheet
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isInput || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (ev.key.toLowerCase() === 'v') {
+        ev.preventDefault();
+        setVistaModo((prev) => (prev === 'showroom' ? 'linesheet' : 'showroom'));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const goScene = (nextIdx: number) => {
+    setSceneIdx((nextIdx + LOOKBOOK_SCENES.length) % LOOKBOOK_SCENES.length);
   };
 
   const syncUrlParams = (next: {
@@ -163,6 +192,14 @@ export function CatalogoGrid({
       { scroll: false }
     );
   };
+
+  const cartQtyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const it of cart.items) {
+      map.set(it.codigo.toUpperCase(), it.cantidad);
+    }
+    return map;
+  }, [cart.items]);
 
   const rubrosCards = useMemo(() => {
     const map = new Map<string, { rubro: string; count: number; imgUrl: string }>();
@@ -208,13 +245,12 @@ export function CatalogoGrid({
     return () => window.removeEventListener('resize', measureSlidingPill);
   }, [measureSlidingPill]);
 
-  // Carrusel de Novedades & Favoritos (solo en vista general sin filtros activos)
   const mostrarFavoritos =
-    rubroActivo === '' && !busqueda.trim() && !soloDisponibles;
+    vistaModo === 'showroom' && rubroActivo === '' && !busqueda.trim() && !soloDisponibles;
 
   const favoritos = useMemo(() => {
     const picked = catalogo.filter((p) => p.destacado || p.novedad);
-    return (picked.length >= 6 ? picked : catalogo).slice(0, 12);
+    return (picked.length >= 6 ? picked : catalogo).slice(0, 8);
   }, [catalogo]);
 
   const filtrados = useMemo(() => {
@@ -255,187 +291,257 @@ export function CatalogoGrid({
     return sorted;
   }, [catalogo, rubroActivo, soloDisponibles, busqueda, orden]);
 
+  const orderedLineSheetCodes = useMemo(() => {
+    const list: string[] = [];
+    for (const p of filtrados) {
+      for (const v of p.variantes) {
+        if (!v.activo) continue;
+        if (v.stockActual - v.stockReservado <= 0) continue;
+        list.push(v.codigo.toUpperCase());
+      }
+    }
+    return list;
+  }, [filtrados]);
+
   const descuentoCliente = cliente?.descuentoPorc ?? 0;
 
-  const handleQuickAdd = (prod: ProductoTiendaDTO, codigo: string, etiqueta: string) => {
+  const handleQuickAddSingle = (prod: ProductoTiendaDTO, codigo: string, etiqueta: string) => {
     cart.addItem(codigo, 1, `${prod.nombre} (${etiqueta})`);
     setAddedFeedback(codigo);
     window.setTimeout(() => {
       setAddedFeedback((prev) => (prev === codigo ? '' : prev));
-    }, 1400);
+    }, 1200);
+  };
+
+  const handleAddCurvaBalanceada = (prod: ProductoTiendaDTO, porVariante = 2) => {
+    const entries: CarritoItemEntrada[] = [];
+    for (const v of prod.variantes) {
+      if (!v.activo) continue;
+      const disp = Math.max(0, v.stockActual - v.stockReservado);
+      if (disp <= 0) continue;
+      const current = cartQtyMap.get(v.codigo.toUpperCase()) ?? 0;
+      const disponibleParaSumar = disp - current;
+      const toAdd = Math.min(porVariante, disponibleParaSumar);
+      if (toAdd > 0) {
+        entries.push({ codigo: v.codigo, cantidad: toAdd });
+      }
+    }
+    if (entries.length > 0) {
+      cart.addMany(entries, `Curva ${prod.nombre}`);
+      setAddedFeedback(`CURVA_${prod.idGrupo}`);
+      window.setTimeout(() => {
+        setAddedFeedback((prev) => (prev === `CURVA_${prod.idGrupo}` ? '' : prev));
+      }, 1300);
+    }
+  };
+
+  const scrollToCatalogo = () => {
+    catalogAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleSelectRubroAndScroll = (rub: string) => {
     setRubroActivo(rub);
     syncUrlParams({ rubro: rub });
-    catalogAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollToCatalogo();
   };
 
   const scrollTrackBy = (el: HTMLDivElement | null, delta: number) => {
     el?.scrollBy({ left: delta, behavior: 'smooth' });
   };
 
+  const activeScene = LOOKBOOK_SCENES[sceneIdx] ?? LOOKBOOK_SCENES[0]!;
+
   return (
     <div className="bg-white">
-      {/* 1. Hero Full-Bleed edge-to-edge + doble ola SVG viva en el pie */}
-      <section
-        className="group relative w-full overflow-hidden bg-[#FDF5F8]"
-        onMouseEnter={() => setHeroPaused(true)}
-        onMouseLeave={() => setHeroPaused(false)}
-        onTouchStart={(e) => {
-          touchStartX.current = e.changedTouches[0]?.clientX ?? null;
-        }}
-        onTouchEnd={(e) => {
-          const start = touchStartX.current;
-          const end = e.changedTouches[0]?.clientX ?? null;
-          touchStartX.current = null;
-          if (start !== null && end !== null) {
-            const delta = end - start;
-            if (Math.abs(delta) > 40) {
-              goSlide(delta < 0 ? slideIdx + 1 : slideIdx - 1);
-            }
-          }
-        }}
-      >
-        <div className="relative aspect-[820/1000] md:aspect-[1600/461] w-full overflow-hidden">
-          {HERO_SLIDES.map((slide, i) => {
-            const active = i === slideIdx;
-            return (
-              <div
-                key={slide.id}
-                aria-hidden={!active}
-                className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-                  active ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-                }`}
-              >
-                <img
-                  src={slide.desktopImg}
-                  alt={slide.alt}
-                  className={`hidden md:block w-full h-full object-cover ${
-                    active ? 'mibi-ken-burns' : ''
-                  }`}
-                />
-                <img
-                  src={slide.mobileImg}
-                  alt={slide.alt}
-                  className={`block md:hidden w-full h-full object-cover ${
-                    active ? 'mibi-ken-burns' : ''
-                  }`}
-                />
+      {/* 1. Hero Editorial Split de Showroom (12 cols, cero banners retail "3 cuotas") */}
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 lg:pt-8 pb-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Izquierda (5 cols): Bienvenida privada + condiciones comerciales */}
+          <div className="lg:col-span-5 rounded-[4px] border border-[#F0D4E0] border-l-[4px] border-l-[#F4B6CE] bg-[#FDF2F7] p-6 sm:p-8 flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="sr-eyebrow text-[#46464D]">PRIVATE SHOWROOM · COLEC. 26/27</p>
+                <MibiShowroomStamp label="ACCESO B2B" />
               </div>
-            );
-          })}
 
-          {/* Flechas minimalistas traslúcidas */}
-          <button
-            type="button"
-            onClick={() => goSlide(slideIdx - 1)}
-            aria-label="Banner anterior"
-            className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 focus:opacity-100 absolute left-5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 backdrop-blur-sm hover:bg-[#EAB0C8] text-[#18181B] hover:text-white items-center justify-center transition-all duration-200 active:scale-[0.95]"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => goSlide(slideIdx + 1)}
-            aria-label="Banner siguiente"
-            className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 focus:opacity-100 absolute right-5 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/80 backdrop-blur-sm hover:bg-[#EAB0C8] text-[#18181B] hover:text-white items-center justify-center transition-all duration-200 active:scale-[0.95]"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
+              <h1 className="text-[28px] sm:text-[34px] font-medium leading-[1.12] sr-display-title text-[#111113]">
+                {cliente ? `Hola, ${cliente.nombreFantasia}.` : 'MIBI Kids.'}
+                <span className="block font-normal text-[#46464D] mt-1">
+                  Colección Mayorista.
+                </span>
+              </h1>
 
-          {/* Barritas finas de progreso encima de la ola */}
-          <div className="absolute bottom-11 sm:bottom-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1 rounded-full bg-white/75 backdrop-blur-sm">
-            {HERO_SLIDES.map((s, i) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => goSlide(i)}
-                aria-label={`Ver banner ${i + 1}`}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  i === slideIdx ? 'w-7 bg-[#EAB0C8]' : 'w-2 bg-[#18181B]/25 hover:bg-[#EAB0C8]'
-                }`}
+              <p className="text-[13px] text-[#46464D] leading-relaxed">
+                Selección completa de temporada verano e indumentaria de agua con disponibilidad
+                unificada por talle y reposición directa.
+              </p>
+            </div>
+
+            {/* Bloque técnico suizo 1px con 3 condiciones reales del cliente */}
+            <div className="space-y-4">
+              <div className="border border-[#EAE7E3] bg-white rounded-[3px] divide-y divide-[#EAE7E3] sr-mono text-[12px]">
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[#6E6E77]">Bonificación comercial</span>
+                  <span className="font-semibold text-[#111113]">
+                    {cliente && descuentoCliente > 0
+                      ? `-${descuentoCliente}% sobre lista`
+                      : 'Lista neta mayorista'}
+                  </span>
+                </div>
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[#6E6E77]">Mínimo mayorista</span>
+                  <span className="font-semibold text-[#111113]">
+                    {formatARS(compraMinimaMontoNeto)} netos
+                  </span>
+                </div>
+                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[#6E6E77]">Despacho y logística</span>
+                  <span className="font-semibold text-[#111113]">Belgrano, CABA · País</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVistaModo('showroom');
+                    scrollToCatalogo();
+                  }}
+                  className="sr-btn-pink flex-1 sm:flex-none"
+                >
+                  <span>Explorar colección</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVistaModo('linesheet');
+                    scrollToCatalogo();
+                  }}
+                  className="sr-btn-outline flex-1 sm:flex-none"
+                >
+                  <TableProperties className="w-3.5 h-3.5" />
+                  <span>Modo Line Sheet</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Derecha (7 cols): Lookbook Editorial Interactivo (3 escenas curadas con sr-curtain) */}
+          <div
+            className="lg:col-span-7 flex flex-col border border-[#EAE7E3] rounded-[4px] bg-[#FBF9F7] overflow-hidden"
+            onMouseEnter={() => setLookbookPaused(true)}
+            onMouseLeave={() => setLookbookPaused(false)}
+            onTouchStart={(e) => {
+              touchStartX.current = e.changedTouches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              const start = touchStartX.current;
+              const end = e.changedTouches[0]?.clientX ?? null;
+              touchStartX.current = null;
+              if (start !== null && end !== null && Math.abs(end - start) > 40) {
+                goScene(end < start ? sceneIdx + 1 : sceneIdx - 1);
+              }
+            }}
+          >
+            <div className="relative flex-1 min-h-[290px] sm:min-h-[360px] lg:min-h-[380px] overflow-hidden bg-[#FBF9F7]">
+              <img
+                key={activeScene.img}
+                src={activeScene.img}
+                alt={activeScene.title}
+                className={`sr-curtain w-full h-full object-cover ${activeScene.objectPos}`}
               />
-            ))}
+
+              {/* Contador suizo superior */}
+              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-[3px] bg-white/[0.92] border border-[#EAE7E3] sr-mono text-[11px] font-semibold text-[#111113]">
+                {activeScene.code}
+              </div>
+
+              {/* Flechas mínimas */}
+              <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => goScene(sceneIdx - 1)}
+                  aria-label="Escena editorial anterior"
+                  className="w-8 h-8 rounded-[3px] bg-white/[0.92] border border-[#EAE7E3] hover:border-[#111113] text-[#111113] inline-flex items-center justify-center transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => goScene(sceneIdx + 1)}
+                  aria-label="Escena editorial siguiente"
+                  className="w-8 h-8 rounded-[3px] bg-white/[0.92] border border-[#EAE7E3] hover:border-[#111113] text-[#111113] inline-flex items-center justify-center transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Pie técnico del Lookbook */}
+            <div className="px-5 py-3.5 bg-white border-t border-[#EAE7E3] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-[#111113] truncate">
+                  {activeScene.title}
+                </p>
+                <p className="text-[12px] text-[#46464D] truncate">{activeScene.caption}</p>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-1.5">
+                  {LOOKBOOK_SCENES.map((sc, i) => (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      onClick={() => goScene(i)}
+                      aria-label={`Ver escena ${sc.id}`}
+                      className={`sr-mono text-[11px] px-2 py-0.5 rounded-[3px] border transition-colors ${
+                        i === sceneIdx
+                          ? 'bg-[#F4B6CE] border-[#111113] text-[#111113] font-semibold'
+                          : 'bg-[#FBF9F7] border-[#EAE7E3] text-[#46464D] hover:border-[#111113]'
+                      }`}
+                    >
+                      {sc.id}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectRubroAndScroll(activeScene.rubroFilter)}
+                  className="text-[12px] font-semibold text-[#111113] underline decoration-[#F4B6CE] decoration-2 underline-offset-4 hover:text-[#46464D]"
+                >
+                  Ver línea
+                </button>
+              </div>
+            </div>
           </div>
         </div>
-
-        {/* Doble ola orgánica animada fundiendo el banner hacia el lienzo blanco */}
-        <div className="-mt-[34px] sm:-mt-[46px] relative z-20">
-          <MibiFlowWave
-            topColor="transparent"
-            bottomColor="#FFFFFF"
-            backColor="rgba(234, 176, 200, 0.38)"
-          />
-        </div>
       </section>
 
-      {/* Saludo flotante limpio e integrado con flow */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-2.5 bg-[#FDF5F8] px-4 py-2 rounded-full">
-          <h1 className="text-[14px] sm:text-[15px] font-bold text-[#18181B]">
-            {cliente ? `Hola, ${cliente.nombreFantasia}` : 'MIBI Mayorista'}
-          </h1>
-          {cliente && descuentoCliente > 0 && (
-            <span className="px-2.5 py-0.5 rounded-full bg-[#EAB0C8] text-white text-[11px] font-bold mibi-tabular">
-              -{descuentoCliente}%
-            </span>
-          )}
-          <span className="text-[12px] text-[#52525B] mibi-tabular">
-            · Mínimo {formatARS(compraMinimaMontoNeto)} netos
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {cliente ? (
-            <Link
-              href="/tienda/pedido-rapido"
-              className="mibi-btn-secondary h-9 min-h-[36px] px-4 py-1.5 text-[12px]"
-            >
-              <span>Armar pedido rápido</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          ) : (
-            <Link
-              href="/tienda/ingresar"
-              className="mibi-btn-primary h-9 min-h-[36px] px-4 py-1.5 text-[12px]"
-            >
-              <span>Ingresar como mayorista</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          )}
-        </div>
-      </section>
-
-      {/* 2. Burbujas Orgánicas MIBI ("Comprá por Rubro" — cero cajitas) */}
-      <section
-        ref={rubrosRevealRef}
-        className={`max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 transition-all duration-500 ${
-          rubrosVisible ? 'opacity-100 translate-y-0' : 'opacity-95 translate-y-2'
-        }`}
-      >
-        <div className="flex items-end justify-between gap-3 mb-5">
+      {/* 2. Índice Editorial de Rubros (mini-lookbooks 4:5, cero burbujas) */}
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <MibiSwissHairlineRule className="mb-6" />
+        <div className="flex items-end justify-between gap-3 mb-4">
           <div>
-            <p className="mibi-eyebrow text-[#EAB0C8]">Universo MIBI</p>
-            <h2 className="text-[22px] sm:text-[26px] font-bold mibi-display-title text-[#18181B]">
-              Explorá por línea
+            <p className="sr-eyebrow text-[#46464D]">Índice de Colección</p>
+            <h2 className="text-[20px] sm:text-[24px] font-medium sr-display-title text-[#111113]">
+              Líneas & Categorías
             </h2>
           </div>
 
-          <div className="hidden md:flex items-center gap-2">
+          <div className="hidden md:flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => scrollTrackBy(rubrosTrackRef.current, -320)}
-              aria-label="Desplazar rubros hacia atrás"
-              className="w-9 h-9 rounded-full bg-[#FDF5F8] hover:bg-[#EAB0C8] text-[#18181B] hover:text-white inline-flex items-center justify-center transition-colors"
+              aria-label="Desplazar líneas hacia atrás"
+              className="w-8 h-8 rounded-[3px] border border-[#EAE7E3] bg-white hover:border-[#111113] text-[#111113] inline-flex items-center justify-center transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => scrollTrackBy(rubrosTrackRef.current, 320)}
-              aria-label="Desplazar rubros hacia adelante"
-              className="w-9 h-9 rounded-full bg-[#FDF5F8] hover:bg-[#EAB0C8] text-[#18181B] hover:text-white inline-flex items-center justify-center transition-colors"
+              aria-label="Desplazar líneas hacia adelante"
+              className="w-8 h-8 rounded-[3px] border border-[#EAE7E3] bg-white hover:border-[#111113] text-[#111113] inline-flex items-center justify-center transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -444,7 +550,7 @@ export function CatalogoGrid({
 
         <div
           ref={rubrosTrackRef}
-          className="flex gap-5 sm:gap-7 overflow-x-auto pb-3 snap-x scroll-smooth"
+          className="flex gap-3.5 overflow-x-auto pb-2 snap-x scroll-smooth"
         >
           {rubrosCards
             .filter((r) => Boolean(r.imgUrl))
@@ -454,308 +560,326 @@ export function CatalogoGrid({
                 <button
                   key={rc.rubro}
                   type="button"
-                  onClick={() => handleSelectRubroAndScroll(rc.rubro)}
-                  className="group shrink-0 snap-start flex flex-col items-center text-center focus:outline-none"
-                >
-                  <div className="relative w-24 h-24 md:w-28 md:h-28 rounded-full p-1.5 transition-transform duration-300 group-hover:-translate-y-1.5">
-                    {/* Halo giratorio rosa pastel MIBI */}
-                    <span
-                      aria-hidden="true"
-                      className={`absolute inset-0 rounded-full transition-all duration-300 ${
-                        active
-                          ? 'bg-[#EAB0C8] scale-105 mibi-halo-spin'
-                          : 'bg-[#F7DCE7] group-hover:bg-[#EAB0C8] group-hover:scale-105'
-                      }`}
-                    />
-                    <div className="relative w-full h-full rounded-full overflow-hidden bg-white ring-2 ring-white">
-                      <img
-                        src={rc.imgUrl}
-                        alt={labelRubro(rc.rubro)}
-                        loading="eager"
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    </div>
-                  </div>
-                  <span
-                    className={`mt-2.5 text-[12px] font-semibold transition-colors ${
-                      active ? 'text-[#18181B]' : 'text-[#52525B] group-hover:text-[#18181B]'
-                    }`}
-                  >
-                    {labelRubro(rc.rubro)}
-                  </span>
-                </button>
-              );
-            })}
-        </div>
-      </section>
-
-      {/* 3. Carrusel Fluido "Novedades & Favoritos" antes de la grilla */}
-      {mostrarFavoritos && favoritos.length > 0 && (
-        <>
-          <MibiFlowWave
-            topColor="#FFFFFF"
-            bottomColor="#FDF5F8"
-            backColor="rgba(234, 176, 200, 0.25)"
-          />
-          <section
-            ref={favRevealRef}
-            className={`bg-[#FDF5F8] py-8 transition-opacity duration-500 ${
-              favVisible ? 'opacity-100' : 'opacity-95'
-            }`}
-          >
-            <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
-              <div className="flex items-end justify-between gap-3">
-                <div>
-                  <p className="mibi-eyebrow text-[#EAB0C8]">Selección de Temporada</p>
-                  <h2 className="text-[22px] sm:text-[26px] font-bold mibi-display-title text-[#18181B]">
-                    Novedades & Favoritos
-                  </h2>
-                </div>
-
-                <div className="hidden md:flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => scrollTrackBy(favoritosTrackRef.current, -360)}
-                    aria-label="Favoritos anteriores"
-                    className="w-9 h-9 rounded-full bg-white hover:bg-[#EAB0C8] text-[#18181B] hover:text-white inline-flex items-center justify-center shadow-[0_6px_14px_-8px_rgba(24,24,27,0.16)] transition-colors"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => scrollTrackBy(favoritosTrackRef.current, 360)}
-                    aria-label="Favoritos siguientes"
-                    className="w-9 h-9 rounded-full bg-white hover:bg-[#EAB0C8] text-[#18181B] hover:text-white inline-flex items-center justify-center shadow-[0_6px_14px_-8px_rgba(24,24,27,0.16)] transition-colors"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div
-                ref={favoritosTrackRef}
-                onMouseDown={(e) => {
-                  const el = favoritosTrackRef.current;
-                  if (!el) return;
-                  dragStateRef.current = {
-                    active: true,
-                    startX: e.pageX - el.offsetLeft,
-                    scrollLeft: el.scrollLeft
-                  };
-                }}
-                onMouseLeave={() => {
-                  dragStateRef.current.active = false;
-                }}
-                onMouseUp={() => {
-                  dragStateRef.current.active = false;
-                }}
-                onMouseMove={(e) => {
-                  const el = favoritosTrackRef.current;
-                  if (!el || !dragStateRef.current.active) return;
-                  const x = e.pageX - el.offsetLeft;
-                  el.scrollLeft = dragStateRef.current.scrollLeft - (x - dragStateRef.current.startX);
-                }}
-                className="flex gap-5 overflow-x-auto pb-2 snap-x scroll-smooth cursor-grab active:cursor-grabbing"
-              >
-                {favoritos.map((prod) => {
-                  const img1 = prod.imagenes[0]?.url;
-                  const precio = calcularPrecioNetoCliente(prod.precioNeto, descuentoCliente);
-                  return (
-                    <Link
-                      key={`fav_${prod.idGrupo}`}
-                      href={`/tienda/producto/${prod.slug}`}
-                      className="group shrink-0 snap-start w-[210px] sm:w-[245px] flex flex-col"
-                    >
-                      <div className="relative aspect-[4/5] w-full rounded-[26px] bg-white overflow-hidden shadow-[0_10px_28px_-14px_rgba(234,176,200,0.6)]">
-                        {img1 ? (
-                          <img
-                            src={img1}
-                            alt={prod.nombre}
-                            loading="eager"
-                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.05]"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[13px] font-semibold text-[#71717A] mibi-tabular">
-                            Art. {prod.idGrupo}
-                          </div>
-                        )}
-                        {prod.novedad && (
-                          <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-[#EAB0C8] text-white text-[10px] font-bold uppercase tracking-[0.06em]">
-                            Nuevo
-                          </span>
-                        )}
-                      </div>
-                      <div className="pt-3 px-1 space-y-0.5">
-                        <p className="text-[11px] font-medium text-[#71717A]">
-                          {labelRubro(prod.rubro)}
-                        </p>
-                        <p className="text-[14px] font-semibold text-[#18181B] group-hover:text-[#52525B] line-clamp-1">
-                          {prod.nombre}
-                        </p>
-                        {cliente && (
-                          <p className="text-[15px] font-bold text-[#18181B] mibi-tabular">
-                            {formatARS(precio)}{' '}
-                            <span className="text-[11px] font-normal text-[#71717A]">+ IVA</span>
-                          </p>
-                        )}
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-          <MibiFlowWave
-            topColor="#FDF5F8"
-            bottomColor="#FFFFFF"
-            backColor="rgba(234, 176, 200, 0.25)"
-          />
-        </>
-      )}
-
-      {/* 4. Barra flotante minimalista con Sliding Pill Física */}
-      <section ref={catalogAnchorRef} className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-3 space-y-4">
-        <div className="overflow-x-auto pb-1">
-          <div
-            ref={filterTrackRef}
-            className="relative inline-flex items-center gap-1 p-1.5 rounded-full bg-[#FDF5F8]"
-          >
-            {/* Pastilla rosa deslizante con curva elástica */}
-            {pillMetrics.ready && (
-              <span
-                aria-hidden="true"
-                className="absolute top-1.5 bottom-1.5 rounded-full bg-[#EAB0C8] shadow-[0_6px_16px_-6px_rgba(234,176,200,0.9)] transition-[transform,width] duration-300"
-                style={{
-                  width: `${pillMetrics.width}px`,
-                  transform: `translate3d(${pillMetrics.left}px, 0, 0)`,
-                  transitionTimingFunction: 'cubic-bezier(0.34, 1.3, 0.64, 1)'
-                }}
-              />
-            )}
-
-            <button
-              ref={(el) => {
-                if (el) pillBtnRefs.current.set('__ALL__', el);
-                else pillBtnRefs.current.delete('__ALL__');
-              }}
-              type="button"
-              onClick={() => {
-                setRubroActivo('');
-                syncUrlParams({ rubro: '' });
-              }}
-              className={`relative z-10 px-4 py-1.5 text-[12px] whitespace-nowrap rounded-full transition-colors ${
-                rubroActivo === ''
-                  ? 'text-white font-bold'
-                  : 'text-[#52525B] font-semibold hover:text-[#18181B]'
-              }`}
-            >
-              Todos ({catalogo.length})
-            </button>
-
-            {rubrosDisponibles.map((rub) => {
-              const active = rubroActivo === rub;
-              return (
-                <button
-                  key={rub}
-                  ref={(el) => {
-                    if (el) pillBtnRefs.current.set(rub, el);
-                    else pillBtnRefs.current.delete(rub);
-                  }}
-                  type="button"
-                  onClick={() => {
-                    setRubroActivo(rub);
-                    syncUrlParams({ rubro: rub });
-                  }}
-                  className={`relative z-10 px-4 py-1.5 text-[12px] whitespace-nowrap rounded-full transition-colors ${
+                  onClick={() => handleSelectRubroAndScroll(active ? '' : rc.rubro)}
+                  className={`group shrink-0 snap-start w-[124px] sm:w-[144px] rounded-[3px] border p-1.5 text-left transition-colors focus:outline-none ${
                     active
-                      ? 'text-white font-bold'
-                      : 'text-[#52525B] font-semibold hover:text-[#18181B]'
+                      ? 'border-[#F4B6CE] bg-[#FDF2F7]'
+                      : 'border-[#EAE7E3] bg-white hover:border-[#111113]'
                   }`}
                 >
-                  {labelRubro(rub)}
+                  <div className="aspect-[4/5] w-full rounded-[3px] overflow-hidden bg-[#FBF9F7]">
+                    <img
+                      src={rc.imgUrl}
+                      alt={labelRubro(rc.rubro)}
+                      loading="eager"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                    />
+                  </div>
+                  <div className="pt-2 px-0.5 flex items-baseline justify-between gap-1">
+                    <span className="text-[12px] font-medium text-[#111113] truncate">
+                      {labelRubro(rc.rubro)}
+                    </span>
+                    <span className="sr-mono text-[10px] text-[#6E6E77] shrink-0">
+                      {rc.count}
+                    </span>
+                  </div>
                 </button>
               );
             })}
-          </div>
         </div>
+      </section>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="relative w-full sm:w-[290px]">
-              <Search className="w-3.5 h-3.5 text-[#71717A] absolute left-4 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={busqueda}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setBusqueda(val);
-                  syncUrlParams({ q: val });
-                }}
-                placeholder="Filtrar por código o artículo..."
-                className="mibi-input h-10 min-h-[40px] pl-10 pr-4 py-1.5 text-[13px] rounded-full"
-              />
+      {/* 3. Franja Selección de Temporada (numeración suiza 01..08 en vista Todos) */}
+      {mostrarFavoritos && favoritos.length > 0 && (
+        <section className="bg-[#FBF9F7] border-y border-[#EAE7E3] py-8 my-2">
+          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <p className="sr-eyebrow text-[#46464D]">Curaduría 26/27</p>
+                <h2 className="text-[20px] sm:text-[24px] font-medium sr-display-title text-[#111113]">
+                  Selección de Temporada
+                </h2>
+              </div>
+
+              <div className="hidden md:flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => scrollTrackBy(favoritosTrackRef.current, -360)}
+                  aria-label="Selección anterior"
+                  className="w-8 h-8 rounded-[3px] border border-[#EAE7E3] bg-white hover:border-[#111113] text-[#111113] inline-flex items-center justify-center transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollTrackBy(favoritosTrackRef.current, 360)}
+                  aria-label="Selección siguiente"
+                  className="w-8 h-8 rounded-[3px] border border-[#EAE7E3] bg-white hover:border-[#111113] text-[#111113] inline-flex items-center justify-center transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#18181B] cursor-pointer select-none px-4 py-2 rounded-full bg-[#FDF5F8] hover:bg-[#F7DCE7] transition-colors">
-              <input
-                type="checkbox"
-                checked={soloDisponibles}
-                onChange={(e) => {
-                  const val = e.target.checked;
-                  setSoloDisponibles(val);
-                  syncUrlParams({ disponibles: val });
+            <div
+              ref={favoritosTrackRef}
+              className="flex gap-4 overflow-x-auto pb-2 snap-x scroll-smooth"
+            >
+              {favoritos.map((prod, idx) => {
+                const img1 = prod.imagenes[0]?.url;
+                const precio = calcularPrecioNetoCliente(prod.precioNeto, descuentoCliente);
+                const numCode = String(idx + 1).padStart(2, '0');
+                return (
+                  <Link
+                    key={`sel_${prod.idGrupo}`}
+                    href={`/tienda/producto/${prod.slug}`}
+                    className="group shrink-0 snap-start w-[196px] sm:w-[228px] flex flex-col"
+                  >
+                    <div className="relative aspect-[4/5] w-full rounded-[4px] border border-[#EAE7E3] bg-white overflow-hidden">
+                      {img1 ? (
+                        <img
+                          src={img1}
+                          alt={prod.nombre}
+                          loading="eager"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.035]"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center sr-mono text-[12px] text-[#6E6E77]">
+                          {prod.idGrupo}
+                        </div>
+                      )}
+                      <span className="sr-mono absolute top-2.5 left-2.5 px-2 py-0.5 rounded-[3px] bg-white/[0.94] border border-[#EAE7E3] text-[#111113] text-[10px] font-semibold">
+                        {numCode}
+                      </span>
+                      {prod.novedad && (
+                        <span className="sr-mono absolute top-2.5 right-2.5 px-2 py-0.5 rounded-[3px] bg-[#F4B6CE] text-[#111113] text-[10px] font-semibold">
+                          NUEVO
+                        </span>
+                      )}
+                    </div>
+                    <div className="pt-2.5 space-y-0.5">
+                      <p className="sr-mono text-[10px] text-[#6E6E77]">
+                        {labelRubro(prod.rubro)} · {prod.idGrupo}
+                      </p>
+                      <p className="text-[13px] font-medium text-[#111113] group-hover:underline underline-offset-4 line-clamp-1">
+                        {prod.nombre}
+                      </p>
+                      {cliente && (
+                        <p className="sr-mono text-[13px] font-semibold text-[#111113]">
+                          {formatARS(precio)} <span className="text-[10px] text-[#6E6E77]">+ IVA</span>
+                        </p>
+                      )}
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 4. Barra Sticky de Filtros + Switch Morphing [ Showroom | Line Sheet ] */}
+      <section
+        id="catalogo-showroom"
+        ref={catalogAnchorRef}
+        className="sticky top-[56px] z-20 bg-white/[0.96] backdrop-blur-md border-b border-[#EAE7E3]"
+      >
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-3 space-y-3">
+          {/* Píldoras con Sliding Pill física */}
+          <div className="overflow-x-auto pb-1">
+            <div
+              ref={filterTrackRef}
+              className="relative inline-flex items-center gap-1 p-1 rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7]"
+            >
+              {pillMetrics.ready && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1 bottom-1 left-0 rounded-[3px] bg-[#F4B6CE] transition-all duration-300"
+                  style={{
+                    width: `${pillMetrics.width}px`,
+                    transform: `translate3d(${pillMetrics.left}px, 0, 0)`,
+                    transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)'
+                  }}
+                />
+              )}
+
+              <button
+                ref={(el) => {
+                  if (el) pillBtnRefs.current.set('__ALL__', el);
+                  else pillBtnRefs.current.delete('__ALL__');
                 }}
-                className="w-4 h-4 accent-[#EAB0C8]"
-              />
-              <span>Solo con stock</span>
-            </label>
+                type="button"
+                onClick={() => {
+                  setRubroActivo('');
+                  syncUrlParams({ rubro: '' });
+                }}
+                className={`relative z-10 px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap rounded-[3px] transition-colors ${
+                  rubroActivo === '' ? 'text-[#111113]' : 'text-[#46464D] hover:text-[#111113]'
+                }`}
+              >
+                Todos ({catalogo.length})
+              </button>
+
+              {rubrosDisponibles.map((rub) => {
+                const active = rubroActivo === rub;
+                return (
+                  <button
+                    key={rub}
+                    ref={(el) => {
+                      if (el) pillBtnRefs.current.set(rub, el);
+                      else pillBtnRefs.current.delete(rub);
+                    }}
+                    type="button"
+                    onClick={() => {
+                      setRubroActivo(rub);
+                      syncUrlParams({ rubro: rub });
+                    }}
+                    className={`relative z-10 px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap rounded-[3px] transition-colors ${
+                      active ? 'text-[#111113]' : 'text-[#46464D] hover:text-[#111113]'
+                    }`}
+                  >
+                    {labelRubro(rub)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-3">
-            <span className="text-[12px] font-semibold text-[#52525B] mibi-tabular">
-              {filtrados.length} artículos
-            </span>
-            <select
-              value={orden}
-              onChange={(e) => {
-                const val = e.target.value as OrdenCatalogo;
-                setOrden(val);
-                syncUrlParams({ orden: val });
-              }}
-              aria-label="Ordenar artículos"
-              className="h-10 px-4 rounded-full bg-[#FDF5F8] text-[12px] font-semibold text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#EAB0C8]/50"
-            >
-              <option value="destacados">Orden: Destacados</option>
-              <option value="codigo">Orden: Código</option>
-              <option value="precio_asc">Precio: menor a mayor</option>
-              <option value="precio_desc">Precio: mayor a menor</option>
-            </select>
+          {/* Controles + Switch Showroom | Line Sheet (atajo V) */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1">
+              <div className="relative w-full sm:w-[270px]">
+                <Search className="w-3.5 h-3.5 text-[#6E6E77] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={busqueda}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setBusqueda(v);
+                    syncUrlParams({ q: v });
+                  }}
+                  placeholder="Filtrar nombre o código..."
+                  className="sr-input h-9 min-h-[36px] pl-9 pr-8 py-1 text-[12px]"
+                />
+                {busqueda && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBusqueda('');
+                      syncUrlParams({ q: '' });
+                    }}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6E6E77] hover:text-[#111113]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <label className="inline-flex items-center gap-2 h-9 px-3 rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7] text-[12px] font-medium text-[#111113] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={soloDisponibles}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSoloDisponibles(checked);
+                    syncUrlParams({ disponibles: checked });
+                  }}
+                  className="w-3.5 h-3.5 accent-[#111113]"
+                />
+                <span>Solo con stock</span>
+              </label>
+
+              <select
+                value={orden}
+                onChange={(e) => {
+                  const nextOrd = e.target.value as OrdenCatalogo;
+                  setOrden(nextOrd);
+                  syncUrlParams({ orden: nextOrd });
+                }}
+                aria-label="Ordenar prendas"
+                className="h-9 px-3 rounded-[3px] border border-[#EAE7E3] bg-white text-[12px] font-medium text-[#111113] focus:outline-none focus:border-[#111113]"
+              >
+                <option value="destacados">Destacados</option>
+                <option value="precio_asc">Menor precio</option>
+                <option value="precio_desc">Mayor precio</option>
+                <option value="codigo">Por código</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between lg:justify-end gap-3">
+              <span className="sr-mono text-[11px] text-[#6E6E77]">
+                {filtrados.length} prendas
+              </span>
+
+              {/* Signature Detail #2: Switch táctil [ Showroom | Line Sheet ] (Tecla V) */}
+              <div
+                role="tablist"
+                aria-label="Modo de visualización del catálogo"
+                className="inline-flex items-center p-0.5 rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={vistaModo === 'showroom'}
+                  onClick={() => setVistaModo('showroom')}
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[3px] text-[12px] font-semibold transition-colors ${
+                    vistaModo === 'showroom'
+                      ? 'bg-[#F4B6CE] text-[#111113]'
+                      : 'text-[#46464D] hover:text-[#111113]'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Showroom</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={vistaModo === 'linesheet'}
+                  onClick={() => setVistaModo('linesheet')}
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[3px] text-[12px] font-semibold transition-colors ${
+                    vistaModo === 'linesheet'
+                      ? 'bg-[#F4B6CE] text-[#111113]'
+                      : 'text-[#46464D] hover:text-[#111113]'
+                  }`}
+                >
+                  <TableProperties className="w-3.5 h-3.5" />
+                  <span>Line Sheet</span>
+                </button>
+                <kbd
+                  title="Atajo de teclado: tecla V"
+                  className="hidden sm:inline-block sr-mono ml-1 mr-1.5 px-1.5 py-0.5 text-[10px] border border-[#EAE7E3] bg-white text-[#6E6E77] rounded-[3px]"
+                >
+                  V
+                </kbd>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* 5. Grilla Fluida de Fotos Libres (Cero cajas encerradas!) */}
-      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+      {/* 5. Colección Principal (Modo Showroom O Modo Line Sheet inline) */}
+      <section className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-10">
         {filtrados.length === 0 ? (
-          <div className="rounded-[28px] bg-[#FDF5F8] py-16 px-6 text-center space-y-3">
-            <p className="text-[15px] font-semibold text-[#18181B]">
-              No hay artículos que coincidan con los filtros actuales.
+          <div className="p-12 rounded-[4px] border border-[#EAE7E3] bg-[#FBF9F7] text-center space-y-3">
+            <p className="text-[15px] font-semibold text-[#111113]">
+              No encontramos prendas con esos criterios.
             </p>
             <button
               type="button"
               onClick={() => {
                 setRubroActivo('');
-                setSoloDisponibles(false);
                 setBusqueda('');
-                syncUrlParams({ rubro: '', disponibles: false, q: '' });
+                setSoloDisponibles(false);
+                syncUrlParams({ rubro: '', q: '', disponibles: false });
               }}
-              className="mibi-btn-secondary"
+              className="sr-btn-pink"
             >
-              Limpiar filtros
+              Ver toda la colección
             </button>
           </div>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 sm:gap-x-6 gap-y-10">
+        ) : vistaModo === 'showroom' ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12">
             {filtrados.map((prod, idx) => {
               const primaryImg = prod.imagenes[0]?.url;
               const secondaryImg = prod.imagenes[1]?.url;
@@ -769,17 +893,19 @@ export function CatalogoGrid({
               const tieneDescuentoLista =
                 prod.precioListaAnterior !== null &&
                 prod.precioListaAnterior > prod.precioNeto;
-              const matrixOpen = openMatrixId === prod.idGrupo;
-              const staggerDelayMs = (idx % 4) * 60;
+              const mobileMatrixOpen = openMobileMatrixId === prod.idGrupo;
+              const variantCodesLabel =
+                variantesActivas.map((v) => v.codigo).join('/') || prod.idGrupo;
+              const curvaJustAdded = addedFeedback === `CURVA_${prod.idGrupo}`;
 
               return (
                 <article
                   key={prod.idGrupo}
-                  style={{ animationDelay: `${staggerDelayMs}ms` }}
-                  className="mibi-fade-up group flex flex-col"
+                  style={{ animationDelay: `${(idx % 4) * 45}ms` }}
+                  className="sr-fade-up group flex flex-col"
                 >
-                  {/* Foto libre flotando sobre blanco (rounded-[26px], cero marco cuadrado) */}
-                  <div className="relative aspect-[4/5] w-full rounded-[26px] bg-[#FDF5F8] overflow-hidden">
+                  {/* Fotografía aspect-[4/5] rounded-[4px] con crossfade óptico 380ms */}
+                  <div className="relative aspect-[4/5] w-full rounded-[4px] border border-[#EAE7E3] bg-[#FBF9F7] overflow-hidden">
                     <Link
                       href={`/tienda/producto/${prod.slug}`}
                       className="block w-full h-full"
@@ -790,7 +916,7 @@ export function CatalogoGrid({
                             src={primaryImg}
                             alt={prod.nombre}
                             loading={idx < 8 ? 'eager' : 'lazy'}
-                            className={`w-full h-full object-cover transition-all duration-500 group-hover:scale-[1.04] ${
+                            className={`w-full h-full object-cover transition-all duration-[380ms] ease-out group-hover:scale-[1.035] ${
                               secondaryImg ? 'group-hover:opacity-0' : ''
                             }`}
                           />
@@ -799,156 +925,156 @@ export function CatalogoGrid({
                               src={secondaryImg}
                               alt=""
                               loading="lazy"
-                              className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 group-hover:scale-[1.04] transition-all duration-500"
+                              className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 group-hover:scale-[1.035] transition-all duration-[380ms] ease-out"
                             />
                           )}
                         </>
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center">
-                          <span className="mibi-eyebrow text-[#52525B]">
+                          <span className="sr-eyebrow text-[#6E6E77]">
                             {labelRubro(prod.rubro)}
                           </span>
-                          <span className="mt-1 text-[16px] font-bold text-[#18181B] mibi-tabular">
-                            Art. {prod.idGrupo}
+                          <span className="mt-1 sr-mono text-[15px] font-semibold text-[#111113]">
+                            {prod.idGrupo}
                           </span>
                         </div>
                       )}
                     </Link>
 
-                    {/* Badges cápsula suaves sin ruido */}
-                    <div className="absolute top-3 left-3 flex flex-col gap-1 pointer-events-none">
+                    {/* Badges arquitectónicos mínimos */}
+                    <div className="absolute top-2.5 left-2.5 flex flex-col gap-1 pointer-events-none">
                       {sinStock && (
-                        <span className="px-2.5 py-0.5 bg-white/90 backdrop-blur-sm text-[#71717A] text-[10px] font-semibold uppercase tracking-[0.06em] rounded-full">
-                          Sin stock
+                        <span className="sr-mono px-2 py-0.5 rounded-[3px] bg-[#FBF9F7] border border-[#EAE7E3] text-[#46464D] text-[10px] font-semibold uppercase tracking-[0.06em]">
+                          Agotado
                         </span>
                       )}
                       {!sinStock && prod.novedad && (
-                        <span className="px-2.5 py-0.5 bg-[#EAB0C8] text-white text-[10px] font-bold uppercase tracking-[0.06em] rounded-full">
+                        <span className="sr-mono px-2 py-0.5 rounded-[3px] bg-[#F4B6CE] text-[#111113] text-[10px] font-semibold uppercase tracking-[0.06em]">
                           Nuevo
                         </span>
                       )}
                       {!sinStock && !prod.novedad && cliente && descuentoCliente > 0 && (
-                        <span className="px-2.5 py-0.5 bg-white/90 backdrop-blur-sm text-[#18181B] text-[10px] font-bold rounded-full mibi-tabular">
+                        <span className="sr-mono px-2 py-0.5 rounded-[3px] bg-white/[0.94] border border-[#EAE7E3] text-[#111113] text-[10px] font-semibold">
                           -{descuentoCliente}%
                         </span>
                       )}
                     </div>
 
-                    {/* Quick-Add flotante con flow (hover desktop / + circular móvil) */}
-                    {cliente && variantesActivas.length > 0 && !sinStock && !matrixOpen && (
-                      <>
-                        {variantesActivas.length === 1 ? (
-                          (() => {
-                            const v = variantesActivas[0]!;
-                            const justAdded = addedFeedback === v.codigo;
-                            return (
-                              <>
-                                {/* Desktop barra deslizante al pie de la foto */}
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickAdd(prod, v.codigo, v.etiqueta)}
-                                  className={`hidden md:inline-flex opacity-0 translate-y-3 group-hover:opacity-100 group-hover:translate-y-0 focus:opacity-100 focus:translate-y-0 transition-all duration-300 absolute bottom-3 left-3 right-3 h-10 rounded-full items-center justify-center gap-1.5 text-[12px] font-bold shadow-[0_8px_20px_-6px_rgba(24,24,27,0.2)] active:scale-[0.96] ${
-                                    justAdded
-                                      ? 'bg-[#DCFCE7] text-[#15803D]'
-                                      : 'bg-white/95 backdrop-blur-sm hover:bg-[#EAB0C8] text-[#18181B] hover:text-white'
-                                  }`}
-                                >
-                                  {justAdded ? (
-                                    <>
-                                      <Check className="w-3.5 h-3.5" />
-                                      <span>¡Sumado!</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Plus className="w-3.5 h-3.5" />
-                                      <span>Sumar {v.etiqueta}</span>
-                                    </>
-                                  )}
-                                </button>
-
-                                {/* Móvil botón circular discreto en esquina */}
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickAdd(prod, v.codigo, v.etiqueta)}
-                                  aria-label={`Sumar ${prod.nombre}`}
-                                  className={`md:hidden absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full inline-flex items-center justify-center shadow-[0_6px_16px_rgba(24,24,27,0.16)] active:scale-[0.94] transition-colors ${
-                                    justAdded
-                                      ? 'bg-[#DCFCE7] text-[#15803D]'
-                                      : 'bg-white/95 text-[#18181B]'
-                                  }`}
-                                >
-                                  {justAdded ? (
-                                    <Check className="w-4 h-4" />
-                                  ) : (
-                                    <Plus className="w-4 h-4" />
-                                  )}
-                                </button>
-                              </>
-                            );
-                          })()
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setOpenMatrixId(prod.idGrupo)}
-                              className="hidden md:inline-flex opacity-0 translate-y-3 group-hover:opacity-100 group-hover:translate-y-0 focus:opacity-100 focus:translate-y-0 transition-all duration-300 absolute bottom-3 left-3 right-3 h-10 rounded-full bg-white/95 backdrop-blur-sm hover:bg-[#EAB0C8] text-[#18181B] hover:text-white items-center justify-center gap-1.5 text-[12px] font-bold shadow-[0_8px_20px_-6px_rgba(24,24,27,0.2)] active:scale-[0.96]"
-                            >
+                    {/* Quick-Order Matrix Inline Desktop (hover/focus slide-up desde base de la foto) */}
+                    {cliente && variantesActivas.length > 0 && !sinStock && (
+                      <div className="hidden md:block absolute inset-x-0 bottom-0 z-20 translate-y-full group-hover:translate-y-0 group-focus-within:translate-y-0 transition-transform duration-300 ease-out bg-white/[0.97] border-t border-[#EAE7E3] p-2.5 space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => handleAddCurvaBalanceada(prod, 2)}
+                          className={`w-full h-8 rounded-[3px] sr-mono text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                            curvaJustAdded
+                              ? 'bg-[#ECFDF5] border border-[#14532D] text-[#14532D]'
+                              : 'bg-[#F4B6CE] hover:bg-[#ECA2BF] text-[#111113]'
+                          }`}
+                        >
+                          {curvaJustAdded ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Curva sumada</span>
+                            </>
+                          ) : (
+                            <>
                               <Plus className="w-3.5 h-3.5" />
-                              <span>Elegir talles</span>
-                            </button>
+                              <span>
+                                {variantesActivas.length > 1 ? '+ Curva (2·2)' : '+ Sumar 2 u.'}
+                              </span>
+                            </>
+                          )}
+                        </button>
 
-                            <button
-                              type="button"
-                              onClick={() => setOpenMatrixId(prod.idGrupo)}
-                              aria-label={`Elegir talles de ${prod.nombre}`}
-                              className="md:hidden absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-white/95 text-[#18181B] inline-flex items-center justify-center shadow-[0_6px_16px_rgba(24,24,27,0.16)] active:scale-[0.94]"
-                            >
-                              <Plus className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
-                      </>
-                    )}
-
-                    {/* Popover flotante de talles sobre la foto (sin romper altura de la fila!) */}
-                    {cliente && matrixOpen && (
-                      <div className="mibi-slide-down absolute inset-x-2.5 bottom-2.5 z-20 rounded-[20px] bg-white/95 backdrop-blur-md p-3 shadow-[0_14px_30px_-8px_rgba(24,24,27,0.25)] space-y-2">
-                        <div className="flex items-center justify-between text-[11px] font-bold text-[#18181B]">
-                          <span>Sumar talle</span>
-                          <button
-                            type="button"
-                            onClick={() => setOpenMatrixId(null)}
-                            aria-label="Cerrar talles"
-                            className="p-1 rounded-full hover:bg-[#F7DCE7]"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
                         <div className="flex flex-wrap gap-1.5">
                           {variantesActivas.map((v) => {
+                            const code = v.codigo.toUpperCase();
                             const disp = Math.max(0, v.stockActual - v.stockReservado);
-                            const justAdded = addedFeedback === v.codigo;
+                            const enBolsa = cartQtyMap.get(code) ?? 0;
+                            return (
+                              <div
+                                key={v.codigo}
+                                className="flex-1 min-w-[92px] flex items-center justify-between gap-1 px-1.5 py-1 rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7]"
+                              >
+                                <span className="sr-mono text-[10px] font-semibold text-[#111113] truncate">
+                                  {v.etiqueta}
+                                </span>
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={enBolsa <= 0}
+                                    onClick={() => cart.setQty(code, enBolsa - 1)}
+                                    aria-label={`Restar ${v.etiqueta}`}
+                                    className="w-5 h-5 rounded-[3px] border border-[#EAE7E3] bg-white text-[#111113] disabled:opacity-35 inline-flex items-center justify-center"
+                                  >
+                                    <Minus className="w-2.5 h-2.5" />
+                                  </button>
+                                  <span className="sr-mono text-[10px] font-semibold text-[#111113] w-4 text-center">
+                                    {enBolsa}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={disp <= 0 || enBolsa >= disp}
+                                    onClick={() => handleQuickAddSingle(prod, code, v.etiqueta)}
+                                    aria-label={`Sumar ${v.etiqueta}`}
+                                    className="w-5 h-5 rounded-[3px] border border-[#EAE7E3] bg-white hover:bg-[#FDF2F7] text-[#111113] disabled:opacity-35 inline-flex items-center justify-center"
+                                  >
+                                    <Plus className="w-2.5 h-2.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Móvil botón discreto + para abrir quick-order sin romper grilla */}
+                    {cliente && variantesActivas.length > 0 && !sinStock && !mobileMatrixOpen && (
+                      <button
+                        type="button"
+                        onClick={() => setOpenMobileMatrixId(prod.idGrupo)}
+                        aria-label={`Carga rápida ${prod.nombre}`}
+                        className="md:hidden absolute bottom-2 right-2 w-8 h-8 rounded-[3px] bg-white border border-[#111113] text-[#111113] inline-flex items-center justify-center"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    )}
+
+                    {cliente && mobileMatrixOpen && (
+                      <div className="md:hidden sr-slide-down absolute inset-x-2 bottom-2 z-20 rounded-[3px] border border-[#111113] bg-white p-2.5 space-y-2">
+                        <div className="flex items-center justify-between sr-mono text-[10px] font-semibold text-[#111113]">
+                          <span>CARGA RÁPIDA</span>
+                          <button
+                            type="button"
+                            onClick={() => setOpenMobileMatrixId(null)}
+                            aria-label="Cerrar carga rápida"
+                            className="p-0.5"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAddCurvaBalanceada(prod, 2)}
+                          className="w-full h-7 rounded-[3px] bg-[#F4B6CE] text-[#111113] sr-mono text-[10px] font-semibold"
+                        >
+                          {variantesActivas.length > 1 ? '+ Curva (2·2)' : '+ Sumar 2 u.'}
+                        </button>
+                        <div className="flex flex-wrap gap-1">
+                          {variantesActivas.map((v) => {
+                            const code = v.codigo.toUpperCase();
+                            const disp = Math.max(0, v.stockActual - v.stockReservado);
                             return (
                               <button
                                 key={v.codigo}
                                 type="button"
                                 disabled={disp <= 0}
-                                onClick={() => handleQuickAdd(prod, v.codigo, v.etiqueta)}
-                                className={`h-8 px-2.5 text-[11px] font-semibold rounded-full inline-flex items-center gap-1 transition-all active:scale-[0.95] mibi-tabular ${
-                                  disp <= 0
-                                    ? 'bg-[#FDF5F8] text-[#71717A] opacity-55 line-through cursor-not-allowed'
-                                    : justAdded
-                                      ? 'bg-[#DCFCE7] text-[#15803D]'
-                                      : 'bg-[#FDF5F8] text-[#18181B] hover:bg-[#EAB0C8] hover:text-white'
-                                }`}
+                                onClick={() => handleQuickAddSingle(prod, code, v.etiqueta)}
+                                className="px-2 py-1 rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7] text-[#111113] sr-mono text-[10px] font-semibold disabled:opacity-40"
                               >
-                                <span>{justAdded ? '¡Sumado!' : v.etiqueta}</span>
-                                {disp > 0 &&
-                                  (justAdded ? (
-                                    <Check className="w-3 h-3" />
-                                  ) : (
-                                    <Plus className="w-3 h-3" />
-                                  ))}
+                                {v.etiqueta} +
                               </button>
                             );
                           })}
@@ -957,24 +1083,23 @@ export function CatalogoGrid({
                     )}
                   </div>
 
-                  {/* Información aérea y libre debajo de la foto (sin caja encerrada) */}
-                  <div className="pt-3 px-1 space-y-1">
-                    <p className="text-[11px] font-medium text-[#71717A]">
-                      {labelRubro(prod.rubro)} · Art. {prod.idGrupo}
-                    </p>
+                  {/* Metadata editorial debajo de la fotografía */}
+                  <div className="pt-3 space-y-1">
+                    <p className="sr-mono text-[11px] text-[#6E6E77] truncate">{variantCodesLabel}</p>
                     <Link
                       href={`/tienda/producto/${prod.slug}`}
-                      className="block text-[14px] font-semibold text-[#18181B] hover:text-[#52525B] transition-colors line-clamp-2"
+                      className="block text-[14px] font-medium text-[#111113] hover:underline underline-offset-4 line-clamp-2"
                     >
                       {prod.nombre}
                     </Link>
+
                     {cliente ? (
-                      <div className="flex items-baseline gap-2 flex-wrap pt-0.5">
-                        <span className="text-[16px] font-bold text-[#18181B] mibi-tabular">
+                      <div className="flex items-baseline gap-2 flex-wrap pt-0.5 sr-mono">
+                        <span className="text-[14px] font-semibold text-[#111113]">
                           {formatARS(precioFinal)}
                         </span>
                         {(descuentoCliente > 0 || tieneDescuentoLista) && (
-                          <span className="text-[12px] text-[#71717A] line-through mibi-tabular">
+                          <span className="text-[11px] text-[#6E6E77] line-through">
                             {formatARS(
                               descuentoCliente > 0
                                 ? prod.precioNeto
@@ -982,42 +1107,219 @@ export function CatalogoGrid({
                             )}
                           </span>
                         )}
-                        <span className="text-[11px] text-[#71717A]">+ IVA</span>
+                        <span className="text-[10px] text-[#6E6E77]">+ IVA</span>
                       </div>
                     ) : (
-                      <p className="text-[12px] font-semibold text-[#18181B]">
+                      <p className="text-[12px] font-semibold text-[#111113]">
                         <Link href="/tienda/ingresar" className="underline underline-offset-4">
                           Ingresá para ver precio mayorista
                         </Link>
                       </p>
+                    )}
+
+                    {/* Micro-puntos de stock real por talle */}
+                    {variantesActivas.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1 sr-mono text-[10px] text-[#46464D]">
+                        {variantesActivas.map((v) => {
+                          const disp = Math.max(0, v.stockActual - v.stockReservado);
+                          return (
+                            <span key={v.codigo} className="inline-flex items-center gap-1">
+                              <span
+                                aria-hidden="true"
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  disp > 0 ? 'bg-[#14532D]' : 'bg-[#D4D4D8]'
+                                }`}
+                              />
+                              <span>{v.etiqueta}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                 </article>
               );
             })}
           </div>
+        ) : (
+          /* Modo Line Sheet (Tabla Suiza de Carga Masiva dentro de /tienda) */
+          <div className="rounded-[4px] border border-[#EAE7E3] bg-white overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#FBF9F7] border-b border-[#EAE7E3] sr-mono text-[11px] uppercase tracking-[0.06em] text-[#46464D]">
+                  <th className="py-3 px-4 font-semibold w-[84px]">Código</th>
+                  <th className="py-3 px-4 font-semibold">Prenda</th>
+                  <th className="py-3 px-4 font-semibold w-[130px] text-right">Neto</th>
+                  <th className="py-3 px-4 font-semibold">Talles / Carga rápida</th>
+                  <th className="py-3 px-4 font-semibold w-[130px] text-right">Subtotal</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EAE7E3]">
+                {filtrados.map((prod) => {
+                  const variantesActivas = prod.variantes.filter((v) => v.activo);
+                  const precioCliente = calcularPrecioNetoCliente(
+                    prod.precioNeto,
+                    descuentoCliente
+                  );
+                  const unidadesProd = variantesActivas.reduce(
+                    (acc, v) => acc + (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0),
+                    0
+                  );
+                  const subtotalProd = fromCents(toCents(precioCliente) * unidadesProd);
+                  const hasStock = variantesActivas.some(
+                    (v) => v.stockActual - v.stockReservado > 0
+                  );
+
+                  return (
+                    <tr
+                      key={prod.idGrupo}
+                      className={`transition-colors ${
+                        unidadesProd > 0
+                          ? 'bg-[#FDF2F7] border-l-[3px] border-l-[#F4B6CE]'
+                          : 'bg-white hover:bg-[#FBF9F7]'
+                      }`}
+                    >
+                      <td className="py-3 px-4 align-middle sr-mono text-[12px] font-semibold text-[#111113]">
+                        {prod.idGrupo}
+                      </td>
+
+                      <td className="py-3 px-4 align-middle">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-[60px] rounded-[3px] border border-[#EAE7E3] bg-[#FBF9F7] shrink-0 overflow-hidden hidden sm:flex items-center justify-center">
+                            {prod.imagenes[0]?.url ? (
+                              <img
+                                src={prod.imagenes[0].url}
+                                alt=""
+                                loading="lazy"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="sr-mono text-[9px] text-[#6E6E77]">
+                                {prod.idGrupo}
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <Link
+                              href={`/tienda/producto/${prod.slug}`}
+                              className="text-[13px] font-medium text-[#111113] hover:underline underline-offset-4"
+                            >
+                              {prod.nombre}
+                            </Link>
+                            <p className="sr-mono text-[10px] text-[#6E6E77]">
+                              {labelRubro(prod.rubro)}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 align-middle text-right sr-mono">
+                        <span className="text-[13px] font-semibold text-[#111113]">
+                          {formatARS(precioCliente)}
+                        </span>
+                        <span className="block text-[10px] text-[#6E6E77]">+ IVA</span>
+                      </td>
+
+                      <td className="py-3 px-4 align-middle">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {variantesActivas.map((v) => {
+                            const code = v.codigo.toUpperCase();
+                            const disp = Math.max(0, v.stockActual - v.stockReservado);
+                            const qty = cartQtyMap.get(code) ?? 0;
+                            const curIdx = orderedLineSheetCodes.indexOf(code);
+
+                            return (
+                              <div
+                                key={v.codigo}
+                                className={`inline-flex items-center gap-2 px-2 py-1 rounded-[3px] border ${
+                                  disp <= 0
+                                    ? 'border-[#EAE7E3] bg-[#FBF9F7] opacity-50'
+                                    : qty > 0
+                                      ? 'border-[#111113] bg-white'
+                                      : 'border-[#EAE7E3] bg-[#FBF9F7]'
+                                }`}
+                              >
+                                <div className="sr-mono text-[10px] leading-tight">
+                                  <span className="font-semibold text-[#111113] block">
+                                    {v.etiqueta}
+                                  </span>
+                                  <span className={disp <= 0 ? 'text-[#991B1B]' : 'text-[#6E6E77]'}>
+                                    {disp <= 0 ? '0 disp.' : `${disp} u.`}
+                                  </span>
+                                </div>
+                                <input
+                                  ref={(el) => {
+                                    if (el) lineSheetInputRefs.current.set(code, el);
+                                    else lineSheetInputRefs.current.delete(code);
+                                  }}
+                                  type="number"
+                                  min={0}
+                                  max={disp}
+                                  disabled={!cliente || disp <= 0}
+                                  value={qty === 0 ? '' : qty}
+                                  placeholder="0"
+                                  aria-label={`${prod.nombre} ${v.etiqueta}`}
+                                  onChange={(e) => {
+                                    const raw = Math.trunc(Number(e.target.value || 0));
+                                    cart.setQty(code, Math.max(0, Math.min(disp, raw)));
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      const nextCode = orderedLineSheetCodes[curIdx + 1];
+                                      if (nextCode) {
+                                        const nextEl = lineSheetInputRefs.current.get(nextCode);
+                                        nextEl?.focus();
+                                        nextEl?.select();
+                                      }
+                                    }
+                                  }}
+                                  className="sr-mono w-12 h-8 text-center text-[12px] font-semibold text-[#111113] rounded-[3px] border border-[#EAE7E3] bg-white focus:border-[#111113] focus:outline-none"
+                                />
+                              </div>
+                            );
+                          })}
+
+                          {cliente && hasStock && (
+                            <button
+                              type="button"
+                              onClick={() => handleAddCurvaBalanceada(prod, 2)}
+                              className="h-8 px-2.5 rounded-[3px] bg-[#F4B6CE] hover:bg-[#ECA2BF] text-[#111113] sr-mono text-[11px] font-semibold transition-colors"
+                            >
+                              +2 c/u
+                            </button>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 align-middle text-right sr-mono">
+                        <span
+                          className={`text-[13px] font-semibold ${
+                            unidadesProd > 0 ? 'text-[#111113]' : 'text-[#6E6E77]'
+                          }`}
+                        >
+                          {unidadesProd > 0 ? formatARS(subtotalProd) : '—'}
+                        </span>
+                        {unidadesProd > 0 && (
+                          <span className="block text-[10px] text-[#46464D]">
+                            {unidadesProd} u.
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
-      {/* 6. Sección "Universo MIBI" con Video Real (lazy al clic) */}
-      <MibiFlowWave
-        topColor="#FFFFFF"
-        bottomColor="#FDF5F8"
-        backColor="rgba(234, 176, 200, 0.25)"
-      />
-      <section
-        ref={universoRevealRef}
-        className={`relative bg-[#FDF5F8] py-12 overflow-hidden transition-opacity duration-500 ${
-          universoVisible ? 'opacity-100' : 'opacity-95'
-        }`}
-      >
-        <div className="absolute inset-0 opacity-25 pointer-events-none">
-          <MibiBlushPattern idPrefix="mibi-universo" />
-        </div>
-
-        <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-6">
-            <div className="aspect-video w-full rounded-[28px] bg-white overflow-hidden shadow-[0_18px_42px_-16px_rgba(234,176,200,0.75)] relative">
+      {/* 6. Universo MIBI (sobrio sobre #FDF2F7, cero olas SVG) */}
+      <section className="bg-[#FDF2F7] border-t border-[#EAE7E3] py-14">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          <div className="lg:col-span-6 space-y-4">
+            <div className="aspect-video w-full rounded-[4px] border border-[#EAE7E3] bg-white overflow-hidden relative">
               {videoPlaying ? (
                 <iframe
                   src="https://www.youtube-nocookie.com/embed/XIZgK3PZcKE?autoplay=1"
@@ -1038,53 +1340,62 @@ export function CatalogoGrid({
                     alt="Universo MIBI Kids"
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                   />
-                  <div className="absolute inset-0 bg-[#18181B]/15 group-hover:bg-[#18181B]/10 transition-colors flex items-center justify-center">
-                    <span className="relative inline-flex items-center justify-center">
-                      <span className="mibi-pulse-ring absolute w-16 h-16 rounded-full bg-[#EAB0C8]" />
-                      <span className="relative w-14 h-14 rounded-full bg-[#EAB0C8] text-white inline-flex items-center justify-center shadow-[0_8px_20px_rgba(24,24,27,0.22)] group-hover:bg-[#DF9AB8] transition-colors">
-                        <Play className="w-5 h-5 fill-current ml-0.5" />
-                      </span>
+                  <div className="absolute inset-0 bg-[#111113]/15 group-hover:bg-[#111113]/10 transition-colors flex items-center justify-center">
+                    <span className="w-14 h-14 rounded-[4px] bg-[#F4B6CE] border border-[#111113] text-[#111113] inline-flex items-center justify-center group-hover:bg-[#ECA2BF] transition-colors">
+                      <Play className="w-5 h-5 fill-current ml-0.5" />
                     </span>
                   </div>
                 </button>
               )}
             </div>
+
+            <div className="aspect-[1200/346] w-full rounded-[4px] border border-[#EAE7E3] bg-white overflow-hidden">
+              <img
+                src="/tienda/hero-editorial.webp"
+                alt="Campaña Verano MIBI Kids"
+                className="w-full h-full object-cover"
+              />
+            </div>
           </div>
 
-          <div className="lg:col-span-6 space-y-4">
-            <p className="mibi-eyebrow text-[#52525B]">Universo MIBI</p>
-            <h2 className="text-[24px] sm:text-[30px] font-bold mibi-display-title text-[#18181B]">
-              Calidad técnica y color pensados para disfrutar el agua
-            </h2>
-            <p className="text-[14px] text-[#52525B] leading-relaxed">
-              Trabajamos cada colección junto a comercios de todo el país con reposición ágil,
-              atención cercana y stock unificado en tiempo real.
-            </p>
-            <div className="flex flex-col gap-2.5 pt-1">
+          <div className="lg:col-span-6 space-y-5">
+            <div className="space-y-2">
+              <p className="sr-eyebrow text-[#46464D]">Marca y Diseño Argentino</p>
+              <h2 className="text-[24px] sm:text-[30px] font-medium sr-display-title text-[#111113]">
+                Indumentaria de agua pensada para rotación real en local
+              </h2>
+              <p className="text-[14px] text-[#46464D] leading-relaxed">
+                Cada línea combina moldería infantil segura, estampa propia e inventario real
+                sincronizado con depósito central en Belgrano para reponer curvas sin demoras.
+              </p>
+            </div>
+
+            <div className="border border-[#EAE7E3] bg-white rounded-[4px] divide-y divide-[#EAE7E3]">
               {[
-                'Diseño propio pensado para el agua y el juego',
-                'Showroom y despacho desde Belgrano, CABA',
-                'Atención mayorista directa por WhatsApp'
+                {
+                  code: '01',
+                  text: 'Diseño propio y moldería testeada para el agua y el verano'
+                },
+                {
+                  code: '02',
+                  text: 'Stock vivo reservado por talle desde Belgrano, CABA'
+                },
+                {
+                  code: '03',
+                  text: 'Atención comercial directa y facturación electrónica A / B'
+                }
               ].map((fact) => (
-                <div
-                  key={fact}
-                  className="inline-flex items-center gap-3 bg-white/90 rounded-full px-4 py-2.5 text-[13px] font-semibold text-[#18181B] shadow-[0_6px_18px_-12px_rgba(24,24,27,0.12)]"
-                >
-                  <span className="w-6 h-6 rounded-full bg-[#F7DCE7] text-[#18181B] inline-flex items-center justify-center shrink-0">
-                    <Check className="w-3.5 h-3.5" />
+                <div key={fact.code} className="px-4 py-3 flex items-center gap-3">
+                  <span className="sr-mono text-[11px] font-semibold px-2 py-0.5 rounded-[3px] bg-[#F4B6CE] text-[#111113]">
+                    {fact.code}
                   </span>
-                  <span>{fact}</span>
+                  <span className="text-[13px] font-medium text-[#111113]">{fact.text}</span>
                 </div>
               ))}
             </div>
           </div>
         </div>
       </section>
-      <MibiFlowWave
-        topColor="#FDF5F8"
-        bottomColor="#FFFFFF"
-        backColor="rgba(234, 176, 200, 0.25)"
-      />
     </div>
   );
 }
