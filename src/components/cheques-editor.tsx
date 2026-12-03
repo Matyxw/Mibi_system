@@ -5,7 +5,10 @@ import {
   AlertTriangle,
   Check,
   Edit3,
+  Eye,
   Layers,
+  MessageCircle,
+  PackageCheck,
   Plus,
   RotateCcw,
   Trash2,
@@ -27,6 +30,7 @@ import {
   toCents
 } from '@/lib/finanzas';
 import type { ChequeInput, ChequePedido, TipoCheque } from '@/lib/types';
+import { buildWhatsAppUrl, generarMensajeReclamoChequesWhatsApp } from '@/lib/whatsapp';
 
 const BANCOS_ARGENTINA = [
   'Santander',
@@ -54,15 +58,19 @@ export type ChequesEditorProps =
   | (ChequesEditorBaseProps & {
       mode: 'pedido';
       pedidoId: string;
+      numeroPedido?: string;
+      clienteNombre?: string;
+      clienteWhatsapp?: string;
       cheques: ChequePedido[];
       busyActionKey?: string | null;
       onAgregarCheques: (cheques: ChequeInput[]) => Promise<boolean>;
       onActualizarEstadoCheque: (
         chequeId: string,
-        accion: 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
+        accion: 'CONFIRMAR_RECIBIDO' | 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
         motivoRechazo?: string
       ) => Promise<boolean>;
       onAcreditarVencidos: () => Promise<boolean>;
+      onConfirmarTodosRecibidos?: () => Promise<boolean>;
       onEditarCheque: (chequeId: string, campos: Partial<ChequeInput>) => Promise<boolean>;
       onEliminarCheque: (chequeId: string) => Promise<boolean>;
     })
@@ -92,6 +100,9 @@ export function ChequesEditor(props: ChequesEditorProps) {
   // Estados de paneles desplegables (uno solo abierto a la vez para UI silenciosa)
   const [panelAbierto, setPanelAbierto] = useState<'ninguno' | 'uno' | 'varios'>('ninguno');
   const [confirmVencidosOpen, setConfirmVencidosOpen] = useState(false);
+  const [confirmRecibidosOpen, setConfirmRecibidosOpen] = useState(false);
+  const [visorCheque, setVisorCheque] = useState<ChequePedido | null>(null);
+  const [mountNowMs] = useState(() => Date.now());
 
   // Acciones por fila en modo 'pedido'
   const [rechazandoId, setRechazandoId] = useState<string | null>(null);
@@ -158,6 +169,26 @@ export function ChequesEditor(props: ChequesEditorProps) {
 
   const acreditadosCents =
     props.mode === 'pedido' ? toCents(resumenPedido?.montoAcreditado ?? 0) : 0;
+
+  const porRecibirCents =
+    props.mode === 'pedido' ? toCents(resumenPedido?.montoPorRecibir ?? 0) : 0;
+
+  const whatsappReclamoUrl = useMemo(() => {
+    if (
+      props.mode !== 'pedido' ||
+      !props.clienteWhatsapp ||
+      !resumenPedido ||
+      resumenPedido.cantidadPorRecibir === 0
+    ) {
+      return null;
+    }
+    const msg = generarMensajeReclamoChequesWhatsApp({
+      cliente: props.clienteNombre ?? '',
+      numeroPedido: props.numeroPedido ?? '',
+      cheques: props.cheques
+    });
+    return buildWhatsAppUrl(props.clienteWhatsapp, msg);
+  }, [props, resumenPedido]);
 
   const cubiertoCents = directoCents + acreditadosCents + pendientesCents;
   const sinCubrirCents = Math.max(0, totalCents - cubiertoCents);
@@ -432,15 +463,25 @@ export function ChequesEditor(props: ChequesEditorProps) {
             )}
           </span>
           <span className="text-zinc-500 dark:text-zinc-400">
-            En cheques ({props.mode === 'pedido' ? resumenPedido?.cantidadPendientes ?? 0 : props.cheques.length}):{' '}
+            En cartera ({props.mode === 'pedido' ? resumenPedido?.cantidadPendientes ?? 0 : props.cheques.length}):{' '}
             <strong className="font-medium text-amber-700 dark:text-amber-400">
               {formatARS(fromCents(pendientesCents))}
             </strong>
+            {porRecibirCents > 0 && resumenPedido && (
+              <>
+                {' · '}Por recibir ({resumenPedido.cantidadPorRecibir}):{' '}
+                <strong className="font-medium text-amber-800 dark:text-amber-300">
+                  {formatARS(fromCents(porRecibirCents))}
+                </strong>
+              </>
+            )}
           </span>
         </div>
         {totalCents > 0 && (
           <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-200/70 dark:border-[#26262B]">
-            <span className="text-zinc-500 dark:text-zinc-400">Saldo sin cubrir</span>
+            <span className="text-zinc-500 dark:text-zinc-400">
+              Saldo sin cubrir{porRecibirCents > 0 ? ' (excluye por recibir)' : ''}
+            </span>
             {excesoActualCents > 0 ? (
               <span className="font-medium text-red-600 dark:text-red-400">
                 Excede el total por {formatARS(fromCents(excesoActualCents))}
@@ -457,6 +498,101 @@ export function ChequesEditor(props: ChequesEditorProps) {
           </div>
         )}
       </div>
+
+      {/* Alerta y confirmación masiva de cheques declarados por recibir */}
+      {props.mode === 'pedido' && resumenPedido && resumenPedido.cantidadPorRecibir > 0 && (
+        <div
+          className={`rounded-xl border px-3.5 py-2.5 space-y-2 ${
+            resumenPedido.cantidadDemoradosPorRecibir > 0
+              ? 'border-red-200/80 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10'
+              : 'border-amber-200/80 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10'
+          }`}
+        >
+          {confirmRecibidosOpen ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-amber-900 dark:text-amber-200">
+                ¿Confirmás que recibiste los {resumenPedido.cantidadPorRecibir} cheques por{' '}
+                <strong className="tabular-nums">{formatARS(resumenPedido.montoPorRecibir)}</strong>? Se pasará a En cartera y se descontará el stock reservado.
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={async () => {
+                    if (!props.onConfirmarTodosRecibidos) return;
+                    const ok = await props.onConfirmarTodosRecibidos();
+                    if (ok) setConfirmRecibidosOpen(false);
+                  }}
+                  className="px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 transition-colors disabled:opacity-40"
+                >
+                  Sí, confirmar recibidos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRecibidosOpen(false)}
+                  className="px-3 py-1.5 rounded-full text-xs text-zinc-600 dark:text-zinc-300 hover:bg-white/70 dark:hover:bg-[#1B1B1F]"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs space-y-0.5">
+                <p
+                  className={`font-medium ${
+                    resumenPedido.cantidadDemoradosPorRecibir > 0
+                      ? 'text-red-900 dark:text-red-200'
+                      : 'text-amber-900 dark:text-amber-200'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />
+                  <strong>{resumenPedido.cantidadPorRecibir}</strong>{' '}
+                  {resumenPedido.cantidadPorRecibir === 1
+                    ? 'cheque declarado por recibir'
+                    : 'cheques declarados por recibir'}{' '}
+                  (<span className="tabular-nums">{formatARSCompacto(resumenPedido.montoPorRecibir)}</span>)
+                  {resumenPedido.cantidadDemoradosPorRecibir > 0 &&
+                    ` · ${resumenPedido.cantidadDemoradosPorRecibir} con demora >48 hs`}
+                </p>
+                <p className="text-[11px] text-zinc-600 dark:text-zinc-300">
+                  No cubren deuda ni bajan stock hasta confirmar la recepción física o ECHEQ.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {whatsappReclamoUrl && (
+                  <a
+                    href={whatsappReclamoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium bg-white dark:bg-[#141417] text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    Reclamar por WhatsApp
+                  </a>
+                )}
+                {props.onConfirmarTodosRecibidos && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => {
+                      if (resumenPedido.cantidadPorRecibir === 1) {
+                        void props.onConfirmarTodosRecibidos?.();
+                      } else {
+                        setConfirmRecibidosOpen(true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition-colors disabled:opacity-40"
+                  >
+                    <PackageCheck className="w-3.5 h-3.5" />
+                    Confirmar todos recibidos ({resumenPedido.cantidadPorRecibir})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Botón rápido de acreditación masiva cuando hay cheques al cobro */}
       {props.mode === 'pedido' && resumenPedido && resumenPedido.cantidadAlCobro > 0 && (
@@ -532,9 +668,11 @@ export function ChequesEditor(props: ChequesEditorProps) {
                     className={`rounded-xl border px-3.5 py-2.5 text-xs transition-colors ${
                       cheque.estado === 'RECHAZADO'
                         ? 'border-red-200/80 dark:border-red-500/25 bg-red-50/40 dark:bg-red-500/5'
-                        : cheque.estado === 'ACREDITADO'
-                          ? 'border-emerald-200/70 dark:border-emerald-500/20 bg-white dark:bg-[#141417]'
-                          : 'border-zinc-200/80 dark:border-[#26262B] bg-white dark:bg-[#141417]'
+                        : cheque.estado === 'POR_RECIBIR'
+                          ? 'border-amber-200/80 dark:border-amber-500/30 bg-amber-50/35 dark:bg-amber-500/5'
+                          : cheque.estado === 'ACREDITADO'
+                            ? 'border-emerald-200/70 dark:border-emerald-500/20 bg-white dark:bg-[#141417]'
+                            : 'border-zinc-200/80 dark:border-[#26262B] bg-white dark:bg-[#141417]'
                     }`}
                   >
                     {estaEditando ? (
@@ -684,6 +822,11 @@ export function ChequesEditor(props: ChequesEditorProps) {
                               <span className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-zinc-100 text-zinc-600 dark:bg-[#242429] dark:text-zinc-300">
                                 {cheque.tipo === 'ECHEQ' ? 'ECHEQ' : 'Físico'}
                               </span>
+                              {cheque.origenCarga === 'TIENDA_CLIENTE' && (
+                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-pink-50 text-pink-700 dark:bg-[#F4B6CE]/15 dark:text-[#F4B6CE]">
+                                  Web
+                                </span>
+                              )}
                               {cheque.numeroCheque && (
                                 <span className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">
                                   #{cheque.numeroCheque}
@@ -703,6 +846,19 @@ export function ChequesEditor(props: ChequesEditorProps) {
 
                             <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
                               <span>Vence {formatShortDate(cheque.fechaAcreditacion)}</span>
+                              {cheque.estado === 'POR_RECIBIR' && (
+                                <>
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                                    Por recibir
+                                  </span>
+                                  {cheque.createdAt &&
+                                    mountNowMs - Date.parse(cheque.createdAt) >= 48 * 3600 * 1000 && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300">
+                                        Demorado &gt;48h
+                                      </span>
+                                    )}
+                                </>
+                              )}
                               {cheque.estado === 'PENDIENTE' && dias !== null && (
                                 <span
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
@@ -743,7 +899,45 @@ export function ChequesEditor(props: ChequesEditorProps) {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1 shrink-0">
+                            {cheque.tieneComprobante && (
+                              <button
+                                type="button"
+                                onClick={() => setVisorCheque(cheque)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-800 dark:bg-[#242429] dark:hover:bg-[#2E2E35] dark:text-zinc-200 transition-colors"
+                                title="Ver comprobante adjunto"
+                              >
+                                <Eye className="w-3 h-3" />
+                                Ver comprobante
+                              </button>
+                            )}
+                            {cheque.estado === 'POR_RECIBIR' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void props.onActualizarEstadoCheque(cheque.id, 'CONFIRMAR_RECIBIDO')
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition-colors disabled:opacity-40"
+                                >
+                                  <PackageCheck className="w-3 h-3" />
+                                  Confirmar recibido
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setRechazandoId(estaRechazando ? null : cheque.id);
+                                    setMotivoRechazo('');
+                                  }}
+                                  className="px-2 py-1 rounded-full text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/15 dark:hover:text-red-300 transition-colors"
+                                  title="Marcar como rechazado"
+                                >
+                                  Rechazar
+                                </button>
+                              </>
+                            )}
                             {cheque.estado === 'PENDIENTE' && (
                               <>
                                 <button
@@ -768,7 +962,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
                                 </button>
                               </>
                             )}
-                            {cheque.estado !== 'PENDIENTE' && (
+                            {(cheque.estado === 'ACREDITADO' || cheque.estado === 'RECHAZADO') && (
                               <button
                                 type="button"
                                 disabled={isBusy}
@@ -1665,6 +1859,60 @@ export function ChequesEditor(props: ChequesEditorProps) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {visorCheque && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setVisorCheque(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Comprobante de cheque"
+            className="w-full max-w-3xl rounded-2xl bg-white dark:bg-[#141417] border border-zinc-200 dark:border-[#2E2E35] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-[#26262B] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h4 className="text-sm font-semibold text-[#111111] dark:text-[#F4F4F5] truncate">
+                  Comprobante · {visorCheque.tipo === 'ECHEQ' ? 'ECHEQ' : 'Cheque físico'}{' '}
+                  {visorCheque.numeroCheque ? `#${visorCheque.numeroCheque}` : ''} ·{' '}
+                  {formatARS(visorCheque.monto)}
+                </h4>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {visorCheque.banco || 'Sin banco especificado'} · Vence{' '}
+                  {formatShortDate(visorCheque.fechaAcreditacion)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={`/api/cheques/${encodeURIComponent(visorCheque.id)}/comprobante`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-800 dark:bg-[#242429] dark:hover:bg-[#2E2E35] dark:text-zinc-100 transition-colors"
+                >
+                  Abrir / Descargar
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setVisorCheque(null)}
+                  className="p-1.5 rounded-full text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#242429]"
+                  aria-label="Cerrar visor"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-3 bg-zinc-50 dark:bg-[#0B0B0D]">
+              <iframe
+                src={`/api/cheques/${encodeURIComponent(visorCheque.id)}/comprobante`}
+                title={`Comprobante cheque ${visorCheque.numeroCheque || visorCheque.id}`}
+                className="w-full h-[70vh] rounded-xl bg-white dark:bg-[#141417] border border-zinc-200/80 dark:border-[#26262B]"
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>

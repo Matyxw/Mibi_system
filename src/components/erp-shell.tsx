@@ -25,6 +25,7 @@ import {
   actualizarEstadoChequeAction,
   agregarChequesPedidoAction,
   batchPedidosAction,
+  confirmarChequesRecibidosPedidoAction,
   crearPedidoAction,
   editarChequePedidoAction,
   eliminarChequePedidoAction,
@@ -530,6 +531,9 @@ export function ErpShell({
     return p.medioPago === 'Cheque' && !p.chequeAcreditado;
   };
 
+  const tieneChequesPorRecibir = (p: Pedido): boolean =>
+    Array.isArray(p.cheques) && p.cheques.some((c) => c.estado === 'POR_RECIBIR');
+
   const conteosFiltro = useMemo(() => {
     const sinEnviarDeposito = pedidos.filter(
       (p) =>
@@ -550,6 +554,7 @@ export function ErpShell({
       pagados: pedidos.filter((p) => p.estadoPago === 'Pagado').length,
       falta_talle: pedidos.filter((p) => p.faltantesVariante > 0).length,
       cheques: pedidos.filter(tieneChequesEnCartera).length,
+      cheques_por_recibir: pedidos.filter(tieneChequesPorRecibir).length,
       falta_pago: pedidos.filter((p) => p.estadoPago === 'Falta pago').length,
       listos: pedidos.filter((p) => p.estadoArmado === 'Listo').length,
       sin_enviar_deposito: sinEnviarDeposito,
@@ -575,6 +580,7 @@ export function ErpShell({
       if (filtro === 'pagados' && p.estadoPago !== 'Pagado') return false;
       if (filtro === 'falta_talle' && p.faltantesVariante === 0) return false;
       if (filtro === 'cheques' && !tieneChequesEnCartera(p)) return false;
+      if (filtro === 'cheques_por_recibir' && !tieneChequesPorRecibir(p)) return false;
       if (filtro === 'falta_pago' && p.estadoPago !== 'Falta pago') return false;
       if (filtro === 'listos' && p.estadoArmado !== 'Listo') return false;
       if (
@@ -775,7 +781,7 @@ export function ErpShell({
   const handleActualizarEstadoCheque = async (
     pedido: Pedido,
     chequeId: string,
-    accion: 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
+    accion: 'CONFIRMAR_RECIBIDO' | 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
     motivoRechazo?: string
   ): Promise<boolean> => {
     if (!esAdmin) {
@@ -783,11 +789,13 @@ export function ErpShell({
       return false;
     }
     const label =
-      accion === 'ACREDITAR'
-        ? `Cheque acreditado en pedido #${pedido.numeroPedido}.`
-        : accion === 'RECHAZAR'
-          ? `Cheque marcado como rechazado en #${pedido.numeroPedido}.`
-          : `Cheque vuelto a Pendiente en #${pedido.numeroPedido}.`;
+      accion === 'CONFIRMAR_RECIBIDO'
+        ? `Cheque recibido y pasado a En cartera en #${pedido.numeroPedido}.`
+        : accion === 'ACREDITAR'
+          ? `Cheque acreditado en pedido #${pedido.numeroPedido}.`
+          : accion === 'RECHAZAR'
+            ? `Cheque marcado como rechazado en #${pedido.numeroPedido}.`
+            : `Cheque vuelto a Pendiente en #${pedido.numeroPedido}.`;
     return ejecutarMutacionCheque(
       `cheques:estado:${pedido.id}`,
       () =>
@@ -800,6 +808,23 @@ export function ErpShell({
         }),
       label,
       'No se pudo actualizar el estado del cheque.'
+    );
+  };
+
+  const handleConfirmarChequesRecibidosPedido = async (pedido: Pedido): Promise<boolean> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede confirmar recepción de cheques.', 'amber');
+      return false;
+    }
+    return ejecutarMutacionCheque(
+      `cheques:recibir:${pedido.id}`,
+      () =>
+        confirmarChequesRecibidosPedidoAction({
+          pedidoId: pedido.id,
+          expectedVersion: pedido.version
+        }),
+      `Cheques confirmados como recibidos y stock consolidado en #${pedido.numeroPedido}.`,
+      'No se pudieron confirmar los cheques recibidos.'
     );
   };
 
@@ -1422,6 +1447,12 @@ export function ErpShell({
       : [
           { id: 'todos', label: 'Todos', count: conteosFiltro.todos },
           { id: 'falta_talle', label: 'Falta talle', count: conteosFiltro.falta_talle, excepcion: true },
+          {
+            id: 'cheques_por_recibir',
+            label: 'Cheques por recibir',
+            count: conteosFiltro.cheques_por_recibir,
+            excepcion: true
+          },
           { id: 'cheques', label: 'Cheques', count: conteosFiltro.cheques, excepcion: true },
           { id: 'falta_pago', label: 'Falta pago', count: conteosFiltro.falta_pago },
           { id: 'listos', label: 'Listos', count: conteosFiltro.listos },
@@ -2050,6 +2081,7 @@ export function ErpShell({
           onAgregarCheques={handleAgregarChequesPedido}
           onActualizarEstadoCheque={handleActualizarEstadoCheque}
           onAcreditarChequesVencidos={handleAcreditarChequesVencidos}
+          onConfirmarChequesRecibidos={handleConfirmarChequesRecibidosPedido}
           onEditarCheque={handleEditarCheque}
           onEliminarCheque={handleEliminarCheque}
           onResolverLinea={handleResolverEnDrawer}

@@ -5,7 +5,8 @@ export type EstadoEnvio = 'Pendiente' | 'Despachado' | 'Entregado';
 export type EstadoLinea = 'OK' | 'REQUIERE_REVISION';
 export type AlertaCheque = 'VENCIDO' | 'VENCE_HOY' | 'EN_PLAZO' | null;
 export type TipoCheque = 'FISICO' | 'ECHEQ';
-export type EstadoCheque = 'PENDIENTE' | 'ACREDITADO' | 'RECHAZADO';
+export type EstadoCheque = 'POR_RECIBIR' | 'PENDIENTE' | 'ACREDITADO' | 'RECHAZADO';
+export type OrigenCargaCheque = 'ERP' | 'TIENDA_CLIENTE';
 export type VistaActiva = 'pedidos' | 'nuevo';
 export type DrawerFocusTarget = 'talles' | 'transporte' | 'derivacion' | 'cheques' | null;
 
@@ -22,6 +23,11 @@ export interface ChequePedido {
   acreditadoAt?: string;
   motivoRechazo: string;
   observaciones: string;
+  origenCarga?: OrigenCargaCheque;
+  recibidoAt?: string;
+  recibidoPor?: string;
+  tieneComprobante?: boolean;
+  createdAt?: string;
 }
 
 export interface ChequeInput {
@@ -35,12 +41,26 @@ export interface ChequeInput {
   observaciones: string;
 }
 
+export interface ChequeDeclaradoInput {
+  monto: number;
+  tipo: TipoCheque;
+  fechaAcreditacion: string;
+  numeroCheque?: string;
+  banco?: string;
+  emisor?: string;
+  observaciones?: string;
+}
+
 export interface ResumenChequesPedido {
   totalCheques: number;
+  cantidadPorRecibir: number;
+  cantidadDemoradosPorRecibir: number;
+  tieneChequesPorRecibir: boolean;
   cantidadPendientes: number;
   cantidadAcreditados: number;
   cantidadRechazados: number;
   cantidadAlCobro: number;
+  montoPorRecibir: number;
   montoPendiente: number;
   montoAcreditado: number;
   montoAlCobro: number;
@@ -58,6 +78,7 @@ export type FiltroPedidos =
   | 'pagados'
   | 'falta_talle'
   | 'cheques'
+  | 'cheques_por_recibir'
   | 'falta_pago'
   | 'listos'
   | 'sin_enviar_deposito'
@@ -519,9 +540,32 @@ export type CondicionIvaCliente = 'RI' | 'MONOTRIBUTO' | 'EXENTO' | 'CF';
 export type EstadoCuentaCliente = 'PENDIENTE' | 'APROBADO' | 'SUSPENDIDO';
 export type OrigenCatalogoProducto = 'OFICIAL' | 'CUSTOM';
 export type EstadoReservaStock = 'ACTIVA' | 'CONFIRMADA' | 'LIBERADA';
-export type ProveedorPagoOnline = 'NAVE' | 'PAYWAY_MODO' | 'MOBBEX' | 'SIMULADOR' | 'CUENTA_CORRIENTE';
-export type MetodoPagoOnline = 'QR_MODO' | 'TARJETA' | 'CUENTA_CORRIENTE';
+export type TipoReservaStock = 'PAGO_ONLINE' | 'CHEQUE_POR_RECIBIR' | 'CONFIRMADA_DIRECTA';
+export type StorageProviderComprobante = 'R2' | 'SUPABASE_STORAGE' | 'LOCAL';
+export type ProveedorPagoOnline =
+  | 'NAVE'
+  | 'PAYWAY_MODO'
+  | 'MOBBEX'
+  | 'SIMULADOR'
+  | 'CUENTA_CORRIENTE'
+  | 'CHEQUE_ECHEQ';
+export type MetodoPagoOnline = 'QR_MODO' | 'TARJETA' | 'CUENTA_CORRIENTE' | 'CHEQUE_ECHEQ';
 export type EstadoPagoOnline = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'EXPIRADO';
+
+export interface ComprobanteChequeRecord {
+  id: string;
+  chequeId: string;
+  pedidoId: string;
+  storageProvider: StorageProviderComprobante;
+  storageKey: string;
+  nombreArchivo: string;
+  mimeType: 'image/webp' | 'image/jpeg' | 'image/png' | 'application/pdf';
+  tamanoBytes: number;
+  sha256: string;
+  subidoPor: string;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface CatalogoProductoTiendaRecord {
   idGrupo: string;
@@ -592,6 +636,8 @@ export interface ClienteMayorista {
   vendedorAsignado: string;
   descuentoPorc: number;
   permiteCuentaCorriente: boolean;
+  permiteCheques: boolean;
+  plazoMaxChequesDias: number | null;
   estadoCuenta: EstadoCuentaCliente;
   registradoConToken: string;
   passwordHash: string;
@@ -616,6 +662,8 @@ export interface ClientePublicoDTO {
   transporteHabitual: string;
   descuentoPorc: number;
   permiteCuentaCorriente: boolean;
+  permiteCheques: boolean;
+  plazoMaxChequesDias: number | null;
   estadoCuenta: EstadoCuentaCliente;
 }
 
@@ -641,6 +689,11 @@ export interface TiendaConfigRecord {
   compraMinimaUnidades: number;
   topeQrTramo: number;
   minutosReservaStock: number;
+  chequesPlazoMaxDias: number;
+  chequesCantidadMax: number;
+  chequesCuitDestinatario: string;
+  chequesRazonDestinatario: string;
+  chequesHorasAlertaDemora: number;
   barraAnuncios: string[];
   whatsappComercial: string;
   emailComercial: string;
@@ -653,6 +706,7 @@ export interface StockReservaRecord {
   codigo: string;
   cantidad: number;
   estado: EstadoReservaStock;
+  tipoReserva: TipoReservaStock;
   expiraAt: number;
   createdAt: number;
   updatedAt: number;

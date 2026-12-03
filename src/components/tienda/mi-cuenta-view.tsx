@@ -7,6 +7,7 @@ import { formatARS } from '@/lib/finanzas';
 import { requestTiendaData, type CarritoItemEntrada } from '@/lib/tienda-client';
 import type { ClientePublicoDTO, ProductoTiendaDTO } from '@/lib/types';
 import { useCart } from './cart-context';
+import { ChequesDeclaradosPanel } from './cheques-declarados-panel';
 
 interface MiCuentaViewProps {
   clienteInicial: ClientePublicoDTO;
@@ -218,9 +219,11 @@ export function MiCuentaView({
                           <span className={`text-[12px] font-semibold ${estadoColor}`}>
                             {ped.estadoPago === 'Pagado'
                               ? 'Pagado'
-                              : ped.estadoPago === 'Pendiente'
-                                ? 'Pendiente de acreditación'
-                                : 'Saldo pendiente'}
+                              : ped.cheques.some((c) => c.estado === 'POR_RECIBIR')
+                                ? 'Cheques por recibir'
+                                : ped.estadoPago === 'Pendiente'
+                                  ? 'Pendiente de acreditación'
+                                  : 'Saldo pendiente'}
                           </span>
                           <span className="text-[12px] text-[#76686F]">
                             Armado: {ped.estadoArmado} · Envío: {ped.estadoEnvio}
@@ -332,6 +335,15 @@ export function MiCuentaView({
                             Total final: {formatARS(ped.totalFacturado)}
                           </span>
                         </div>
+
+                        {ped.cheques.length > 0 && (
+                          <div className="pt-2 border-t border-[#F2DCE6] space-y-2.5">
+                            <p className="text-[12px] font-semibold text-[#1B1718]">
+                              Cheques y ECHEQs declarados ({ped.cheques.length})
+                            </p>
+                            <ChequesDeclaradosPanel cheques={ped.cheques} compact />
+                          </div>
+                        )}
                       </div>
                     )}
                   </article>

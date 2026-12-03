@@ -180,6 +180,11 @@ const mapConfigRow = (r: typeof tiendaConfig.$inferSelect): TiendaConfigRecord =
   compraMinimaUnidades: r.compraMinimaUnidades,
   topeQrTramo: Number(r.topeQrTramo) || 2500000,
   minutosReservaStock: r.minutosReservaStock,
+  chequesPlazoMaxDias: r.chequesPlazoMaxDias ?? 90,
+  chequesCantidadMax: r.chequesCantidadMax ?? 6,
+  chequesCuitDestinatario: r.chequesCuitDestinatario ?? '27-31098659-9',
+  chequesRazonDestinatario: r.chequesRazonDestinatario ?? 'MIBI',
+  chequesHorasAlertaDemora: r.chequesHorasAlertaDemora ?? 48,
   barraAnuncios: Array.isArray(r.barraAnunciosJson) ? r.barraAnunciosJson : [],
   whatsappComercial: r.whatsappComercial,
   emailComercial: r.emailComercial,
@@ -208,6 +213,11 @@ const obtenerTiendaConfigUncached = async (): Promise<TiendaConfigRecord> => {
       compraMinimaUnidades: def.compraMinimaUnidades,
       topeQrTramo: def.topeQrTramo.toFixed(2),
       minutosReservaStock: def.minutosReservaStock,
+      chequesPlazoMaxDias: def.chequesPlazoMaxDias,
+      chequesCantidadMax: def.chequesCantidadMax,
+      chequesCuitDestinatario: def.chequesCuitDestinatario,
+      chequesRazonDestinatario: def.chequesRazonDestinatario,
+      chequesHorasAlertaDemora: def.chequesHorasAlertaDemora,
       barraAnunciosJson: def.barraAnuncios,
       whatsappComercial: def.whatsappComercial,
       emailComercial: def.emailComercial
@@ -237,6 +247,11 @@ export interface ActualizarTiendaConfigInput {
   compraMinimaUnidades?: number;
   topeQrTramo?: number;
   minutosReservaStock?: number;
+  chequesPlazoMaxDias?: number;
+  chequesCantidadMax?: number;
+  chequesCuitDestinatario?: string;
+  chequesRazonDestinatario?: string;
+  chequesHorasAlertaDemora?: number;
   barraAnuncios?: string[];
   whatsappComercial?: string;
   emailComercial?: string;
@@ -246,6 +261,10 @@ export const actualizarTiendaConfigDal = async (
   patch: ActualizarTiendaConfigInput
 ): Promise<TiendaConfigRecord> => {
   await requireAdmin();
+
+  const clampPlazo = (v: number): number => Math.max(1, Math.min(180, Math.trunc(v)));
+  const clampCant = (v: number): number => Math.max(1, Math.min(12, Math.trunc(v)));
+  const clampHoras = (v: number): number => Math.max(12, Math.min(240, Math.trunc(v)));
 
   if (isLocalFallbackMode()) {
     const store = readLocalStore();
@@ -270,6 +289,27 @@ export const actualizarTiendaConfigDal = async (
         ? {
             minutosReservaStock: Math.max(5, Math.min(120, Math.trunc(patch.minutosReservaStock)))
           }
+        : {}),
+      ...(patch.chequesPlazoMaxDias !== undefined
+        ? { chequesPlazoMaxDias: clampPlazo(patch.chequesPlazoMaxDias) }
+        : {}),
+      ...(patch.chequesCantidadMax !== undefined
+        ? { chequesCantidadMax: clampCant(patch.chequesCantidadMax) }
+        : {}),
+      ...(patch.chequesCuitDestinatario !== undefined
+        ? {
+            chequesCuitDestinatario:
+              patch.chequesCuitDestinatario.trim() || '27-31098659-9'
+          }
+        : {}),
+      ...(patch.chequesRazonDestinatario !== undefined
+        ? {
+            chequesRazonDestinatario:
+              patch.chequesRazonDestinatario.trim() || 'MIBI'
+          }
+        : {}),
+      ...(patch.chequesHorasAlertaDemora !== undefined
+        ? { chequesHorasAlertaDemora: clampHoras(patch.chequesHorasAlertaDemora) }
         : {}),
       ...(patch.barraAnuncios !== undefined
         ? { barraAnuncios: patch.barraAnuncios.map((s) => s.trim()).filter(Boolean) }
@@ -309,6 +349,27 @@ export const actualizarTiendaConfigDal = async (
         ? {
             minutosReservaStock: Math.max(5, Math.min(120, Math.trunc(patch.minutosReservaStock)))
           }
+        : {}),
+      ...(patch.chequesPlazoMaxDias !== undefined
+        ? { chequesPlazoMaxDias: clampPlazo(patch.chequesPlazoMaxDias) }
+        : {}),
+      ...(patch.chequesCantidadMax !== undefined
+        ? { chequesCantidadMax: clampCant(patch.chequesCantidadMax) }
+        : {}),
+      ...(patch.chequesCuitDestinatario !== undefined
+        ? {
+            chequesCuitDestinatario:
+              patch.chequesCuitDestinatario.trim() || '27-31098659-9'
+          }
+        : {}),
+      ...(patch.chequesRazonDestinatario !== undefined
+        ? {
+            chequesRazonDestinatario:
+              patch.chequesRazonDestinatario.trim() || 'MIBI'
+          }
+        : {}),
+      ...(patch.chequesHorasAlertaDemora !== undefined
+        ? { chequesHorasAlertaDemora: clampHoras(patch.chequesHorasAlertaDemora) }
         : {}),
       ...(patch.barraAnuncios !== undefined
         ? { barraAnunciosJson: patch.barraAnuncios.map((s) => s.trim()).filter(Boolean) }

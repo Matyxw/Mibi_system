@@ -1,6 +1,6 @@
 import { CATALOGO_EXTENDIDO_BY_GRUPO } from './catalogo-mibi';
-import { formatARS } from './finanzas';
-import type { LineaPedido, Pedido, ProductoCatalogo, ResumenAjusteArticulos } from './types';
+import { formatARS, formatShortDate } from './finanzas';
+import type { ChequePedido, LineaPedido, Pedido, ProductoCatalogo, ResumenAjusteArticulos } from './types';
 
 export const generarMensajeWhatsApp = (
   cliente: string,
@@ -67,6 +67,36 @@ export const generarMensajeAjusteStockWhatsApp = (
   const cuerpoLista = bullets ? `\n\n${bullets}` : '';
 
   return `${saludo} Te escribimos de Mibi® por tu pedido #${pedido.numeroPedido}. Te avisamos que ajustamos las cantidades según disponibilidad de stock:${cuerpoLista}\n\nEl nuevo total actualizado quedó en ${formatARS(resumenAjuste.totalNuevo)}${suffixSaldo}. ¿Te parece bien que avancemos así? ¡Muchas gracias!`;
+};
+
+export const generarMensajeChequesDeclaradosClienteWhatsApp = (params: {
+  nombreFantasia: string;
+  numeroPedido: string;
+  cheques: ReadonlyArray<Pick<ChequePedido, 'tipo' | 'monto' | 'fechaAcreditacion' | 'numeroCheque'>>;
+}): string => {
+  const detalle = params.cheques
+    .map((c, idx) => {
+      const mod = c.tipo === 'ECHEQ' ? 'ECHEQ' : 'Cheque físico';
+      const nro = c.numeroCheque ? ` N° ${c.numeroCheque}` : '';
+      return `• ${idx + 1}) ${mod}${nro}: ${formatARS(c.monto)} (vto. ${formatShortDate(c.fechaAcreditacion)})`;
+    })
+    .join('\n');
+  return `¡Hola Mibi! Soy ${params.nombreFantasia}. Ya confirmé el pedido #${params.numeroPedido} y declaré los siguientes cheques:\n\n${detalle}\n\nAvisanos por favor cuando los reciban. ¡Muchas gracias!`;
+};
+
+export const generarMensajeReclamoChequesWhatsApp = (
+  pedido: Pick<Pedido, 'cliente' | 'numeroPedido' | 'cheques'>
+): string => {
+  const saludo = pedido.cliente.trim() ? `¡Hola ${pedido.cliente.trim()}!` : '¡Hola!';
+  const pendientes = (pedido.cheques ?? []).filter((c) => c.estado === 'POR_RECIBIR');
+  const lista = pendientes
+    .map((c, idx) => {
+      const mod = c.tipo === 'ECHEQ' ? 'ECHEQ' : 'Cheque físico';
+      return `• ${idx + 1}) ${mod} por ${formatARS(c.monto)} (vto. ${formatShortDate(c.fechaAcreditacion)})`;
+    })
+    .join('\n');
+  const bloque = lista ? `\n\n${lista}` : '';
+  return `${saludo} Te escribimos de Administración de Mibi® por tu pedido #${pedido.numeroPedido}.\n\nTodavía nos figura pendiente de recibir el envío/emisión de tus cheques para poder pasar el pedido a Depósito:${bloque}\n\nSi ya los emitiste o despachaste, por favor compartinos el comprobante o número desde tu cuenta. ¡Muchas gracias!`;
 };
 
 export const buildWhatsAppUrl = (telefonoRaw: string, mensaje: string): string | null => {

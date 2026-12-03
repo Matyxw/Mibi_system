@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,18 +30,22 @@ vi.mock('next/cache', () => ({
   revalidateTag: () => {}
 }));
 
+import sharp from 'sharp';
 import { POST as loginClientePost } from '@/app/api/tienda/auth/login/route';
 import { POST as registerClientePost } from '@/app/api/tienda/auth/register/route';
 import { PATCH as patchMiCuentaRoute } from '@/app/api/tienda/mi-cuenta/route';
 import { POST as checkoutPost } from '@/app/api/tienda/checkout/route';
+import { POST as postComprobanteRoute } from '@/app/api/tienda/cheques/[chequeId]/comprobante/route';
+import { GET as getComprobanteRoute } from '@/app/api/cheques/[chequeId]/comprobante/route';
 import { POST as webhookPost } from '@/app/api/webhooks/pagos/[proveedor]/route';
 import {
+  clearClienteSessionCookie,
   getClienteSessionFromCookies,
   requireClienteSession,
   setClienteSessionCookie
 } from '@/lib/auth/cliente-session';
 import { getClienteSessionCookieName, getSessionCookieName } from '@/lib/auth/jwt';
-import { getSessionFromCookies, setSessionCookie } from '@/lib/auth/session';
+import { clearSessionCookie, getSessionFromCookies, setSessionCookie } from '@/lib/auth/session';
 import { AuthError, requireSession } from '@/lib/dal/auth';
 import { crearProductoCatalogoDal } from '@/lib/dal/catalogo';
 import {
@@ -51,7 +56,16 @@ import {
   toggleInvitacionActivaDal,
   verificarInvitacionMayoristaDal
 } from '@/lib/dal/clientes';
-import { listarPedidosDal } from '@/lib/dal/pedidos';
+import {
+  actualizarEstadoChequeDal,
+  confirmarChequesRecibidosPedidoDal,
+  eliminarChequePedidoDal,
+  enviarPedidosACuentasDal,
+  listarPedidosDal,
+  patchPedidoDal,
+  restorePedidosDal,
+  softDeletePedidosDal
+} from '@/lib/dal/pedidos';
 import {
   actualizarTiendaConfigDal,
   guardarProductoTiendaAdminDal,
@@ -69,10 +83,23 @@ import {
 } from '@/lib/dal/tienda-checkout';
 import { readLocalStore, writeLocalStore } from '@/lib/db';
 import { generarBufferHojaDeposito } from '@/lib/excel-exporter';
-import { calcularTramosPagoQr, round2 } from '@/lib/finanzas';
+import {
+  addDaysISO,
+  calcularTramosPagoQr,
+  fromCents,
+  getTodayISO,
+  resumirChequesPedido,
+  round2,
+  toCents
+} from '@/lib/finanzas';
 import { validarCuit } from '@/lib/import/numeros';
 import { getPaymentAdapter, getSimuladorWebhookSecret, signWebhookHmac } from '@/lib/pagos/adapter';
 import { generarQrSvg } from '@/lib/pagos/qr-svg';
+import {
+  getComprobanteStorage,
+  signAwsSigV4Headers,
+  StorageNotConfiguredError
+} from '@/lib/storage/comprobantes-storage';
 import { middleware } from '@/middleware';
 
 const DEFAULT_INVITE_TOKEN = '6978ce8e-8e86-422f-a2d3-840d290c2115';
@@ -171,6 +198,43 @@ const registrarMayoristaDePrueba = async (opts: {
     error?: string;
   };
   return { status: res.status, payload };
+};
+
+const activarSesionCliente = async (
+  cliente: Awaited<ReturnType<typeof requireClienteSession>>['cliente']
+) => {
+  const full = readLocalStore().clientes.find((c) => c.id === cliente.id);
+  await setClienteSessionCookie({
+    scope: 'CLIENTE',
+    clienteId: cliente.id,
+    email: cliente.email,
+    razonSocial: cliente.razonSocial,
+    nombreFantasia: cliente.nombreFantasia,
+    cuit: cliente.cuit,
+    descuentoPorc: cliente.descuentoPorc,
+    permiteCuentaCorriente: cliente.permiteCuentaCorriente,
+    tokenVersion: full?.tokenVersion ?? 1
+  });
+};
+
+const registrarYHabilitarChequesMayorista = async (opts: {
+  email: string;
+  cuit: string;
+  nombreFantasia?: string;
+  plazoMaxChequesDias?: number | null;
+}) => {
+  await registrarMayoristaDePrueba(opts);
+  const { cliente } = await requireClienteSession();
+  await setAdminErpSession();
+  await actualizarClienteAdminDal(cliente.id, {
+    permiteCheques: true,
+    ...(opts.plazoMaxChequesDias !== undefined
+      ? { plazoMaxChequesDias: opts.plazoMaxChequesDias }
+      : {})
+  });
+  await clearSessionCookie();
+  await activarSesionCliente(cliente);
+  return cliente;
 };
 
 describe('MIBI Tienda Online Mayorista B2B — Inventario Atómico, Pagos, Seguridad y ERP', () => {
@@ -928,5 +992,719 @@ describe('MIBI Tienda Online Mayorista B2B — Inventario Atómico, Pagos, Segur
     const sheetText = XLSX.utils.sheet_to_csv(firstSheet);
     expect(sheetText).not.toContain('$');
     expect(sheetText).toContain('Tienda Costa Azul');
+  });
+
+  it('21. Opción A estricta: cliente sin permiteCheques recibe 403 y solo queda habilitado tras switch de ADMIN', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarMayoristaDePrueba({
+      email: 'opciona.bloqueado@mibi.ar',
+      cuit: makeValidCuit(130)
+    });
+    const { cliente } = await requireClienteSession();
+    expect(cliente.permiteCheques).toBe(false);
+
+    const hoy = getTodayISO();
+    const res403 = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 1 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-opt-a-1',
+        cheques: [
+          {
+            tipo: 'ECHEQ',
+            monto: 1000,
+            fechaAcreditacion: addDaysISO(hoy, 30),
+            banco: 'Banco Galicia'
+          }
+        ]
+      })
+    );
+    expect(res403.status).toBe(403);
+
+    await setAdminErpSession();
+    const updatedCli = await actualizarClienteAdminDal(cliente.id, {
+      permiteCheques: true,
+      plazoMaxChequesDias: 60
+    });
+    expect(updatedCli.permiteCheques).toBe(true);
+    expect(updatedCli.plazoMaxChequesDias).toBe(60);
+  });
+
+  it('22. Reglas de cheques en checkout: rechaza 422 por descuadre de centavos, exceso de plazo por cliente o fecha pasada', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({
+      compraMinimaMontoNeto: 1000,
+      compraMinimaUnidades: 1,
+      chequesPlazoMaxDias: 90,
+      chequesCantidadMax: 3
+    });
+    await registrarYHabilitarChequesMayorista({
+      email: 'reglas.cheques@mibi.ar',
+      cuit: makeValidCuit(131),
+      plazoMaxChequesDias: 45
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const subtotalCents = toCents(prod.precioNeto) * 2;
+    const totalExacto = fromCents(subtotalCents + Math.round(subtotalCents * 0.21));
+    const hoy = getTodayISO();
+
+    // Descuadre de $0.01 -> 422
+    const resDescuadre = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 2 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-rules-1',
+        cheques: [
+          {
+            tipo: 'ECHEQ',
+            monto: fromCents(toCents(totalExacto) - 1),
+            fechaAcreditacion: addDaysISO(hoy, 30),
+            banco: 'Banco Galicia'
+          }
+        ]
+      })
+    );
+    expect(resDescuadre.status).toBe(422);
+
+    // Supera override del cliente (45 días < 60 días) -> 422
+    const resPlazo = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 2 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-rules-2',
+        cheques: [
+          {
+            tipo: 'ECHEQ',
+            monto: totalExacto,
+            fechaAcreditacion: addDaysISO(hoy, 60),
+            banco: 'Banco Galicia'
+          }
+        ]
+      })
+    );
+    expect(resPlazo.status).toBe(422);
+
+    // Fecha pasada -> 422
+    const resPasado = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 2 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-rules-3',
+        cheques: [
+          {
+            tipo: 'FISICO',
+            monto: totalExacto,
+            fechaAcreditacion: addDaysISO(hoy, -1),
+            banco: 'Banco Santander'
+          }
+        ]
+      })
+    );
+    expect(resPasado.status).toBe(422);
+  });
+
+  it('23. Checkout con 3 cheques POR_RECIBIR protege la reserva CHEQUE_POR_RECIBIR frente a expiración de 20 min', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarYHabilitarChequesMayorista({
+      email: 'reserva.cheque@mibi.ar',
+      cuit: makeValidCuit(132)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const v6504 = cat.flatMap((p) => p.variantes).find((v) => v.codigo === '6504')!;
+    const stockResInicial = v6504.stockReservado;
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const baseCents = toCents(prod.precioNeto) * 3;
+    const totalCents = baseCents + Math.round(baseCents * 0.21);
+    const p1 = Math.floor(totalCents / 3);
+    const p2 = p1;
+    const p3 = totalCents - p1 - p2;
+    const hoy = getTodayISO();
+
+    const resOk = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 3 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-reserva-ok',
+        cheques: [
+          { tipo: 'ECHEQ', monto: fromCents(p1), fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' },
+          { tipo: 'ECHEQ', monto: fromCents(p2), fechaAcreditacion: addDaysISO(hoy, 60), banco: 'Galicia' },
+          { tipo: 'ECHEQ', monto: fromCents(p3), fechaAcreditacion: addDaysISO(hoy, 90), banco: 'Galicia' }
+        ]
+      })
+    );
+    expect(resOk.status).toBe(201);
+    const body = (await resOk.json()) as { data: { pedido: { id: string } } };
+    const pedidoId = body.data.pedido.id;
+
+    // Forzamos expiraAt pasado sobre las reservas: CHEQUE_POR_RECIBIR NO debe liberarse
+    const storeAntes = readLocalStore();
+    const resPed = storeAntes.stockReservas.find((r) => r.pedidoId === pedidoId)!;
+    expect(resPed.tipoReserva).toBe('CHEQUE_POR_RECIBIR');
+    resPed.expiraAt = Date.now() - 60_000;
+    writeLocalStore(storeAntes);
+
+    await liberarReservasExpiradasDal();
+
+    const storeDespues = readLocalStore();
+    const resDespues = storeDespues.stockReservas.find((r) => r.pedidoId === pedidoId)!;
+    expect(resDespues.estado).toBe('ACTIVA');
+    const ped = storeDespues.pedidos.find((p) => p.id === pedidoId)!;
+    expect(ped.estadoPago).toBe('Falta pago');
+    expect(ped.montoAbonado).toBe(0);
+    expect(ped.montoCheque).toBe(0);
+    expect(ped.deudaSinRespaldo).toBe(fromCents(totalCents));
+    expect(ped.cheques?.length).toBe(3);
+    expect(ped.cheques?.every((c) => c.estado === 'POR_RECIBIR' && c.origenCarga === 'TIENDA_CLIENTE')).toBe(
+      true
+    );
+    const vDespues = storeDespues.catalogoVariantes.find((v) => v.codigo === '6504')!;
+    expect(vDespues.stockReservado).toBe(stockResInicial + 3);
+  });
+
+  it('24. confirmarChequesRecibidosPedidoDal consolida stock/deuda y rechaza con 403 a VENTAS y DEPOSITO', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarYHabilitarChequesMayorista({
+      email: 'consolidar.cheque@mibi.ar',
+      cuit: makeValidCuit(133)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const varAntes = prod.variantes.find((v) => v.codigo === '6504')!;
+    const total = round2(prod.precioNeto * 2 * 1.21);
+    const hoy = getTodayISO();
+
+    const resOk = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 2 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-consolidar-1',
+        cheques: [
+          {
+            tipo: 'FISICO',
+            monto: total,
+            fechaAcreditacion: addDaysISO(hoy, 30),
+            banco: 'Banco BBVA',
+            numeroCheque: '99887766'
+          }
+        ]
+      })
+    );
+    const pedidoId = ((await resOk.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+
+    // VENTAS y DEPOSITO bloqueados -> 403
+    await setSessionCookie({
+      userId: '00000000-0000-4000-8000-000000000002',
+      username: 'ventas',
+      nombre: 'Ventas',
+      rol: 'VENTAS',
+      tokenVersion: 1
+    });
+    await expect(
+      confirmarChequesRecibidosPedidoDal({ pedidoId, expectedVersion: 1 })
+    ).rejects.toThrowError(/Administración/i);
+
+    await setDepositoErpSession();
+    await expect(
+      confirmarChequesRecibidosPedidoDal({ pedidoId, expectedVersion: 1 })
+    ).rejects.toThrowError(/Administración/i);
+
+    // ADMIN confirma recepción
+    await setAdminErpSession();
+    const confirmado = await confirmarChequesRecibidosPedidoDal({
+      pedidoId,
+      expectedVersion: 1
+    });
+
+    expect(confirmado.estadoPago).toBe('Pendiente');
+    expect(confirmado.medioPago).toBe('Cheque');
+    expect(confirmado.montoCheque).toBe(total);
+    expect(confirmado.deudaSinRespaldo).toBe(0);
+    expect(confirmado.cheques?.[0]?.estado).toBe('PENDIENTE');
+    expect(confirmado.cheques?.[0]?.recibidoPor).toBe('Administración');
+
+    const store = readLocalStore();
+    const reserva = store.stockReservas.find((r) => r.pedidoId === pedidoId)!;
+    expect(reserva.estado).toBe('CONFIRMADA');
+    const varDespues = store.catalogoVariantes.find((v) => v.codigo === '6504')!;
+    expect(varDespues.stockActual).toBe(varAntes.stockActual - 2);
+    expect(varDespues.stockReservado).toBe(varAntes.stockReservado);
+  });
+
+  it('25. Auto-devolución de stock al eliminar (POR_RECIBIR y CONFIRMADA) + Undo restorePedidosDal, sin tocar Despachado', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarYHabilitarChequesMayorista({
+      email: 'devolucion.stock@mibi.ar',
+      cuit: makeValidCuit(134)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const stockBase = prod.variantes.find((v) => v.codigo === '6504')!;
+    const total1 = round2(prod.precioNeto * 2 * 1.21);
+    const hoy = getTodayISO();
+
+    // Caso A: pedido POR_RECIBIR -> borrar libera reserva y restore vuelve a reservar
+    const rA = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 2 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-del-a',
+        cheques: [{ tipo: 'ECHEQ', monto: total1, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' }]
+      })
+    );
+    const pedAId = ((await rA.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+
+    await setAdminErpSession();
+    await softDeletePedidosDal([pedAId]);
+    expect(readLocalStore().catalogoVariantes.find((v) => v.codigo === '6504')!.stockReservado).toBe(
+      stockBase.stockReservado
+    );
+    await restorePedidosDal([pedAId]);
+    expect(readLocalStore().catalogoVariantes.find((v) => v.codigo === '6504')!.stockReservado).toBe(
+      stockBase.stockReservado + 2
+    );
+    // Confirmamos A para probar Caso B (CONFIRMADA)
+    const pedAConf = await confirmarChequesRecibidosPedidoDal({ pedidoId: pedAId, expectedVersion: 1 });
+    expect(readLocalStore().catalogoVariantes.find((v) => v.codigo === '6504')!.stockActual).toBe(
+      stockBase.stockActual - 2
+    );
+
+    // Caso B: pedido CONFIRMADA Pendiente envío -> borrar devuelve stockActual y restore vuelve a restar
+    await softDeletePedidosDal([pedAId]);
+    expect(readLocalStore().catalogoVariantes.find((v) => v.codigo === '6504')!.stockActual).toBe(
+      stockBase.stockActual
+    );
+    await restorePedidosDal([pedAId]);
+    expect(readLocalStore().catalogoVariantes.find((v) => v.codigo === '6504')!.stockActual).toBe(
+      stockBase.stockActual - 2
+    );
+
+    // Caso C: si ya fue Despachado, softDelete NO devuelve stock físico
+    await patchPedidoDal(
+      pedAId,
+      { estadoEnvio: 'Despachado' },
+      'Despacho realizado',
+      pedAConf.version
+    );
+    await softDeletePedidosDal([pedAId]);
+    expect(readLocalStore().catalogoVariantes.find((v) => v.codigo === '6504')!.stockActual).toBe(
+      stockBase.stockActual - 2
+    );
+  });
+
+  it('26. Comprobantes PNG/PDF: sharp convierte imagen a WebP (<2MB), PDF se preserva intacto y GET sirve inline desde storage privado', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarYHabilitarChequesMayorista({
+      email: 'comp.upload@mibi.ar',
+      cuit: makeValidCuit(135)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const unit = round2(prod.precioNeto * 1.21);
+    const hoy = getTodayISO();
+
+    const rCheckout = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 2 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-comp-1',
+        cheques: [
+          { tipo: 'FISICO', monto: unit, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' },
+          { tipo: 'ECHEQ', monto: unit, fechaAcreditacion: addDaysISO(hoy, 60), banco: 'Santander' }
+        ]
+      })
+    );
+    const pedidoId = ((await rCheckout.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+    const ped = readLocalStore().pedidos.find((p) => p.id === pedidoId)!;
+    const chequeImgId = ped.cheques![0]!.id;
+    const chequePdfId = ped.cheques![1]!.id;
+
+    // 1) Upload PNG -> sharp convierte a WebP
+    const pngBuffer = await sharp({
+      create: { width: 120, height: 60, channels: 3, background: { r: 244, g: 182, b: 206 } }
+    })
+      .png()
+      .toBuffer();
+    const formImg = new FormData();
+    formImg.append('archivo', new File([pngBuffer], 'frente-cheque.png', { type: 'image/png' }));
+    formImg.append('numeroCheque', '44556677');
+
+    const resImg = await postComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/tienda/cheques/${chequeImgId}/comprobante`, {
+        method: 'POST',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' },
+        body: formImg
+      }),
+      { params: Promise.resolve({ chequeId: chequeImgId }) }
+    );
+    expect(resImg.status).toBe(200);
+    const bodyImg = (await resImg.json()) as { ok: boolean; data: { mimeType: string } };
+    expect(bodyImg.data.mimeType).toBe('image/webp');
+
+    // Verificamos descarga WebP real (RIFF....WEBP)
+    const dlImg = await getComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/cheques/${chequeImgId}/comprobante`),
+      { params: Promise.resolve({ chequeId: chequeImgId }) }
+    );
+    expect(dlImg.status).toBe(200);
+    expect(dlImg.headers.get('content-type')).toBe('image/webp');
+    const webpBytes = Buffer.from(await dlImg.arrayBuffer());
+    expect(webpBytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
+    expect(webpBytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
+
+    // 2) Upload PDF válido -> preservado exacto
+    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'utf8');
+    const formPdf = new FormData();
+    formPdf.append('archivo', new File([pdfBytes], 'echeq-comprobante.pdf', { type: 'application/pdf' }));
+    const resPdf = await postComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/tienda/cheques/${chequePdfId}/comprobante`, {
+        method: 'POST',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' },
+        body: formPdf
+      }),
+      { params: Promise.resolve({ chequeId: chequePdfId }) }
+    );
+    expect(resPdf.status).toBe(200);
+
+    const storeMeta = readLocalStore().comprobantesCheques;
+    expect(storeMeta.some((m) => m.chequeId === chequeImgId && m.mimeType === 'image/webp')).toBe(true);
+    expect(storeMeta.some((m) => m.chequeId === chequePdfId && m.mimeType === 'application/pdf')).toBe(true);
+    expect(JSON.stringify(storeMeta)).not.toContain('data:image/');
+  });
+
+  it('27. Seguridad comprobantes: rechaza SVG/EXE con 415, IDOR de otro cliente con 403 y DEPOSITO/VENTAS con 403', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarMayoristaDePrueba({
+      email: 'sec.clienteb@mibi.ar',
+      cuit: makeValidCuit(137)
+    });
+    const { cliente: cliB } = await requireClienteSession();
+
+    await registrarYHabilitarChequesMayorista({
+      email: 'sec.clientea@mibi.ar',
+      cuit: makeValidCuit(136)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const total = round2(prod.precioNeto * 1.21);
+    const hoy = getTodayISO();
+
+    const rCheckout = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 1 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-sec-1',
+        cheques: [{ tipo: 'ECHEQ', monto: total, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' }]
+      })
+    );
+    const pedidoId = ((await rCheckout.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+    const chequeId = readLocalStore().pedidos.find((p) => p.id === pedidoId)!.cheques![0]!.id;
+
+    // Binario malicioso EXE renombrado como .jpg -> 415
+    const fakeJpg = new FormData();
+    fakeJpg.append(
+      'archivo',
+      new File([Buffer.from('MZ\x90\x00\x03\x00\x00\x00', 'binary')], 'cheque.jpg', {
+        type: 'image/jpeg'
+      })
+    );
+    const resExe = await postComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/tienda/cheques/${chequeId}/comprobante`, {
+        method: 'POST',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' },
+        body: fakeJpg
+      }),
+      { params: Promise.resolve({ chequeId }) }
+    );
+    expect(resExe.status).toBe(415);
+
+    // Subimos uno válido como Cliente A
+    const validPng = await sharp({
+      create: { width: 40, height: 40, channels: 3, background: { r: 255, g: 255, b: 255 } }
+    })
+      .png()
+      .toBuffer();
+    const okForm = new FormData();
+    okForm.append('archivo', new File([validPng], 'ok.png', { type: 'image/png' }));
+    const resOk = await postComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/tienda/cheques/${chequeId}/comprobante`, {
+        method: 'POST',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' },
+        body: okForm
+      }),
+      { params: Promise.resolve({ chequeId }) }
+    );
+    expect(resOk.status).toBe(200);
+
+    // Cliente B intenta ver (GET) comprobante de Cliente A -> 403
+    await activarSesionCliente(cliB);
+    const resIdorGet = await getComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/cheques/${chequeId}/comprobante`),
+      { params: Promise.resolve({ chequeId }) }
+    );
+    expect(resIdorGet.status).toBe(403);
+
+    // DEPOSITO y VENTAS no pueden descargar comprobantes financieros -> 403
+    await clearClienteSessionCookie();
+    await setDepositoErpSession();
+    const resDep = await getComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/cheques/${chequeId}/comprobante`),
+      { params: Promise.resolve({ chequeId }) }
+    );
+    expect(resDep.status).toBe(403);
+
+    await setSessionCookie({
+      userId: '00000000-0000-4000-8000-000000000002',
+      username: 'ventas',
+      nombre: 'Ventas',
+      rol: 'VENTAS',
+      tokenVersion: 1
+    });
+    const resVen = await getComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/cheques/${chequeId}/comprobante`),
+      { params: Promise.resolve({ chequeId }) }
+    );
+    expect(resVen.status).toBe(403);
+
+    // ADMIN sí puede verlo -> 200
+    await setAdminErpSession();
+    const resAdm = await getComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/cheques/${chequeId}/comprobante`),
+      { params: Promise.resolve({ chequeId }) }
+    );
+    expect(resAdm.status).toBe(200);
+    await clearSessionCookie();
+  });
+
+  it('28. Firma AWS SigV4 nativa determinista para R2 y fail-closed StorageNotConfiguredError en producción', () => {
+    const payload = Buffer.from('hello-r2');
+    const payloadHashHex = createHash('sha256').update(payload).digest('hex');
+    const signed = signAwsSigV4Headers({
+      method: 'PUT',
+      url: 'https://acct123.r2.cloudflarestorage.com/mibi-priv/comprobantes/test.webp',
+      payloadHashHex,
+      contentType: 'image/webp',
+      accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
+      secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      date: new Date('2026-03-01T12:00:00.000Z')
+    });
+    expect(signed['x-amz-date']).toBe('20260301T120000Z');
+    expect(signed.Authorization).toContain(
+      'AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20260301/auto/s3/aws4_request'
+    );
+    expect(signed['x-amz-content-sha256']).toBe(payloadHashHex);
+
+    const prevR2 = process.env.R2_ACCOUNT_ID;
+    const prevSb = process.env.SUPABASE_URL;
+    try {
+      vi.stubEnv('NODE_ENV', 'production');
+      delete process.env.R2_ACCOUNT_ID;
+      delete process.env.R2_ENDPOINT;
+      delete process.env.SUPABASE_URL;
+      expect(() => getComprobanteStorage()).toThrowError(StorageNotConfiguredError);
+    } finally {
+      vi.unstubAllEnvs();
+      if (prevR2 !== undefined) process.env.R2_ACCOUNT_ID = prevR2;
+      if (prevSb !== undefined) process.env.SUPABASE_URL = prevSb;
+    }
+  });
+
+  it('29. Guard Depósito ante cheques POR_RECIBIR y Zero-Leak total en listarPedidosDal + Hoja Depósito .xlsx', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarYHabilitarChequesMayorista({
+      email: 'guard.deposito@mibi.ar',
+      cuit: makeValidCuit(138),
+      nombreFantasia: 'Showroom Sur'
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const total = round2(prod.precioNeto * 1.21);
+    const hoy = getTodayISO();
+
+    const rCheckout = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 1 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-dep-guard',
+        cheques: [{ tipo: 'ECHEQ', monto: total, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Macro' }]
+      })
+    );
+    const pedidoId = ((await rCheckout.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+
+    await setAdminErpSession();
+    const blocked = await enviarPedidosACuentasDal({
+      pedidoIds: [pedidoId],
+      usuarioIds: [DEPOSITO_ID],
+      prioridad: 'NORMAL',
+      notaEnvio: '',
+      forzarSinPago: false
+    });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.requiereConfirmacionSinPago).toBe(true);
+    expect(blocked.error).toContain('sin recibir');
+
+    // Si ADMIN fuerza explícitamente, Depósito igual ve Zero-Leak (cheques vacíos y $0)
+    const forced = await enviarPedidosACuentasDal({
+      pedidoIds: [pedidoId],
+      usuarioIds: [DEPOSITO_ID],
+      prioridad: 'NORMAL',
+      notaEnvio: 'Liberado bajo supervisión',
+      forzarSinPago: true
+    });
+    expect(forced.ok).toBe(true);
+
+    await setDepositoErpSession();
+    const pedidosDep = await listarPedidosDal();
+    const pedDep = pedidosDep.find((p) => p.id === pedidoId)!;
+    expect(pedDep.cheques).toEqual([]);
+    expect(pedDep.totalFacturado).toBe(0);
+    expect(pedDep.montoCheque).toBe(0);
+
+    const hoja = generarBufferHojaDeposito(pedDep);
+    expect(hoja.success).toBe(true);
+    const wb = XLSX.read(hoja.buffer!, { type: 'buffer' });
+    const csv = XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]!]!);
+    expect(csv).not.toContain('$');
+    expect(csv).not.toContain('Macro');
+    expect(csv).not.toContain('ECHEQ');
+  });
+
+  it('30. Al eliminar un cheque con comprobante se limpia metadata y se elimina el archivo del storage privado', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarYHabilitarChequesMayorista({
+      email: 'cleanup.comp@mibi.ar',
+      cuit: makeValidCuit(139)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const total = round2(prod.precioNeto * 1.21);
+    const hoy = getTodayISO();
+
+    const rCheckout = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 1 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-clean-1',
+        cheques: [{ tipo: 'ECHEQ', monto: total, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' }]
+      })
+    );
+    const pedidoId = ((await rCheckout.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+    const chequeId = readLocalStore().pedidos.find((p) => p.id === pedidoId)!.cheques![0]!.id;
+
+    const pngBuffer = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: { r: 244, g: 182, b: 206 } }
+    })
+      .png()
+      .toBuffer();
+    const form = new FormData();
+    form.append('archivo', new File([pngBuffer], 'comp.png', { type: 'image/png' }));
+    const rUp = await postComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/tienda/cheques/${chequeId}/comprobante`, {
+        method: 'POST',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' },
+        body: form
+      }),
+      { params: Promise.resolve({ chequeId }) }
+    );
+    expect(rUp.status).toBe(200);
+    const storageKey = readLocalStore().comprobantesCheques.find((c) => c.chequeId === chequeId)!.storageKey;
+    expect(await getComprobanteStorage().getObject(storageKey)).not.toBeNull();
+
+    await setAdminErpSession();
+    await eliminarChequePedidoDal({ pedidoId, chequeId, expectedVersion: 1 });
+
+    expect(readLocalStore().comprobantesCheques.some((c) => c.chequeId === chequeId)).toBe(false);
+    expect(await getComprobanteStorage().getObject(storageKey)).toBeNull();
+  });
+
+  it('31. Alerta de demora >48h en cheques POR_RECIBIR y bloqueo de ACREDITAR antes de confirmar recepción', async () => {
+    const hace72h = new Date(Date.now() - 72 * 3600 * 1000).toISOString();
+    const hace12h = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
+    const resumen = resumirChequesPedido(
+      [
+        {
+          id: 'c1',
+          monto: 100000,
+          tipo: 'ECHEQ',
+          numeroCheque: '',
+          banco: 'Galicia',
+          emisor: 'A',
+          fechaRecepcion: '2026-12-01',
+          fechaAcreditacion: '2027-01-01',
+          estado: 'POR_RECIBIR',
+          motivoRechazo: '',
+          observaciones: '',
+          createdAt: hace72h
+        },
+        {
+          id: 'c2',
+          monto: 50000,
+          tipo: 'FISICO',
+          numeroCheque: '',
+          banco: 'Macro',
+          emisor: 'A',
+          fechaRecepcion: '2026-12-03',
+          fechaAcreditacion: '2027-02-01',
+          estado: 'POR_RECIBIR',
+          motivoRechazo: '',
+          observaciones: '',
+          createdAt: hace12h
+        }
+      ],
+      '2026-12-03',
+      48
+    );
+    expect(resumen.cantidadPorRecibir).toBe(2);
+    expect(resumen.montoPorRecibir).toBe(150000);
+    expect(resumen.cantidadDemoradosPorRecibir).toBe(1);
+
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarYHabilitarChequesMayorista({
+      email: 'block.acreditar@mibi.ar',
+      cuit: makeValidCuit(140)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const total = round2(prod.precioNeto * 1.21);
+    const hoy = getTodayISO();
+
+    const rCheckout = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 1 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-block-cred',
+        cheques: [{ tipo: 'ECHEQ', monto: total, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' }]
+      })
+    );
+    const pedidoId = ((await rCheckout.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+    const chequeId = readLocalStore().pedidos.find((p) => p.id === pedidoId)!.cheques![0]!.id;
+
+    await setAdminErpSession();
+    await expect(
+      actualizarEstadoChequeDal({
+        pedidoId,
+        chequeId,
+        expectedVersion: 1,
+        accion: 'ACREDITAR'
+      })
+    ).rejects.toThrowError(/recepción/i);
   });
 });

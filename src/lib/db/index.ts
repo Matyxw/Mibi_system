@@ -9,6 +9,7 @@ import type {
   CatalogoProductoTiendaRecord,
   CatalogoVarianteTiendaRecord,
   ClienteMayorista,
+  ComprobanteChequeRecord,
   PagoOnlineRecord,
   Pedido,
   PedidoAsignacion,
@@ -44,6 +45,7 @@ export interface LocalDevStore {
   clientes: ClienteMayorista[];
   tiendaConfig: TiendaConfigRecord;
   pagosOnline: PagoOnlineRecord[];
+  comprobantesCheques: ComprobanteChequeRecord[];
 }
 
 export const buildDefaultTiendaConfig = (): TiendaConfigRecord => ({
@@ -56,6 +58,11 @@ export const buildDefaultTiendaConfig = (): TiendaConfigRecord => ({
   compraMinimaUnidades: 12,
   topeQrTramo: 2500000,
   minutosReservaStock: 20,
+  chequesPlazoMaxDias: 90,
+  chequesCantidadMax: 6,
+  chequesCuitDestinatario: '27-31098659-9',
+  chequesRazonDestinatario: 'MIBI',
+  chequesHorasAlertaDemora: 48,
   barraAnuncios: [
     'Portal Mayorista Exclusivo MIBI',
     'Envíos a todo el país desde Belgrano, CABA',
@@ -213,7 +220,8 @@ export const readLocalStore = (): LocalDevStore => {
       stockReservas: [],
       clientes: [],
       tiendaConfig: buildDefaultTiendaConfig(),
-      pagosOnline: []
+      pagosOnline: [],
+      comprobantesCheques: []
     };
     fs.writeFileSync(filePath, JSON.stringify(initial, null, 2), 'utf-8');
     return initial;
@@ -230,13 +238,24 @@ export const readLocalStore = (): LocalDevStore => {
     const pedidoAsignaciones = Array.isArray(parsed.pedidoAsignaciones) ? parsed.pedidoAsignaciones : [];
     const catalogoProductos = Array.isArray(parsed.catalogoProductos) ? parsed.catalogoProductos : [];
     const catalogoVariantes = Array.isArray(parsed.catalogoVariantes) ? parsed.catalogoVariantes : [];
-    const stockReservas = Array.isArray(parsed.stockReservas) ? parsed.stockReservas : [];
-    const clientes = Array.isArray(parsed.clientes) ? parsed.clientes : [];
+    const stockReservas = Array.isArray(parsed.stockReservas)
+      ? parsed.stockReservas.map((r) => ({ ...r, tipoReserva: r.tipoReserva ?? 'PAGO_ONLINE' }))
+      : [];
+    const clientes = Array.isArray(parsed.clientes)
+      ? parsed.clientes.map((c) => ({
+          ...c,
+          permiteCheques: c.permiteCheques ?? false,
+          plazoMaxChequesDias: c.plazoMaxChequesDias ?? null
+        }))
+      : [];
     const tiendaConfig: TiendaConfigRecord =
       parsed.tiendaConfig && typeof parsed.tiendaConfig === 'object'
         ? { ...buildDefaultTiendaConfig(), ...parsed.tiendaConfig }
         : buildDefaultTiendaConfig();
     const pagosOnline = Array.isArray(parsed.pagosOnline) ? parsed.pagosOnline : [];
+    const comprobantesCheques = Array.isArray(parsed.comprobantesCheques)
+      ? parsed.comprobantesCheques
+      : [];
     const nextNumeroSeq = typeof parsed.nextNumeroSeq === 'number' ? parsed.nextNumeroSeq : 0;
     const nextCustomCodeSeq = typeof parsed.nextCustomCodeSeq === 'number' ? parsed.nextCustomCodeSeq : 0;
     return {
@@ -251,7 +270,8 @@ export const readLocalStore = (): LocalDevStore => {
       stockReservas,
       clientes,
       tiendaConfig,
-      pagosOnline
+      pagosOnline,
+      comprobantesCheques
     };
   } catch {
     const fallback: LocalDevStore = {
@@ -266,7 +286,8 @@ export const readLocalStore = (): LocalDevStore => {
       stockReservas: [],
       clientes: [],
       tiendaConfig: buildDefaultTiendaConfig(),
-      pagosOnline: []
+      pagosOnline: [],
+      comprobantesCheques: []
     };
     fs.writeFileSync(filePath, JSON.stringify(fallback, null, 2), 'utf-8');
     return fallback;

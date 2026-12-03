@@ -1,5 +1,6 @@
 import type {
   AlertaCheque,
+  ChequeDeclaradoInput,
   ChequeInput,
   ChequePedido,
   EstadoArmado,
@@ -92,9 +93,10 @@ export const formatARSCompacto = (val: number): string => {
 
 export const ordenarChequesPedido = (cheques: ReadonlyArray<ChequePedido>): ChequePedido[] => {
   const rankEstado = (e: ChequePedido['estado']): number => {
-    if (e === 'PENDIENTE') return 0;
-    if (e === 'ACREDITADO') return 1;
-    return 2;
+    if (e === 'POR_RECIBIR') return 0;
+    if (e === 'PENDIENTE') return 1;
+    if (e === 'ACREDITADO') return 2;
+    return 3;
   };
   return [...cheques].sort((a, b) => {
     const r = rankEstado(a.estado) - rankEstado(b.estado);
@@ -114,19 +116,29 @@ export const diffDaysISO = (targetISO: string, baseISO: string): number | null =
 
 export const resumirChequesPedido = (
   cheques: ReadonlyArray<ChequePedido>,
-  hoyISO: string = getTodayISO()
+  hoyISO: string = getTodayISO(),
+  horasAlertaDemora: number = 48,
+  nowMs: number = Date.now()
 ): ResumenChequesPedido => {
   const ordenados = ordenarChequesPedido(cheques);
+  const porRecibir = ordenados.filter((c) => c.estado === 'POR_RECIBIR');
   const pendientes = ordenados.filter((c) => c.estado === 'PENDIENTE');
   const acreditados = ordenados.filter((c) => c.estado === 'ACREDITADO');
   const rechazados = ordenados.filter((c) => c.estado === 'RECHAZADO');
   const alCobro = pendientes.filter((c) => c.fechaAcreditacion <= hoyISO);
 
+  const umbralDemoraMs = Math.max(1, horasAlertaDemora) * 3600 * 1000;
+  const demoradosPorRecibir = porRecibir.filter((c) => {
+    const ts = c.createdAt ? new Date(c.createdAt).getTime() : Number.NaN;
+    return Number.isFinite(ts) && nowMs - ts >= umbralDemoraMs;
+  });
+
+  const montoPorRecibirCents = porRecibir.reduce((acc, c) => acc + Math.max(0, toCents(c.monto)), 0);
   const montoPendienteCents = pendientes.reduce((acc, c) => acc + Math.max(0, toCents(c.monto)), 0);
   const montoAcreditadoCents = acreditados.reduce((acc, c) => acc + Math.max(0, toCents(c.monto)), 0);
   const montoAlCobroCents = alCobro.reduce((acc, c) => acc + Math.max(0, toCents(c.monto)), 0);
 
-  let proximaFecha = pendientes[0]?.fechaAcreditacion ?? '';
+  let proximaFecha = pendientes[0]?.fechaAcreditacion ?? porRecibir[0]?.fechaAcreditacion ?? '';
   if (!proximaFecha && acreditados.length > 0) {
     proximaFecha = acreditados[acreditados.length - 1]?.fechaAcreditacion ?? '';
   }
@@ -136,16 +148,111 @@ export const resumirChequesPedido = (
 
   return {
     totalCheques: cheques.length,
+    cantidadPorRecibir: porRecibir.length,
+    cantidadDemoradosPorRecibir: demoradosPorRecibir.length,
+    tieneChequesPorRecibir: porRecibir.length > 0,
     cantidadPendientes: pendientes.length,
     cantidadAcreditados: acreditados.length,
     cantidadRechazados: rechazados.length,
     cantidadAlCobro: alCobro.length,
+    montoPorRecibir: fromCents(montoPorRecibirCents),
     montoPendiente: fromCents(montoPendienteCents),
     montoAcreditado: fromCents(montoAcreditadoCents),
     montoAlCobro: fromCents(montoAlCobroCents),
     proximaFechaAcreditacion: proximaFecha,
     diasHastaProximoCobro
   };
+};
+
+export interface ValidacionChequesTiendaResult {
+  ok: boolean;
+  error?: string;
+  cheques?: Array<{
+    monto: number;
+    tipo: TipoCheque;
+    numeroCheque: string;
+    banco: string;
+    emisor: string;
+    fechaAcreditacion: string;
+    observaciones: string;
+  }>;
+}
+
+export const validarChequesDeclaradosTienda = (params: {
+  cheques: ReadonlyArray<ChequeDeclaradoInput>;
+  totalFacturado: number;
+  plazoMaxDias: number;
+  cantidadMax: number;
+  hoyISO?: string;
+}): ValidacionChequesTiendaResult => {
+  const hoyISO = params.hoyISO ?? getTodayISO();
+  const cantMax = Math.max(1, Math.min(12, Math.trunc(params.cantidadMax)));
+  const plazoMax = Math.max(1, Math.min(180, Math.trunc(params.plazoMaxDias)));
+
+  if (!Array.isArray(params.cheques) || params.cheques.length < 1 || params.cheques.length > cantMax) {
+    return {
+      ok: false,
+      error: `Podés declarar entre 1 y ${cantMax} cheques para cubrir tu pedido.`
+    };
+  }
+
+  const fechaMaxISO = addDaysISO(hoyISO, plazoMax);
+  const totalEsperadoCents = toCents(params.totalFacturado);
+  if (totalEsperadoCents <= 0) {
+    return { ok: false, error: 'El total del pedido debe ser mayor a $0,00.' };
+  }
+
+  const normalizados: NonNullable<ValidacionChequesTiendaResult['cheques']> = [];
+  let sumaCents = 0;
+
+  for (let i = 0; i < params.cheques.length; i++) {
+    const raw = params.cheques[i]!;
+    const montoCents = toCents(raw.monto);
+    if (!Number.isFinite(raw.monto) || montoCents <= 0) {
+      return { ok: false, error: `El cheque ${i + 1} debe tener un importe mayor a $0,00.` };
+    }
+    if (raw.tipo !== 'FISICO' && raw.tipo !== 'ECHEQ') {
+      return { ok: false, error: `El tipo del cheque ${i + 1} debe ser Físico o ECHEQ.` };
+    }
+    const fecha = (raw.fechaAcreditacion ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+      return { ok: false, error: `Indicá una fecha de vencimiento válida en el cheque ${i + 1}.` };
+    }
+    if (fecha < hoyISO) {
+      return {
+        ok: false,
+        error: `La fecha del cheque ${i + 1} (${formatShortDate(fecha)}) no puede ser anterior a hoy.`
+      };
+    }
+    if (fecha > fechaMaxISO) {
+      return {
+        ok: false,
+        error: `El cheque ${i + 1} (${formatShortDate(fecha)}) excede el plazo máximo permitido de ${plazoMax} días (${formatShortDate(fechaMaxISO)}).`
+      };
+    }
+
+    sumaCents += montoCents;
+    normalizados.push({
+      monto: fromCents(montoCents),
+      tipo: raw.tipo,
+      numeroCheque: (raw.numeroCheque ?? '').trim().slice(0, 60),
+      banco: (raw.banco ?? '').trim().slice(0, 80),
+      emisor: (raw.emisor ?? '').trim().slice(0, 120),
+      fechaAcreditacion: fecha,
+      observaciones: (raw.observaciones ?? '').trim().slice(0, 300)
+    });
+  }
+
+  if (sumaCents !== totalEsperadoCents) {
+    const diffCents = totalEsperadoCents - sumaCents;
+    const msg =
+      diffCents > 0
+        ? `La suma de los cheques es menor al total del pedido: faltan ${formatARS(fromCents(diffCents))}.`
+        : `La suma de los cheques excede el total del pedido por ${formatARS(fromCents(Math.abs(diffCents)))}.`;
+    return { ok: false, error: msg };
+  }
+
+  return { ok: true, cheques: normalizados };
 };
 
 const formatSingleChequeSummary = (c: ChequePedido): string => {
@@ -409,10 +516,12 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
   // Modo Multi-Cheque cuando cheques está presente como array explícito
   if (Array.isArray(base.cheques)) {
     const chequesOrdenados = ordenarChequesPedido(base.cheques);
+    const porRecibir = chequesOrdenados.filter((c) => c.estado === 'POR_RECIBIR');
     const pendientes = chequesOrdenados.filter((c) => c.estado === 'PENDIENTE');
     const acreditados = chequesOrdenados.filter((c) => c.estado === 'ACREDITADO');
     const activos = chequesOrdenados.filter((c) => c.estado !== 'RECHAZADO');
 
+    const chequesPorRecibirCents = porRecibir.reduce((acc, c) => acc + Math.max(0, toCents(c.monto)), 0);
     const chequesPendientesCents = pendientes.reduce((acc, c) => acc + Math.max(0, toCents(c.monto)), 0);
     const chequesAcreditadosCents = acreditados.reduce((acc, c) => acc + Math.max(0, toCents(c.monto)), 0);
     const directoRaw =
@@ -439,7 +548,10 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
     }
 
     const chequeAcreditado =
-      chequesOrdenados.length > 0 && pendientes.length === 0 && acreditados.length > 0;
+      chequesOrdenados.length > 0 &&
+      porRecibir.length === 0 &&
+      pendientes.length === 0 &&
+      acreditados.length > 0;
 
     const fechaRecepcionCheque =
       activos.length > 0
@@ -452,12 +564,16 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
     let fechaAcreditacionCheque = '';
     if (pendientes.length > 0) {
       fechaAcreditacionCheque = pendientes[0]?.fechaAcreditacion ?? '';
+    } else if (porRecibir.length > 0) {
+      fechaAcreditacionCheque = porRecibir[0]?.fechaAcreditacion ?? '';
     } else if (acreditados.length > 0) {
       fechaAcreditacionCheque = acreditados[acreditados.length - 1]?.fechaAcreditacion ?? '';
     }
 
     let detalleCheque = '';
-    if (pendientes.length >= 2) {
+    if (porRecibir.length > 0 && pendientes.length === 0) {
+      detalleCheque = `${porRecibir.length} cheque(s) por recibir · ${formatARS(fromCents(chequesPorRecibirCents))}`;
+    } else if (pendientes.length >= 2) {
       detalleCheque = `${pendientes.length} cheques · ${formatARS(fromCents(chequesPendientesCents))}${
         fechaAcreditacionCheque ? ` (próx. ${formatShortDate(fechaAcreditacionCheque)})` : ''
       }`;
@@ -472,7 +588,7 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
     }
 
     let medioPago: MedioPago = 'Sin pagar';
-    if (pendientes.length > 0) {
+    if (pendientes.length > 0 || porRecibir.length > 0) {
       medioPago = 'Cheque';
     } else if (chequeAcreditado && directoCents === 0) {
       medioPago = 'Cheque';

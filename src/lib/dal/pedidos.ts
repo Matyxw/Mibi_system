@@ -1,16 +1,20 @@
 import 'server-only';
 
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { CATALOGO_EXTENDIDO_BY_GRUPO } from '@/lib/catalogo-mibi';
-import { getDb, isLocalFallbackMode, readLocalStore, writeLocalStore } from '@/lib/db';
+import { getDb, isLocalFallbackMode, readLocalStore, writeLocalStore, type LocalDevStore } from '@/lib/db';
 import {
+  catalogoVariantes,
+  pagosOnline,
   pedidoAsignaciones,
+  pedidoChequeComprobantes,
   pedidoCheques,
   pedidoHistorial,
   pedidoLineas,
   pedidos,
   productosCustom,
+  stockReservas,
   usuarios
 } from '@/lib/db/schema';
 import { normalizarTexto } from '@/lib/excel-parser';
@@ -45,10 +49,13 @@ import {
   type ProductoCustomRecord,
   type ResumenAjusteArticulos,
   type RolUsuario,
-  type SessionUser
+  type SessionUser,
+  type StorageProviderComprobante
 } from '@/lib/types';
 import { AuthError, requireAdmin, requireSession } from './auth';
 import { listarProductosCustomDal } from './catalogo';
+import { deleteComprobanteObjectBestEffort } from './cheques-comprobantes';
+import { revalidateCatalogoSafely } from './tienda-catalogo';
 
 export interface CrearPedidoInput {
   cliente: string;
@@ -99,7 +106,7 @@ export interface AgregarChequesInput {
   cheques: ChequeInput[];
 }
 
-export type AccionEstadoCheque = 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR';
+export type AccionEstadoCheque = 'CONFIRMAR_RECIBIDO' | 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR';
 
 export interface ActualizarEstadoChequeInput {
   pedidoId: string;
@@ -496,7 +503,12 @@ export const mapDbRowsToPedidos = (
       estado: cr.estado,
       acreditadoAt: cr.acreditadoAt ? cr.acreditadoAt.toISOString() : undefined,
       motivoRechazo: cr.motivoRechazo,
-      observaciones: cr.observaciones
+      observaciones: cr.observaciones,
+      origenCarga: cr.origenCarga,
+      recibidoAt: cr.recibidoAt ? cr.recibidoAt.toISOString() : undefined,
+      recibidoPor: cr.recibidoPor || undefined,
+      tieneComprobante: cr.tieneComprobante,
+      createdAt: cr.createdAt.toISOString()
     });
     chequesByPedido.set(cr.pedidoId, arr);
   }
@@ -1639,6 +1651,24 @@ export const enviarPedidosACuentasDal = async (
     }
 
     if (incluyeDeposito) {
+      const conPorRecibir = validos.filter((p) =>
+        (p.cheques ?? []).some((c) => c.estado === 'POR_RECIBIR')
+      );
+      if (conPorRecibir.length > 0 && !input.forzarSinPago) {
+        const cantCh = conPorRecibir.reduce(
+          (acc, p) => acc + (p.cheques ?? []).filter((c) => c.estado === 'POR_RECIBIR').length,
+          0
+        );
+        return {
+          ok: false,
+          enviados: 0,
+          omitidosTalle,
+          omitidosSinLineas,
+          requiereConfirmacionSinPago: true,
+          pedidosSinPago: conPorRecibir.map((p) => `#${p.numeroPedido}`),
+          error: `Este pedido tiene ${cantCh} cheque(s) declarados por el cliente todavía sin recibir. Confirmá la recepción o marcá forzar envío.`
+        };
+      }
       const sinPago = validos
         .filter((p) => p.estadoPago === 'Falta pago')
         .map((p) => `#${p.numeroPedido}`);
@@ -1743,11 +1773,14 @@ export const enviarPedidosACuentasDal = async (
       .where(and(inArray(pedidos.id, pedidoIds), isNull(pedidos.deletedAt)));
 
     const foundIds = pedidoRows.map((p) => p.id);
-    const lineasRows =
+    const [lineasRows, chequesRows] =
       foundIds.length > 0
-        ? await tx.select().from(pedidoLineas).where(inArray(pedidoLineas.pedidoId, foundIds))
-        : [];
-    const targetPedidos = mapDbRowsToPedidos(pedidoRows, lineasRows, [], []);
+        ? await Promise.all([
+            tx.select().from(pedidoLineas).where(inArray(pedidoLineas.pedidoId, foundIds)),
+            tx.select().from(pedidoCheques).where(inArray(pedidoCheques.pedidoId, foundIds))
+          ])
+        : [[], []];
+    const targetPedidos = mapDbRowsToPedidos(pedidoRows, lineasRows, [], [], chequesRows);
 
     const omitidosTalle: string[] = [];
     const omitidosSinLineas: string[] = [];
@@ -1782,6 +1815,24 @@ export const enviarPedidosACuentasDal = async (
     }
 
     if (incluyeDeposito) {
+      const conPorRecibir = validos.filter((p) =>
+        (p.cheques ?? []).some((c) => c.estado === 'POR_RECIBIR')
+      );
+      if (conPorRecibir.length > 0 && !input.forzarSinPago) {
+        const cantCh = conPorRecibir.reduce(
+          (acc, p) => acc + (p.cheques ?? []).filter((c) => c.estado === 'POR_RECIBIR').length,
+          0
+        );
+        return {
+          ok: false,
+          enviados: 0,
+          omitidosTalle,
+          omitidosSinLineas,
+          requiereConfirmacionSinPago: true,
+          pedidosSinPago: conPorRecibir.map((p) => `#${p.numeroPedido}`),
+          error: `Este pedido tiene ${cantCh} cheque(s) declarados por el cliente todavía sin recibir. Confirmá la recepción o marcá forzar envío.`
+        };
+      }
       const sinPago = validos
         .filter((p) => p.estadoPago === 'Falta pago')
         .map((p) => `#${p.numeroPedido}`);
@@ -2219,99 +2270,388 @@ export const softDeletePedidosDal = async (ids: ReadonlyArray<string>): Promise<
   const session = await requireAdmin();
   if (ids.length === 0) return 0;
   const rolLabel = rolUsuarioToLabel(session.rol);
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowDate = new Date(nowMs);
+  const nowIso = nowDate.toISOString();
 
   if (isLocalFallbackMode()) {
     const idSet = new Set(ids);
     const store = readLocalStore();
     let count = 0;
+    let tocoStock = false;
+
     for (const p of store.pedidos) {
-      if (idSet.has(p.id) && !p.deletedAt) {
-        p.deletedAt = nowIso;
-        p.updatedAt = Date.now();
-        p.historial.unshift({
-          fechaHora: formatNowDateTime(),
-          usuario: session.nombre,
-          rol: rolLabel,
-          accion: 'Eliminó el pedido (ventana Deshacer)'
-        });
-        count += 1;
+      if (!idSet.has(p.id) || p.deletedAt) continue;
+      p.deletedAt = nowIso;
+      p.updatedAt = nowMs;
+      p.historial.unshift({
+        fechaHora: formatNowDateTime(),
+        usuario: session.nombre,
+        rol: rolLabel,
+        accion: 'Eliminó el pedido (ventana Deshacer)'
+      });
+      count += 1;
+
+      if (p.origen === 'TIENDA_WEB' && p.estadoEnvio === 'Pendiente') {
+        let devueltas = 0;
+        for (const res of store.stockReservas) {
+          if (res.pedidoId !== p.id) continue;
+          if (res.estado !== 'ACTIVA' && res.estado !== 'CONFIRMADA') continue;
+          const vr = store.catalogoVariantes.find((v) => v.codigo === res.codigo);
+          if (vr) {
+            if (res.estado === 'ACTIVA') {
+              vr.stockReservado = Math.max(0, vr.stockReservado - res.cantidad);
+            } else {
+              vr.stockActual = vr.stockActual + res.cantidad;
+            }
+            vr.updatedAt = nowMs;
+          }
+          res.estado = 'LIBERADA';
+          res.updatedAt = nowMs;
+          devueltas += res.cantidad;
+          tocoStock = true;
+        }
+        for (const po of store.pagosOnline) {
+          if (po.pedidoId === p.id && po.estado === 'PENDIENTE') {
+            po.estado = 'EXPIRADO';
+            po.updatedAt = nowMs;
+          }
+        }
+        if (devueltas > 0) {
+          p.historial.unshift({
+            fechaHora: formatNowDateTime(),
+            usuario: session.nombre,
+            rol: rolLabel,
+            accion: `Stock devuelto automáticamente al catálogo (${devueltas} unidades) por anulación del pedido`
+          });
+        }
       }
     }
+
     writeLocalStore(store);
+    if (tocoStock) revalidateCatalogoSafely();
     return count;
   }
 
   const db = getDb();
-  return db.transaction(async (tx) => {
+  let tocoStock = false;
+  const count = await db.transaction(async (tx) => {
     const updated = await tx
       .update(pedidos)
-      .set({ deletedAt: new Date(), updatedAt: new Date() })
+      .set({ deletedAt: nowDate, updatedAt: nowDate })
       .where(and(inArray(pedidos.id, [...ids]), isNull(pedidos.deletedAt)))
-      .returning({ id: pedidos.id });
+      .returning({
+        id: pedidos.id,
+        origen: pedidos.origen,
+        estadoEnvio: pedidos.estadoEnvio
+      });
 
-    if (updated.length > 0) {
-      await tx.insert(pedidoHistorial).values(
-        updated.map((u) => ({
-          pedidoId: u.id,
-          usuarioId: session.userId,
-          usuarioNombre: session.nombre,
-          rol: rolLabel,
-          accion: 'Eliminó el pedido'
-        }))
-      );
+    if (updated.length === 0) return 0;
+
+    await tx.insert(pedidoHistorial).values(
+      updated.map((u) => ({
+        pedidoId: u.id,
+        usuarioId: session.userId,
+        usuarioNombre: session.nombre,
+        rol: rolLabel,
+        accion: 'Eliminó el pedido'
+      }))
+    );
+
+    const webPendienteIds = updated
+      .filter((u) => u.origen === 'TIENDA_WEB' && u.estadoEnvio === 'Pendiente')
+      .map((u) => u.id);
+
+    if (webPendienteIds.length > 0) {
+      const reservas = await tx
+        .select()
+        .from(stockReservas)
+        .where(
+          and(
+            inArray(stockReservas.pedidoId, webPendienteIds),
+            inArray(stockReservas.estado, ['ACTIVA', 'CONFIRMADA'])
+          )
+        );
+
+      if (reservas.length > 0) {
+        const codigos = Array.from(new Set(reservas.map((r) => r.codigo))).sort();
+        await tx
+          .select()
+          .from(catalogoVariantes)
+          .where(inArray(catalogoVariantes.codigo, codigos))
+          .orderBy(asc(catalogoVariantes.codigo))
+          .for('update');
+
+        const deltaActiva = new Map<string, number>();
+        const deltaConfirmada = new Map<string, number>();
+        const devueltasPorPedido = new Map<string, number>();
+
+        for (const r of reservas) {
+          if (r.estado === 'ACTIVA') {
+            deltaActiva.set(r.codigo, (deltaActiva.get(r.codigo) ?? 0) + r.cantidad);
+          } else {
+            deltaConfirmada.set(r.codigo, (deltaConfirmada.get(r.codigo) ?? 0) + r.cantidad);
+          }
+          devueltasPorPedido.set(r.pedidoId, (devueltasPorPedido.get(r.pedidoId) ?? 0) + r.cantidad);
+        }
+
+        for (const codigo of codigos) {
+          const decRes = deltaActiva.get(codigo) ?? 0;
+          const incAct = deltaConfirmada.get(codigo) ?? 0;
+          if (decRes === 0 && incAct === 0) continue;
+          await tx
+            .update(catalogoVariantes)
+            .set({
+              stockActual: sql`${catalogoVariantes.stockActual} + ${incAct}`,
+              stockReservado: sql`GREATEST(0, ${catalogoVariantes.stockReservado} - ${decRes})`,
+              updatedAt: nowDate
+            })
+            .where(eq(catalogoVariantes.codigo, codigo));
+        }
+
+        await tx
+          .update(stockReservas)
+          .set({ estado: 'LIBERADA', updatedAt: nowDate })
+          .where(
+            inArray(
+              stockReservas.id,
+              reservas.map((r) => r.id)
+            )
+          );
+
+        await tx.insert(pedidoHistorial).values(
+          Array.from(devueltasPorPedido.entries()).map(([pid, qty]) => ({
+            pedidoId: pid,
+            usuarioId: session.userId,
+            usuarioNombre: session.nombre,
+            rol: rolLabel,
+            accion: `Stock devuelto automáticamente al catálogo (${qty} unidades) por anulación del pedido`
+          }))
+        );
+        tocoStock = true;
+      }
+
+      await tx
+        .update(pagosOnline)
+        .set({ estado: 'EXPIRADO', updatedAt: nowDate })
+        .where(
+          and(
+            inArray(pagosOnline.pedidoId, webPendienteIds),
+            eq(pagosOnline.estado, 'PENDIENTE')
+          )
+        );
     }
+
     return updated.length;
   });
+
+  if (tocoStock) revalidateCatalogoSafely();
+  return count;
 };
 
 export const restorePedidosDal = async (ids: ReadonlyArray<string>): Promise<number> => {
   const session = await requireAdmin();
   if (ids.length === 0) return 0;
   const rolLabel = rolUsuarioToLabel(session.rol);
+  const nowMs = Date.now();
+  const nowDate = new Date(nowMs);
+
+  const resolverEstadoReservaRestaurada = (
+    ped: Pick<Pedido, 'estadoPago' | 'cheques'>,
+    tipoReserva: string
+  ): 'ACTIVA' | 'CONFIRMADA' => {
+    const tienePorRecibir = (ped.cheques ?? []).some((c) => c.estado === 'POR_RECIBIR');
+    if (tienePorRecibir) return 'ACTIVA';
+    if (tipoReserva === 'PAGO_ONLINE' && ped.estadoPago === 'Falta pago') return 'ACTIVA';
+    return 'CONFIRMADA';
+  };
 
   if (isLocalFallbackMode()) {
     const idSet = new Set(ids);
     const store = readLocalStore();
     let count = 0;
+    let tocoStock = false;
+
     for (const p of store.pedidos) {
-      if (idSet.has(p.id) && p.deletedAt) {
-        p.deletedAt = null;
-        p.updatedAt = Date.now();
-        p.historial.unshift({
-          fechaHora: formatNowDateTime(),
-          usuario: session.nombre,
-          rol: rolLabel,
-          accion: 'Restauró el pedido (Deshacer)'
-        });
-        count += 1;
+      if (!idSet.has(p.id) || !p.deletedAt) continue;
+      p.deletedAt = null;
+      p.updatedAt = nowMs;
+      p.historial.unshift({
+        fechaHora: formatNowDateTime(),
+        usuario: session.nombre,
+        rol: rolLabel,
+        accion: 'Restauró el pedido (Deshacer)'
+      });
+      count += 1;
+
+      if (p.origen === 'TIENDA_WEB' && p.estadoEnvio === 'Pendiente') {
+        const resPed = store.stockReservas.filter(
+          (r) => r.pedidoId === p.id && r.estado === 'LIBERADA'
+        );
+        if (resPed.length > 0) {
+          const faltantesCodigos: string[] = [];
+          for (const r of resPed) {
+            const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo);
+            const disp = vr ? Math.max(0, vr.stockActual - vr.stockReservado) : 0;
+            if (!vr || disp < r.cantidad) {
+              faltantesCodigos.push(r.codigo);
+            }
+          }
+
+          if (faltantesCodigos.length === 0) {
+            for (const r of resPed) {
+              const targetEstado = resolverEstadoReservaRestaurada(p, r.tipoReserva);
+              const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo)!;
+              if (targetEstado === 'ACTIVA') {
+                vr.stockReservado += r.cantidad;
+              } else {
+                vr.stockActual = Math.max(0, vr.stockActual - r.cantidad);
+              }
+              vr.updatedAt = nowMs;
+              r.estado = targetEstado;
+              r.updatedAt = nowMs;
+              tocoStock = true;
+            }
+          } else {
+            const aviso = `Pedido restaurado tras borrado accidental — verificar stock físico de código ${faltantesCodigos.join(', ')}`;
+            p.incidenciaDeposito = aviso;
+            p.incidenciaAt = nowMs;
+            p.incidenciaPor = session.nombre;
+            p.historial.unshift({
+              fechaHora: formatNowDateTime(),
+              usuario: session.nombre,
+              rol: rolLabel,
+              accion: aviso
+            });
+          }
+        }
       }
     }
+
     writeLocalStore(store);
+    if (tocoStock) revalidateCatalogoSafely();
     return count;
   }
 
   const db = getDb();
-  return db.transaction(async (tx) => {
+  let tocoStock = false;
+  const count = await db.transaction(async (tx) => {
     const restored = await tx
       .update(pedidos)
-      .set({ deletedAt: null, updatedAt: new Date() })
-      .where(inArray(pedidos.id, [...ids]))
-      .returning({ id: pedidos.id });
+      .set({ deletedAt: null, updatedAt: nowDate })
+      .where(and(inArray(pedidos.id, [...ids]), isNotNull(pedidos.deletedAt)))
+      .returning({
+        id: pedidos.id,
+        origen: pedidos.origen,
+        estadoEnvio: pedidos.estadoEnvio,
+        estadoPago: pedidos.estadoPago
+      });
 
-    if (restored.length > 0) {
-      await tx.insert(pedidoHistorial).values(
-        restored.map((u) => ({
-          pedidoId: u.id,
-          usuarioId: session.userId,
-          usuarioNombre: session.nombre,
-          rol: rolLabel,
-          accion: 'Restauró el pedido (Deshacer)'
-        }))
-      );
+    if (restored.length === 0) return 0;
+
+    await tx.insert(pedidoHistorial).values(
+      restored.map((u) => ({
+        pedidoId: u.id,
+        usuarioId: session.userId,
+        usuarioNombre: session.nombre,
+        rol: rolLabel,
+        accion: 'Restauró el pedido (Deshacer)'
+      }))
+    );
+
+    const webPendientes = restored.filter(
+      (u) => u.origen === 'TIENDA_WEB' && u.estadoEnvio === 'Pendiente'
+    );
+    if (webPendientes.length > 0) {
+      const webIds = webPendientes.map((u) => u.id);
+      const [reservas, chequesRows] = await Promise.all([
+        tx
+          .select()
+          .from(stockReservas)
+          .where(and(inArray(stockReservas.pedidoId, webIds), eq(stockReservas.estado, 'LIBERADA'))),
+        tx.select().from(pedidoCheques).where(inArray(pedidoCheques.pedidoId, webIds))
+      ]);
+
+      if (reservas.length > 0) {
+        const allCodigos = Array.from(new Set(reservas.map((r) => r.codigo))).sort();
+        const lockedVars = await tx
+          .select()
+          .from(catalogoVariantes)
+          .where(inArray(catalogoVariantes.codigo, allCodigos))
+          .orderBy(asc(catalogoVariantes.codigo))
+          .for('update');
+        const varMap = new Map(lockedVars.map((v) => [v.codigo, v]));
+
+        for (const pedRow of webPendientes) {
+          const resPed = reservas.filter((r) => r.pedidoId === pedRow.id);
+          if (resPed.length === 0) continue;
+
+          const chPed = chequesRows.filter((c) => c.pedidoId === pedRow.id);
+          const tienePorRecibir = chPed.some((c) => c.estado === 'POR_RECIBIR');
+
+          const faltantesCodigos: string[] = [];
+          for (const r of resPed) {
+            const vr = varMap.get(r.codigo);
+            const disp = vr ? Math.max(0, vr.stockActual - vr.stockReservado) : 0;
+            if (!vr || disp < r.cantidad) {
+              faltantesCodigos.push(r.codigo);
+            }
+          }
+
+          if (faltantesCodigos.length === 0) {
+            for (const r of resPed) {
+              const vr = varMap.get(r.codigo)!;
+              const targetEstado: 'ACTIVA' | 'CONFIRMADA' =
+                tienePorRecibir || (r.tipoReserva === 'PAGO_ONLINE' && pedRow.estadoPago === 'Falta pago')
+                  ? 'ACTIVA'
+                  : 'CONFIRMADA';
+              if (targetEstado === 'ACTIVA') {
+                vr.stockReservado += r.cantidad;
+              } else {
+                vr.stockActual = Math.max(0, vr.stockActual - r.cantidad);
+              }
+              await tx
+                .update(catalogoVariantes)
+                .set({
+                  stockActual: vr.stockActual,
+                  stockReservado: vr.stockReservado,
+                  updatedAt: nowDate
+                })
+                .where(eq(catalogoVariantes.codigo, r.codigo));
+              await tx
+                .update(stockReservas)
+                .set({ estado: targetEstado, updatedAt: nowDate })
+                .where(eq(stockReservas.id, r.id));
+              tocoStock = true;
+            }
+          } else {
+            const aviso = `Pedido restaurado tras borrado accidental — verificar stock físico de código ${faltantesCodigos.join(', ')}`;
+            await tx
+              .update(pedidos)
+              .set({
+                incidenciaDeposito: aviso,
+                incidenciaAt: nowDate,
+                incidenciaPor: session.nombre,
+                updatedAt: nowDate
+              })
+              .where(eq(pedidos.id, pedRow.id));
+            await tx.insert(pedidoHistorial).values({
+              pedidoId: pedRow.id,
+              usuarioId: session.userId,
+              usuarioNombre: session.nombre,
+              rol: rolLabel,
+              accion: aviso
+            });
+          }
+        }
+      }
     }
+
     return restored.length;
   });
+
+  if (tocoStock) revalidateCatalogoSafely();
+  return count;
 };
 
 export const importarPedidosHistoricosDal = async (
@@ -2944,7 +3284,97 @@ interface MutacionChequesOutcome {
   nextCheques: ChequePedido[];
   accionesHistorial: string[];
   applyDbOp: (tx: DbTransaction, nowDate: Date) => Promise<void>;
+  applyLocalOp?: (store: LocalDevStore, nowDate: Date) => void;
+  onAfterCommit?: () => Promise<void> | void;
 }
+
+const consolidarReservasChequesPorRecibirLocal = (
+  store: LocalDevStore,
+  pedidoId: string,
+  nowMs: number
+): number => {
+  let totalUnidades = 0;
+  for (const r of store.stockReservas) {
+    if (
+      r.pedidoId === pedidoId &&
+      r.estado === 'ACTIVA' &&
+      r.tipoReserva === 'CHEQUE_POR_RECIBIR'
+    ) {
+      r.estado = 'CONFIRMADA';
+      r.updatedAt = nowMs;
+      const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo);
+      if (vr) {
+        vr.stockActual = Math.max(0, vr.stockActual - r.cantidad);
+        vr.stockReservado = Math.max(0, vr.stockReservado - r.cantidad);
+        vr.updatedAt = nowMs;
+      }
+      totalUnidades += r.cantidad;
+    }
+  }
+  return totalUnidades;
+};
+
+const consolidarReservasChequesPorRecibirDb = async (
+  tx: DbTransaction,
+  pedidoId: string,
+  nowDate: Date
+): Promise<number> => {
+  const reservas = await tx
+    .select({
+      id: stockReservas.id,
+      codigo: stockReservas.codigo,
+      cantidad: stockReservas.cantidad
+    })
+    .from(stockReservas)
+    .where(
+      and(
+        eq(stockReservas.pedidoId, pedidoId),
+        eq(stockReservas.estado, 'ACTIVA'),
+        eq(stockReservas.tipoReserva, 'CHEQUE_POR_RECIBIR')
+      )
+    );
+
+  if (reservas.length === 0) return 0;
+
+  const porCodigo = new Map<string, number>();
+  let totalUnidades = 0;
+  for (const r of reservas) {
+    porCodigo.set(r.codigo, (porCodigo.get(r.codigo) ?? 0) + r.cantidad);
+    totalUnidades += r.cantidad;
+  }
+
+  const codigos = Array.from(porCodigo.keys()).sort();
+  await tx
+    .select({ codigo: catalogoVariantes.codigo })
+    .from(catalogoVariantes)
+    .where(inArray(catalogoVariantes.codigo, codigos))
+    .orderBy(asc(catalogoVariantes.codigo))
+    .for('update');
+
+  for (const codigo of codigos) {
+    const qty = porCodigo.get(codigo) ?? 0;
+    if (qty > 0) {
+      await tx
+        .update(catalogoVariantes)
+        .set({
+          stockActual: sql`GREATEST(0, ${catalogoVariantes.stockActual} - ${qty})`,
+          stockReservado: sql`GREATEST(0, ${catalogoVariantes.stockReservado} - ${qty})`,
+          updatedAt: nowDate
+        })
+        .where(eq(catalogoVariantes.codigo, codigo));
+    }
+  }
+
+  await tx
+    .update(stockReservas)
+    .set({
+      estado: 'CONFIRMADA',
+      updatedAt: nowDate
+    })
+    .where(inArray(stockReservas.id, reservas.map((r) => r.id)));
+
+  return totalUnidades;
+};
 
 const prepararChequesBase = (
   actual: Pedido,
@@ -2985,7 +3415,8 @@ const ejecutarMutacionChequesDal = async (
     chequesBase: ChequePedido[],
     directoCents: number,
     hoy: string,
-    nowMs: number
+    nowMs: number,
+    sessionNombre: string
   ) => MutacionChequesOutcome
 ): Promise<Pedido> => {
   const session = await requireAdmin();
@@ -3029,7 +3460,8 @@ const ejecutarMutacionChequesDal = async (
     const { cheques: chequesBase } = prepararChequesBase(actualWithAsig, hoy);
     const directoCents = toCents(actualWithAsig.montoAbonadoDirecto ?? actualWithAsig.montoAbonado);
     const nowMs = Date.now();
-    const outcome = buildMutation(actualWithAsig, chequesBase, directoCents, hoy, nowMs);
+    const nowDate = new Date(nowMs);
+    const outcome = buildMutation(actualWithAsig, chequesBase, directoCents, hoy, nowMs, session.nombre);
     const actualizado = construirActualizado(
       actualWithAsig,
       outcome.nextCheques,
@@ -3040,10 +3472,13 @@ const ejecutarMutacionChequesDal = async (
 
     const finalAsig = store.pedidoAsignaciones.filter((a) => a.pedidoId === pedidoId);
     store.pedidos[idx] = { ...actualizado, asignaciones: finalAsig };
+    outcome.applyLocalOp?.(store, nowDate);
     writeLocalStore(store);
+    await outcome.onAfterCommit?.();
     return sanitizePedidoForRole({ ...actualizado, asignaciones: finalAsig }, session.rol, session.userId);
   }
 
+  let afterCommitHook: (() => Promise<void> | void) | undefined;
   const db = getDb();
   const updated = await db.transaction(async (tx) => {
     const rows = await tx
@@ -3067,7 +3502,8 @@ const ejecutarMutacionChequesDal = async (
     const directoCents = toCents(actual.montoAbonadoDirecto ?? actual.montoAbonado);
     const nowMs = Date.now();
     const nowDate = new Date(nowMs);
-    const outcome = buildMutation(actual, chequesBase, directoCents, hoy, nowMs);
+    const outcome = buildMutation(actual, chequesBase, directoCents, hoy, nowMs, session.nombre);
+    afterCommitHook = outcome.onAfterCommit;
     const actualizado = construirActualizado(
       actual,
       outcome.nextCheques,
@@ -3121,6 +3557,7 @@ const ejecutarMutacionChequesDal = async (
     return actualizado;
   });
 
+  await afterCommitHook?.();
   return sanitizePedidoForRole(updated, session.rol, session.userId);
 };
 
@@ -3163,11 +3600,12 @@ export const agregarChequesPedidoDal = async (input: AgregarChequesInput): Promi
 
 export const actualizarEstadoChequeDal = async (
   input: ActualizarEstadoChequeInput
-): Promise<Pedido> =>
-  ejecutarMutacionChequesDal(
+): Promise<Pedido> => {
+  let stockTocado = false;
+  return ejecutarMutacionChequesDal(
     input.pedidoId,
     input.expectedVersion,
-    (actual, chequesBase, directoCents, _hoy, nowMs) => {
+    (actual, chequesBase, directoCents, _hoy, nowMs, sessionNombre) => {
       const idx = chequesBase.findIndex((c) => c.id === input.chequeId);
       if (idx === -1) {
         throw new Error('Cheque no encontrado en el pedido.');
@@ -3177,7 +3615,22 @@ export const actualizarEstadoChequeDal = async (
       let actualizadoCheque: ChequePedido;
       let accion: string;
 
-      if (input.accion === 'ACREDITAR') {
+      if (input.accion === 'CONFIRMAR_RECIBIDO') {
+        if (target.estado !== 'POR_RECIBIR') {
+          throw new Error('Solo se pueden confirmar cheques en estado "Por recibir".');
+        }
+        actualizadoCheque = {
+          ...target,
+          estado: 'PENDIENTE',
+          recibidoAt: nowIso,
+          recibidoPor: sessionNombre,
+          motivoRechazo: ''
+        };
+        accion = `Confirmó recepción de cheque ${etiquetaChequeHistorial(target)} (${formatARS(target.monto)})`;
+      } else if (input.accion === 'ACREDITAR') {
+        if (target.estado === 'POR_RECIBIR') {
+          throw new Error('Confirmá primero la recepción del cheque antes de acreditarlo.');
+        }
         if (target.estado === 'RECHAZADO') {
           throw new Error('No se puede acreditar un cheque rechazado; revertilo a pendiente primero.');
         }
@@ -3192,6 +3645,9 @@ export const actualizarEstadoChequeDal = async (
         };
         accion = `Acreditó cheque ${etiquetaChequeHistorial(target)} (${formatARS(target.monto)})`;
       } else if (input.accion === 'REVERTIR_PENDIENTE') {
+        if (target.estado === 'POR_RECIBIR') {
+          throw new Error('Confirmá la recepción del cheque para pasarlo a En cartera.');
+        }
         if (target.estado === 'PENDIENTE') {
           throw new Error('Este cheque ya está pendiente.');
         }
@@ -3226,24 +3682,109 @@ export const actualizarEstadoChequeDal = async (
       }
 
       const nextCheques = chequesBase.map((c, i) => (i === idx ? actualizadoCheque : c));
+      const sinPorRecibirPendientes = !nextCheques.some((c) => c.estado === 'POR_RECIBIR');
+      const debeConsolidarStock =
+        target.estado === 'POR_RECIBIR' &&
+        sinPorRecibirPendientes &&
+        (input.accion === 'CONFIRMAR_RECIBIDO' ||
+          nextCheques.some((c) => c.estado === 'PENDIENTE' || c.estado === 'ACREDITADO'));
 
       return {
         nextCheques,
         accionesHistorial: [accion],
+        applyLocalOp: (store) => {
+          if (debeConsolidarStock) {
+            const unidades = consolidarReservasChequesPorRecibirLocal(store, actual.id, nowMs);
+            if (unidades > 0) stockTocado = true;
+          }
+        },
         applyDbOp: async (tx, nowDate) => {
           await tx
             .update(pedidoCheques)
             .set({
               estado: actualizadoCheque.estado,
               acreditadoAt: actualizadoCheque.acreditadoAt ? new Date(actualizadoCheque.acreditadoAt) : null,
+              recibidoAt: actualizadoCheque.recibidoAt ? new Date(actualizadoCheque.recibidoAt) : null,
+              recibidoPor: actualizadoCheque.recibidoPor ?? '',
               motivoRechazo: actualizadoCheque.motivoRechazo,
               updatedAt: nowDate
             })
             .where(and(eq(pedidoCheques.id, input.chequeId), eq(pedidoCheques.pedidoId, input.pedidoId)));
+
+          if (debeConsolidarStock) {
+            const unidades = await consolidarReservasChequesPorRecibirDb(tx, input.pedidoId, nowDate);
+            if (unidades > 0) stockTocado = true;
+          }
+        },
+        onAfterCommit: () => {
+          if (stockTocado) revalidateCatalogoSafely();
         }
       };
     }
   );
+};
+
+export const confirmarChequesRecibidosPedidoDal = async (input: {
+  pedidoId: string;
+  expectedVersion: number;
+}): Promise<Pedido> => {
+  let stockTocado = false;
+  return ejecutarMutacionChequesDal(
+    input.pedidoId,
+    input.expectedVersion,
+    (actual, chequesBase, _directoCents, _hoy, nowMs, sessionNombre) => {
+      const porRecibir = chequesBase.filter((c) => c.estado === 'POR_RECIBIR');
+      if (porRecibir.length === 0) {
+        throw new Error('No hay cheques "Por recibir" para confirmar en este pedido.');
+      }
+      const nowIso = new Date(nowMs).toISOString();
+      const idsConfirmados = porRecibir.map((c) => c.id);
+      const nextCheques: ChequePedido[] = chequesBase.map((c) =>
+        c.estado === 'POR_RECIBIR'
+          ? {
+              ...c,
+              estado: 'PENDIENTE',
+              recibidoAt: nowIso,
+              recibidoPor: sessionNombre,
+              motivoRechazo: ''
+            }
+          : c
+      );
+      const sumaCents = porRecibir.reduce((acc, c) => acc + toCents(c.monto), 0);
+      const accion =
+        porRecibir.length === 1
+          ? `Confirmó recepción de cheque ${etiquetaChequeHistorial(porRecibir[0]!)} (${formatARS(porRecibir[0]!.monto)})`
+          : `Confirmó recepción de ${porRecibir.length} cheques por ${formatARS(fromCents(sumaCents))}`;
+
+      return {
+        nextCheques,
+        accionesHistorial: [accion],
+        applyLocalOp: (store) => {
+          const unidades = consolidarReservasChequesPorRecibirLocal(store, actual.id, nowMs);
+          if (unidades > 0) stockTocado = true;
+        },
+        applyDbOp: async (tx, nowDate) => {
+          await tx
+            .update(pedidoCheques)
+            .set({
+              estado: 'PENDIENTE',
+              recibidoAt: nowDate,
+              recibidoPor: sessionNombre,
+              motivoRechazo: '',
+              updatedAt: nowDate
+            })
+            .where(and(eq(pedidoCheques.pedidoId, input.pedidoId), inArray(pedidoCheques.id, idsConfirmados)));
+
+          const unidades = await consolidarReservasChequesPorRecibirDb(tx, input.pedidoId, nowDate);
+          if (unidades > 0) stockTocado = true;
+        },
+        onAfterCommit: () => {
+          if (stockTocado) revalidateCatalogoSafely();
+        }
+      };
+    }
+  );
+};
 
 export const acreditarChequesVencidosPedidoDal = async (input: {
   pedidoId: string;
@@ -3377,8 +3918,13 @@ export const editarChequePedidoDal = async (input: EditarChequeInput): Promise<P
     }
   );
 
-export const eliminarChequePedidoDal = async (input: EliminarChequeInput): Promise<Pedido> =>
-  ejecutarMutacionChequesDal(
+export const eliminarChequePedidoDal = async (input: EliminarChequeInput): Promise<Pedido> => {
+  const objetosAEliminar: Array<{
+    storageProvider: StorageProviderComprobante;
+    storageKey: string;
+  }> = [];
+
+  return ejecutarMutacionChequesDal(
     input.pedidoId,
     input.expectedVersion,
     (_actual, chequesBase) => {
@@ -3395,11 +3941,59 @@ export const eliminarChequePedidoDal = async (input: EliminarChequeInput): Promi
       return {
         nextCheques,
         accionesHistorial: [accion],
+        applyLocalOp: (store) => {
+          const matches = store.comprobantesCheques.filter(
+            (comp) => comp.chequeId === input.chequeId && comp.pedidoId === input.pedidoId
+          );
+          for (const comp of matches) {
+            objetosAEliminar.push({
+              storageProvider: comp.storageProvider,
+              storageKey: comp.storageKey
+            });
+          }
+          if (matches.length > 0) {
+            store.comprobantesCheques = store.comprobantesCheques.filter(
+              (comp) => !(comp.chequeId === input.chequeId && comp.pedidoId === input.pedidoId)
+            );
+          }
+        },
         applyDbOp: async (tx) => {
+          const compRows = await tx
+            .select({
+              storageProvider: pedidoChequeComprobantes.storageProvider,
+              storageKey: pedidoChequeComprobantes.storageKey
+            })
+            .from(pedidoChequeComprobantes)
+            .where(
+              and(
+                eq(pedidoChequeComprobantes.chequeId, input.chequeId),
+                eq(pedidoChequeComprobantes.pedidoId, input.pedidoId)
+              )
+            );
+          for (const row of compRows) {
+            objetosAEliminar.push({
+              storageProvider: row.storageProvider,
+              storageKey: row.storageKey
+            });
+          }
+          await tx
+            .delete(pedidoChequeComprobantes)
+            .where(
+              and(
+                eq(pedidoChequeComprobantes.chequeId, input.chequeId),
+                eq(pedidoChequeComprobantes.pedidoId, input.pedidoId)
+              )
+            );
           await tx
             .delete(pedidoCheques)
             .where(and(eq(pedidoCheques.id, input.chequeId), eq(pedidoCheques.pedidoId, input.pedidoId)));
+        },
+        onAfterCommit: async () => {
+          for (const obj of objetosAEliminar) {
+            await deleteComprobanteObjectBestEffort(obj.storageProvider, obj.storageKey);
+          }
         }
       };
     }
   );
+};

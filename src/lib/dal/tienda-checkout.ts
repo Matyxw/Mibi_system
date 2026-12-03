@@ -7,6 +7,7 @@ import {
   catalogoProductos,
   catalogoVariantes,
   pagosOnline,
+  pedidoCheques,
   pedidoHistorial,
   pedidoLineas,
   pedidos,
@@ -21,12 +22,15 @@ import {
   getTodayISO,
   recalcularPedido,
   round2,
-  toCents
+  toCents,
+  validarChequesDeclaradosTienda
 } from '@/lib/finanzas';
 import { notificarPagoAprobadoEmail, notificarPedidoRecibidoEmail } from '@/lib/notificaciones/email';
 import { getPaymentAdapter } from '@/lib/pagos/adapter';
 import type {
   CarritoItemPayload,
+  ChequeDeclaradoInput,
+  ChequePedido,
   ClientePublicoDTO,
   EstadoPagoOnline,
   LineaPedido,
@@ -97,6 +101,7 @@ const computeCheckoutPayloadHash = (params: {
   domicilioEntrega: string;
   transporte: string;
   observaciones: string;
+  cheques?: ReadonlyArray<ChequeDeclaradoInput>;
 }): string =>
   createHash('sha256')
     .update(
@@ -106,7 +111,8 @@ const computeCheckoutPayloadHash = (params: {
         i: params.items,
         d: params.domicilioEntrega.trim(),
         t: params.transporte.trim(),
-        o: params.observaciones.trim()
+        o: params.observaciones.trim(),
+        ch: params.cheques ?? []
       })
     )
     .digest('hex');
@@ -316,6 +322,7 @@ export const liberarReservasExpiradasEnTx = async (
     .where(
       and(
         eq(stockReservas.estado, 'ACTIVA'),
+        eq(stockReservas.tipoReserva, 'PAGO_ONLINE'),
         lt(stockReservas.expiraAt, nowDate),
         eq(pedidos.montoAbonado, '0.00')
       )
@@ -384,7 +391,9 @@ const liberarReservasExpiradasLocalSync = (
   const pedidosLiberados = new Set<string>();
 
   for (const res of store.stockReservas) {
-    if (res.estado !== 'ACTIVA' || res.expiraAt >= nowMs) continue;
+    if (res.estado !== 'ACTIVA' || res.tipoReserva !== 'PAGO_ONLINE' || res.expiraAt >= nowMs) {
+      continue;
+    }
     const ped = pedById.get(res.pedidoId);
     if (ped && toCents(ped.montoAbonado) > 0) continue;
 
@@ -455,8 +464,50 @@ export interface CrearCheckoutInput {
   provincia?: string;
   transporte?: string;
   observaciones?: string;
+  cheques?: ChequeDeclaradoInput[];
   proveedorOverride?: ProveedorPagoOnline;
 }
+
+const construirChequesPorRecibir = (params: {
+  cheques: ReadonlyArray<ChequeDeclaradoInput> | undefined;
+  totalFacturado: number;
+  plazoMaxDias: number;
+  cantidadMax: number;
+  hoy: string;
+  nombreEmisorDefault: string;
+  nowIso: string;
+}): ChequePedido[] => {
+  const valid = validarChequesDeclaradosTienda({
+    cheques: params.cheques ?? [],
+    totalFacturado: params.totalFacturado,
+    plazoMaxDias: params.plazoMaxDias,
+    cantidadMax: params.cantidadMax,
+    hoyISO: params.hoy
+  });
+  if (!valid.ok || !valid.cheques) {
+    throw new CheckoutError(
+      'CHEQUES_INVALIDOS',
+      valid.error ?? 'Revisá los datos de los cheques declarados.',
+      422
+    );
+  }
+  return valid.cheques.map((c) => ({
+    id: randomUUID(),
+    monto: c.monto,
+    tipo: c.tipo,
+    numeroCheque: c.numeroCheque,
+    banco: c.banco,
+    emisor: c.emisor || params.nombreEmisorDefault,
+    fechaRecepcion: params.hoy,
+    fechaAcreditacion: c.fechaAcreditacion,
+    estado: 'POR_RECIBIR',
+    motivoRechazo: '',
+    observaciones: c.observaciones,
+    origenCarga: 'TIENDA_CLIENTE',
+    tieneComprobante: false,
+    createdAt: params.nowIso
+  }));
+};
 
 export interface ResultadoCheckout {
   idempotentReplay: boolean;
@@ -487,13 +538,21 @@ export const crearPedidoDesdeTiendaDal = async (
     items: itemsCanon,
     domicilioEntrega: domicilioFinal,
     transporte: transporteFinal,
-    observaciones: obsFinal
+    observaciones: obsFinal,
+    cheques: input.cheques
   });
 
   if (input.metodo === 'CUENTA_CORRIENTE' && !input.cliente.permiteCuentaCorriente) {
     throw new CheckoutError(
       'CUENTA_CORRIENTE_NO_HABILITADA',
       'Tu cuenta todavía no tiene cuenta corriente habilitada por Administración.',
+      403
+    );
+  }
+  if (input.metodo === 'CHEQUE_ECHEQ' && !input.cliente.permiteCheques) {
+    throw new CheckoutError(
+      'CHEQUES_NO_HABILITADOS',
+      'Tu cuenta no tiene habilitado el pago con Cheque / ECHEQ.',
       403
     );
   }
@@ -534,6 +593,13 @@ export const crearPedidoDesdeTiendaDal = async (
       store.clientes.find((c) => c.id === input.cliente.id) ?? null;
     if (!clienteActual || clienteActual.estadoCuenta !== 'APROBADO') {
       throw new AuthError('Tu cuenta mayorista no está habilitada para comprar.', 403);
+    }
+    if (input.metodo === 'CHEQUE_ECHEQ' && !clienteActual.permiteCheques) {
+      throw new CheckoutError(
+        'CHEQUES_NO_HABILITADOS',
+        'Tu cuenta no tiene habilitado el pago con Cheque / ECHEQ.',
+        403
+      );
     }
 
     const varByCodigo = new Map(store.catalogoVariantes.map((v) => [v.codigo.toUpperCase(), v]));
@@ -602,9 +668,10 @@ export const crearPedidoDesdeTiendaDal = async (
     store.nextNumeroSeq = nextSeq;
     const numeroPedido = String(nextSeq).padStart(4, '0');
     const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     const pedidoId = randomUUID();
 
-    const nuevo = recalcularPedido({
+    const baseDraft = recalcularPedido({
       id: pedidoId,
       numeroPedido,
       cliente: clienteActual.nombreFantasia,
@@ -652,6 +719,36 @@ export const crearPedidoDesdeTiendaDal = async (
       ]
     });
 
+    const chequesDeclarados =
+      input.metodo === 'CHEQUE_ECHEQ'
+        ? construirChequesPorRecibir({
+            cheques: input.cheques,
+            totalFacturado: baseDraft.totalFacturado,
+            plazoMaxDias: clienteActual.plazoMaxChequesDias ?? cfg.chequesPlazoMaxDias,
+            cantidadMax: cfg.chequesCantidadMax,
+            hoy,
+            nombreEmisorDefault: clienteActual.razonSocial || clienteActual.nombreFantasia,
+            nowIso
+          })
+        : [];
+
+    const nuevo =
+      chequesDeclarados.length > 0
+        ? recalcularPedido({
+            ...baseDraft,
+            cheques: chequesDeclarados,
+            historial: [
+              {
+                fechaHora: formatNowDateTime(),
+                usuario: clienteActual.nombreFantasia,
+                rol: 'Ventas',
+                accion: `Declaró ${chequesDeclarados.length} cheque(s) por recibir por ${formatARS(baseDraft.totalFacturado)}`
+              },
+              ...baseDraft.historial
+            ]
+          })
+        : baseDraft;
+
     const totalUnidades = lineas.reduce((acc, l) => acc + l.cantidadTotal, 0);
     if (
       totalUnidades < cfg.compraMinimaUnidades ||
@@ -670,7 +767,17 @@ export const crearPedidoDesdeTiendaDal = async (
       );
     }
 
-    const expiraAtMs = nowMs + cfg.minutosReservaStock * 60 * 1000;
+    const expiraAtMs =
+      input.metodo === 'CHEQUE_ECHEQ'
+        ? nowMs + 30 * 86400 * 1000
+        : nowMs + cfg.minutosReservaStock * 60 * 1000;
+    const tipoReserva =
+      input.metodo === 'CUENTA_CORRIENTE'
+        ? ('CONFIRMADA_DIRECTA' as const)
+        : input.metodo === 'CHEQUE_ECHEQ'
+          ? ('CHEQUE_POR_RECIBIR' as const)
+          : ('PAGO_ONLINE' as const);
+
     for (const item of itemsCanon) {
       const vr = varByCodigo.get(item.codigo)!;
       if (input.metodo === 'CUENTA_CORRIENTE') {
@@ -686,6 +793,7 @@ export const crearPedidoDesdeTiendaDal = async (
         codigo: item.codigo,
         cantidad: item.cantidad,
         estado: input.metodo === 'CUENTA_CORRIENTE' ? 'CONFIRMADA' : 'ACTIVA',
+        tipoReserva,
         expiraAt: expiraAtMs,
         createdAt: nowMs,
         updatedAt: nowMs
@@ -710,6 +818,26 @@ export const crearPedidoDesdeTiendaDal = async (
         expiraAt: null,
         acreditadoAt: null,
         payloadJson: { cuentaCorriente: true },
+        createdAt: nowMs,
+        updatedAt: nowMs
+      });
+    } else if (input.metodo === 'CHEQUE_ECHEQ') {
+      pagos.push({
+        id: randomUUID(),
+        pedidoId,
+        proveedor: 'CHEQUE_ECHEQ',
+        metodo: 'CHEQUE_ECHEQ',
+        tramoNumero: 1,
+        tramosTotales: 1,
+        externalPaymentId: `cheque_${pedidoId}`,
+        qrData: '',
+        deepLink: '',
+        checkoutUrl: '',
+        monto: nuevo.totalFacturado,
+        estado: 'PENDIENTE',
+        expiraAt: null,
+        acreditadoAt: null,
+        payloadJson: { cantidadCheques: chequesDeclarados.length },
         createdAt: nowMs,
         updatedAt: nowMs
       });
@@ -836,6 +964,13 @@ export const crearPedidoDesdeTiendaDal = async (
     if (!clienteActual || clienteActual.estadoCuenta !== 'APROBADO') {
       throw new AuthError('Tu cuenta mayorista no está habilitada para comprar.', 403);
     }
+    if (input.metodo === 'CHEQUE_ECHEQ' && !clienteActual.permiteCheques) {
+      throw new CheckoutError(
+        'CHEQUES_NO_HABILITADOS',
+        'Tu cuenta no tiene habilitado el pago con Cheque / ECHEQ.',
+        403
+      );
+    }
 
     const nowDate = new Date();
     await liberarReservasExpiradasEnTx(tx, nowDate);
@@ -943,8 +1078,9 @@ export const crearPedidoDesdeTiendaDal = async (
     const numeroPedido = String(rawNum).padStart(4, '0');
     const pedidoId = randomUUID();
     const nowMs = nowDate.getTime();
+    const nowIso = nowDate.toISOString();
 
-    const nuevo = recalcularPedido({
+    const baseDraft = recalcularPedido({
       id: pedidoId,
       numeroPedido,
       cliente: clienteActual.nombreFantasia,
@@ -992,6 +1128,36 @@ export const crearPedidoDesdeTiendaDal = async (
       ]
     });
 
+    const chequesDeclarados =
+      input.metodo === 'CHEQUE_ECHEQ'
+        ? construirChequesPorRecibir({
+            cheques: input.cheques,
+            totalFacturado: baseDraft.totalFacturado,
+            plazoMaxDias: clienteActual.plazoMaxChequesDias ?? cfg.chequesPlazoMaxDias,
+            cantidadMax: cfg.chequesCantidadMax,
+            hoy,
+            nombreEmisorDefault: clienteActual.razonSocial || clienteActual.nombreFantasia,
+            nowIso
+          })
+        : [];
+
+    const nuevo =
+      chequesDeclarados.length > 0
+        ? recalcularPedido({
+            ...baseDraft,
+            cheques: chequesDeclarados,
+            historial: [
+              {
+                fechaHora: formatNowDateTime(),
+                usuario: clienteActual.nombreFantasia,
+                rol: 'Ventas',
+                accion: `Declaró ${chequesDeclarados.length} cheque(s) por recibir por ${formatARS(baseDraft.totalFacturado)}`
+              },
+              ...baseDraft.historial
+            ]
+          })
+        : baseDraft;
+
     const totalUnidades = lineas.reduce((acc, l) => acc + l.cantidadTotal, 0);
     if (
       totalUnidades < cfg.compraMinimaUnidades ||
@@ -1024,7 +1190,9 @@ export const crearPedidoDesdeTiendaDal = async (
       montoAbonadoDirecto: '0.00',
       montoCheque: '0.00',
       chequeAcreditado: false,
-      detalleCheque: '',
+      fechaRecepcionCheque: nuevo.fechaRecepcionCheque || null,
+      fechaAcreditacionCheque: nuevo.fechaAcreditacionCheque || null,
+      detalleCheque: nuevo.detalleCheque,
       saldoPendiente: toNumericStr(nuevo.saldoPendiente),
       deudaSinRespaldo: toNumericStr(nuevo.deudaSinRespaldo),
       estadoPago: nuevo.estadoPago,
@@ -1059,15 +1227,48 @@ export const crearPedidoDesdeTiendaDal = async (
       }))
     );
 
-    await tx.insert(pedidoHistorial).values({
-      pedidoId: nuevo.id,
-      usuarioId: null,
-      usuarioNombre: clienteActual.nombreFantasia,
-      rol: 'Ventas',
-      accion: `Pedido #${numeroPedido} generado desde Tienda Mayorista (${input.metodo})`
-    });
+    if (chequesDeclarados.length > 0) {
+      await tx.insert(pedidoCheques).values(
+        chequesDeclarados.map((c) => ({
+          id: c.id,
+          pedidoId: nuevo.id,
+          monto: toNumericStr(c.monto),
+          tipo: c.tipo,
+          numeroCheque: c.numeroCheque,
+          banco: c.banco,
+          emisor: c.emisor,
+          fechaRecepcion: c.fechaRecepcion,
+          fechaAcreditacion: c.fechaAcreditacion,
+          estado: c.estado,
+          motivoRechazo: '',
+          observaciones: c.observaciones,
+          origenCarga: 'TIENDA_CLIENTE' as const,
+          tieneComprobante: false
+        }))
+      );
+    }
 
-    const expiraAtDate = new Date(nowMs + cfg.minutosReservaStock * 60 * 1000);
+    await tx.insert(pedidoHistorial).values(
+      nuevo.historial.map((h) => ({
+        pedidoId: nuevo.id,
+        usuarioId: null,
+        usuarioNombre: clienteActual.nombreFantasia,
+        rol: h.rol,
+        accion: h.accion
+      }))
+    );
+
+    const expiraAtDate =
+      input.metodo === 'CHEQUE_ECHEQ'
+        ? new Date(nowMs + 30 * 86400 * 1000)
+        : new Date(nowMs + cfg.minutosReservaStock * 60 * 1000);
+    const tipoReserva =
+      input.metodo === 'CUENTA_CORRIENTE'
+        ? ('CONFIRMADA_DIRECTA' as const)
+        : input.metodo === 'CHEQUE_ECHEQ'
+          ? ('CHEQUE_POR_RECIBIR' as const)
+          : ('PAGO_ONLINE' as const);
+
     for (const item of itemsCanon) {
       if (input.metodo === 'CUENTA_CORRIENTE') {
         await tx
@@ -1092,6 +1293,7 @@ export const crearPedidoDesdeTiendaDal = async (
         codigo: item.codigo,
         cantidad: item.cantidad,
         estado: input.metodo === 'CUENTA_CORRIENTE' ? 'CONFIRMADA' : 'ACTIVA',
+        tipoReserva,
         expiraAt: expiraAtDate
       });
     }
@@ -1110,6 +1312,22 @@ export const crearPedidoDesdeTiendaDal = async (
           monto: toNumericStr(nuevo.totalFacturado),
           estado: 'PENDIENTE',
           payloadJson: { cuentaCorriente: true }
+        })
+        .returning();
+      if (insertedPago) pagos.push(mapPagoDbRow(insertedPago));
+    } else if (input.metodo === 'CHEQUE_ECHEQ') {
+      const [insertedPago] = await tx
+        .insert(pagosOnline)
+        .values({
+          pedidoId: nuevo.id,
+          proveedor: 'CHEQUE_ECHEQ',
+          metodo: 'CHEQUE_ECHEQ',
+          tramoNumero: 1,
+          tramosTotales: 1,
+          externalPaymentId: `cheque_${nuevo.id}`,
+          monto: toNumericStr(nuevo.totalFacturado),
+          estado: 'PENDIENTE',
+          payloadJson: { cantidadCheques: chequesDeclarados.length }
         })
         .returning();
       if (insertedPago) pagos.push(mapPagoDbRow(insertedPago));

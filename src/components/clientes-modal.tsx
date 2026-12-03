@@ -32,6 +32,8 @@ interface ClientesModalProps {
 interface ClienteDraft {
   descuentoPorc: string;
   permiteCuentaCorriente: boolean;
+  permiteCheques: boolean;
+  plazoMaxChequesDias: string;
   estadoCuenta: EstadoCuentaCliente;
   notasInternas: string;
 }
@@ -124,6 +126,11 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
     setDraft({
       descuentoPorc: String(c.descuentoPorc),
       permiteCuentaCorriente: c.permiteCuentaCorriente,
+      permiteCheques: c.permiteCheques,
+      plazoMaxChequesDias:
+        c.plazoMaxChequesDias !== null && c.plazoMaxChequesDias !== undefined
+          ? String(c.plazoMaxChequesDias)
+          : '',
       estadoCuenta: c.estadoCuenta,
       notasInternas: c.notasInternas
     });
@@ -132,10 +139,16 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
   const handleGuardarCliente = async (c: ClienteAdminDTO) => {
     if (!draft || guardandoId) return;
     const descNum = Math.max(0, Math.min(100, Number(draft.descuentoPorc) || 0));
+    const plazoTrim = draft.plazoMaxChequesDias.trim();
+    const plazoNum = plazoTrim
+      ? Math.max(1, Math.min(365, Math.trunc(Number(plazoTrim) || 0)))
+      : null;
     setGuardandoId(c.id);
     const res = await actualizarClienteAdminAction(c.id, {
       descuentoPorc: descNum,
       permiteCuentaCorriente: draft.permiteCuentaCorriente,
+      permiteCheques: draft.permiteCheques,
+      plazoMaxChequesDias: plazoNum,
       estadoCuenta: draft.estadoCuenta,
       notasInternas: draft.notasInternas
     });
@@ -333,6 +346,11 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                         {c.permiteCuentaCorriente && (
                           <StatusPill tone="neutral">Cuenta Corriente</StatusPill>
                         )}
+                        {c.permiteCheques && (
+                          <StatusPill tone="amber">
+                            Cheques{c.plazoMaxChequesDias ? ` (${c.plazoMaxChequesDias}d)` : ''}
+                          </StatusPill>
+                        )}
                       </div>
                       <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
                         {c.razonSocial} · CUIT {c.cuit} · {c.email} · {c.localidad}, {c.provincia}
@@ -395,7 +413,7 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                         />
                       </div>
 
-                      <div className="flex items-end pb-1">
+                      <div className="flex flex-col justify-end gap-2 pb-1">
                         <label className="inline-flex items-center gap-2 cursor-pointer text-[#111111] dark:text-[#F4F4F5]">
                           <input
                             type="checkbox"
@@ -407,7 +425,38 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                           />
                           <span>Habilitar Cuenta Corriente</span>
                         </label>
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-[#111111] dark:text-[#F4F4F5]">
+                          <input
+                            type="checkbox"
+                            checked={draft.permiteCheques}
+                            onChange={(e) =>
+                              setDraft({ ...draft, permiteCheques: e.target.checked })
+                            }
+                            className="w-4 h-4 accent-zinc-900 dark:accent-[#F4B6CE]"
+                          />
+                          <span>Habilitar Cheques / ECHEQs</span>
+                        </label>
                       </div>
+
+                      {draft.permiteCheques && (
+                        <div>
+                          <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                            Plazo máx. cheques (días, vacío = global)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={365}
+                            value={draft.plazoMaxChequesDias}
+                            onWheel={(e) => e.currentTarget.blur()}
+                            onChange={(e) =>
+                              setDraft({ ...draft, plazoMaxChequesDias: e.target.value })
+                            }
+                            placeholder={config ? `${config.chequesPlazoMaxDias} (global)` : '90'}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
+                          />
+                        </div>
+                      )}
 
                       <div className="flex items-end justify-end">
                         <button

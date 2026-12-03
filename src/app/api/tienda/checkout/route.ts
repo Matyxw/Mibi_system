@@ -8,6 +8,16 @@ import { CheckoutError, crearPedidoDesdeTiendaDal } from '@/lib/dal/tienda-check
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const ChequeDeclaradoSchema = z.object({
+  monto: z.number().positive(),
+  tipo: z.enum(['FISICO', 'ECHEQ']),
+  fechaAcreditacion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  numeroCheque: z.string().trim().max(60).optional(),
+  banco: z.string().trim().max(80).optional(),
+  emisor: z.string().trim().max(120).optional(),
+  observaciones: z.string().trim().max(300).optional()
+});
+
 const CheckoutSchema = z.object({
   items: z
     .array(
@@ -18,13 +28,14 @@ const CheckoutSchema = z.object({
     )
     .min(1, 'El carrito está vacío.')
     .max(500),
-  metodo: z.enum(['QR_MODO', 'TARJETA', 'CUENTA_CORRIENTE']),
+  metodo: z.enum(['QR_MODO', 'TARJETA', 'CUENTA_CORRIENTE', 'CHEQUE_ECHEQ']),
   idempotencyKey: z.string().trim().min(8).max(120),
   domicilioEntrega: z.string().trim().max(240).optional(),
   localidad: z.string().trim().max(120).optional(),
   provincia: z.string().trim().max(120).optional(),
   transporte: z.string().trim().max(120).optional(),
-  observaciones: z.string().trim().max(1000).optional()
+  observaciones: z.string().trim().max(1000).optional(),
+  cheques: z.array(ChequeDeclaradoSchema).max(12).optional()
 });
 
 export async function POST(req: NextRequest) {
@@ -51,7 +62,8 @@ export async function POST(req: NextRequest) {
       localidad: parsed.data.localidad,
       provincia: parsed.data.provincia,
       transporte: parsed.data.transporte,
-      observaciones: parsed.data.observaciones
+      observaciones: parsed.data.observaciones,
+      cheques: parsed.data.cheques
     });
 
     return jsonTiendaOk(res, res.idempotentReplay ? 200 : 201);

@@ -9,6 +9,7 @@ import {
   actualizarEstadoChequeDal,
   agregarChequesPedidoDal,
   batchUpdatePedidosDal,
+  confirmarChequesRecibidosPedidoDal,
   ConflictError,
   crearPedidoDal,
   editarChequePedidoDal,
@@ -141,11 +142,16 @@ const ActualizarEstadoChequeSchema = z.object({
   pedidoId: z.string().min(1),
   chequeId: z.string().min(1),
   expectedVersion: z.number().int().positive(),
-  accion: z.enum(['ACREDITAR', 'REVERTIR_PENDIENTE', 'RECHAZAR']),
+  accion: z.enum(['CONFIRMAR_RECIBIDO', 'ACREDITAR', 'REVERTIR_PENDIENTE', 'RECHAZAR']),
   motivoRechazo: z.string().max(300).optional()
 });
 
 const AcreditarChequesVencidosSchema = z.object({
+  pedidoId: z.string().min(1),
+  expectedVersion: z.number().int().positive()
+});
+
+const ConfirmarChequesRecibidosSchema = z.object({
   pedidoId: z.string().min(1),
   expectedVersion: z.number().int().positive()
 });
@@ -522,6 +528,17 @@ export async function acreditarChequesVencidosPedidoAction(
     raw,
     acreditarChequesVencidosPedidoDal,
     'No se pudieron acreditar los cheques vencidos.'
+  );
+}
+
+export async function confirmarChequesRecibidosPedidoAction(
+  raw: z.infer<typeof ConfirmarChequesRecibidosSchema>
+): Promise<ActionResponse<Pedido>> {
+  return runAdminChequeMutation(
+    ConfirmarChequesRecibidosSchema,
+    raw,
+    confirmarChequesRecibidosPedidoDal,
+    'No se pudieron confirmar los cheques recibidos.'
   );
 }
 

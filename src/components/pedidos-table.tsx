@@ -140,6 +140,8 @@ export function PedidosTable({
                 const sinLineas = p.lineas.length === 0;
                 const tieneMultiCheques = Array.isArray(p.cheques) && p.cheques.length > 0;
                 const resumenCheques = tieneMultiCheques ? resumirChequesPedido(p.cheques!) : null;
+                const cantPorRecibir = resumenCheques?.cantidadPorRecibir ?? 0;
+                const demoradosPorRecibir = resumenCheques?.cantidadDemoradosPorRecibir ?? 0;
                 const esChequePendiente = tieneMultiCheques
                   ? (resumenCheques?.cantidadPendientes ?? 0) > 0
                   : p.medioPago === 'Cheque' && !p.chequeAcreditado;
@@ -254,9 +256,11 @@ export function PedidosTable({
                                   : `Faltan ${diasCheque}d · ${formatShortDate(p.fechaAcreditacionCheque)}`
                               : hayRechazadoConSaldo
                                 ? `${resumenCheques?.cantidadRechazados ?? 1} cheque rechazado`
-                                : p.saldoPendiente > 0.01
-                                  ? `Resta ${formatARSCompacto(p.saldoPendiente)}`
-                                  : 'Cobrado'}
+                                : cantPorRecibir > 0 && resumenCheques
+                                  ? `${cantPorRecibir} ch. declarados (${formatARSCompacto(resumenCheques.montoPorRecibir)})`
+                                  : p.saldoPendiente > 0.01
+                                    ? `Resta ${formatARSCompacto(p.saldoPendiente)}`
+                                    : 'Cobrado'}
                           </div>
                         </td>
 
@@ -277,8 +281,20 @@ export function PedidosTable({
                               </StatusPill>
                             )}
                             {p.estadoPago === 'Falta pago' && (
-                              <StatusPill tone="red">
-                                {hayRechazadoConSaldo ? 'Falta pago · Rechazado' : 'Falta pago'}
+                              <StatusPill
+                                tone={
+                                  cantPorRecibir > 0 && !hayRechazadoConSaldo && demoradosPorRecibir === 0
+                                    ? 'amber'
+                                    : 'red'
+                                }
+                              >
+                                {hayRechazadoConSaldo
+                                  ? 'Falta pago · Rechazado'
+                                  : cantPorRecibir > 0
+                                    ? demoradosPorRecibir > 0
+                                      ? 'Cheques sin entregar'
+                                      : `${cantPorRecibir} ch. por recibir`
+                                    : 'Falta pago'}
                               </StatusPill>
                             )}
                           </div>

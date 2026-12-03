@@ -462,3 +462,176 @@ REVOKE ALL ON TABLE public.catalogo_productos FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.catalogo_variantes FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.stock_reservas FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.pagos_online FROM PUBLIC, anon, authenticated;
+
+-- ============================================================================
+-- 10. AUTOMATIZACIÓN CHEQUES FÍSICOS / ECHEQS (OPCIÓN A + OBJECT STORAGE PRIVADO)
+-- 100% Idempotente y aditivo — CERO Blobs/Base64 en PostgreSQL
+-- ============================================================================
+
+-- 10A. Habilitación Opción A en clientes y reglas globales en tienda_config
+ALTER TABLE public.clientes
+  ADD COLUMN IF NOT EXISTS permite_cheques BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.clientes
+  ADD COLUMN IF NOT EXISTS plazo_max_cheques_dias INT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'clientes_plazo_max_cheques_dias_check'
+  ) THEN
+    ALTER TABLE public.clientes
+      ADD CONSTRAINT clientes_plazo_max_cheques_dias_check
+      CHECK (plazo_max_cheques_dias IS NULL OR (plazo_max_cheques_dias >= 1 AND plazo_max_cheques_dias <= 180));
+  END IF;
+END $$;
+
+ALTER TABLE public.tienda_config
+  ADD COLUMN IF NOT EXISTS cheques_plazo_max_dias INT NOT NULL DEFAULT 90;
+ALTER TABLE public.tienda_config
+  ADD COLUMN IF NOT EXISTS cheques_cantidad_max INT NOT NULL DEFAULT 6;
+ALTER TABLE public.tienda_config
+  ADD COLUMN IF NOT EXISTS cheques_cuit_destinatario TEXT NOT NULL DEFAULT '27-31098659-9';
+ALTER TABLE public.tienda_config
+  ADD COLUMN IF NOT EXISTS cheques_razon_destinatario TEXT NOT NULL DEFAULT 'MIBI';
+ALTER TABLE public.tienda_config
+  ADD COLUMN IF NOT EXISTS cheques_horas_alerta_demora INT NOT NULL DEFAULT 48;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'tienda_config_cheques_plazo_max_dias_check'
+  ) THEN
+    ALTER TABLE public.tienda_config
+      ADD CONSTRAINT tienda_config_cheques_plazo_max_dias_check CHECK (cheques_plazo_max_dias BETWEEN 1 AND 180);
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'tienda_config_cheques_cantidad_max_check'
+  ) THEN
+    ALTER TABLE public.tienda_config
+      ADD CONSTRAINT tienda_config_cheques_cantidad_max_check CHECK (cheques_cantidad_max BETWEEN 1 AND 12);
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'tienda_config_cheques_horas_alerta_demora_check'
+  ) THEN
+    ALTER TABLE public.tienda_config
+      ADD CONSTRAINT tienda_config_cheques_horas_alerta_demora_check CHECK (cheques_horas_alerta_demora BETWEEN 12 AND 240);
+  END IF;
+END $$;
+
+-- 10B. Evolución de pedido_cheques (estado POR_RECIBIR + trazabilidad origen Web)
+DO $$
+DECLARE
+  cname TEXT;
+BEGIN
+  FOR cname IN
+    SELECT con.conname
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+    WHERE nsp.nspname = 'public'
+      AND rel.relname = 'pedido_cheques'
+      AND con.contype = 'c'
+      AND pg_get_constraintdef(con.oid) LIKE '%estado%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.pedido_cheques DROP CONSTRAINT IF EXISTS %I', cname);
+  END LOOP;
+  ALTER TABLE public.pedido_cheques
+    ADD CONSTRAINT pedido_cheques_estado_check
+    CHECK (estado IN ('POR_RECIBIR', 'PENDIENTE', 'ACREDITADO', 'RECHAZADO'));
+END $$;
+
+ALTER TABLE public.pedido_cheques
+  ADD COLUMN IF NOT EXISTS origen_carga TEXT NOT NULL DEFAULT 'ERP';
+ALTER TABLE public.pedido_cheques
+  ADD COLUMN IF NOT EXISTS recibido_at TIMESTAMPTZ NULL;
+ALTER TABLE public.pedido_cheques
+  ADD COLUMN IF NOT EXISTS recibido_por TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.pedido_cheques
+  ADD COLUMN IF NOT EXISTS tiene_comprobante BOOLEAN NOT NULL DEFAULT false;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'pedido_cheques_origen_carga_check'
+  ) THEN
+    ALTER TABLE public.pedido_cheques
+      ADD CONSTRAINT pedido_cheques_origen_carga_check CHECK (origen_carga IN ('ERP', 'TIENDA_CLIENTE'));
+  END IF;
+END $$;
+
+-- 10C. Evolución de pagos_online para auditoría CHEQUE_ECHEQ
+DO $$
+DECLARE
+  cname TEXT;
+BEGIN
+  FOR cname IN
+    SELECT con.conname
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+    WHERE nsp.nspname = 'public'
+      AND rel.relname = 'pagos_online'
+      AND con.contype = 'c'
+      AND (pg_get_constraintdef(con.oid) LIKE '%metodo%' OR pg_get_constraintdef(con.oid) LIKE '%proveedor%')
+  LOOP
+    EXECUTE format('ALTER TABLE public.pagos_online DROP CONSTRAINT IF EXISTS %I', cname);
+  END LOOP;
+  ALTER TABLE public.pagos_online
+    ADD CONSTRAINT pagos_online_proveedor_check
+    CHECK (proveedor IN ('NAVE', 'PAYWAY_MODO', 'MOBBEX', 'SIMULADOR', 'CUENTA_CORRIENTE', 'CHEQUE_ECHEQ'));
+  ALTER TABLE public.pagos_online
+    ADD CONSTRAINT pagos_online_metodo_check
+    CHECK (metodo IN ('QR_MODO', 'TARJETA', 'CUENTA_CORRIENTE', 'CHEQUE_ECHEQ'));
+END $$;
+
+-- 10D. Diferenciación de tipo_reserva en stock_reservas (protección ante liberación 20 min)
+ALTER TABLE public.stock_reservas
+  ADD COLUMN IF NOT EXISTS tipo_reserva TEXT NOT NULL DEFAULT 'PAGO_ONLINE';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'stock_reservas_tipo_reserva_check'
+  ) THEN
+    ALTER TABLE public.stock_reservas
+      ADD CONSTRAINT stock_reservas_tipo_reserva_check
+      CHECK (tipo_reserva IN ('PAGO_ONLINE', 'CHEQUE_POR_RECIBIR', 'CONFIRMADA_DIRECTA'));
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_stock_reservas_tipo_estado_expira
+  ON public.stock_reservas (tipo_reserva, estado, expira_at);
+
+-- 10E. Nueva tabla de metadatos para comprobantes en Object Storage privado (CERO Base64)
+CREATE TABLE IF NOT EXISTS public.pedido_cheque_comprobantes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  cheque_id UUID UNIQUE NOT NULL REFERENCES public.pedido_cheques(id) ON DELETE CASCADE,
+  pedido_id UUID NOT NULL REFERENCES public.pedidos(id) ON DELETE CASCADE,
+  storage_provider TEXT NOT NULL CHECK (storage_provider IN ('R2', 'SUPABASE_STORAGE', 'LOCAL')),
+  storage_key TEXT UNIQUE NOT NULL,
+  nombre_archivo TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/webp', 'image/jpeg', 'image/png', 'application/pdf')),
+  tamano_bytes INT NOT NULL CHECK (tamano_bytes > 0 AND tamano_bytes <= 2500000),
+  sha256 TEXT NOT NULL,
+  subido_por TEXT NOT NULL DEFAULT 'CLIENTE',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pedido_cheque_comprobantes_pedido
+  ON public.pedido_cheque_comprobantes (pedido_id);
+
+ALTER TABLE public.pedido_cheque_comprobantes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pedido_cheque_comprobantes FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.pedido_cheque_comprobantes FROM PUBLIC, anon, authenticated;
+
+-- 10F. Bucket privado en Supabase Storage (public = false)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'comprobantes-cheques',
+  'comprobantes-cheques',
+  false,
+  2621440,
+  ARRAY['image/webp', 'image/jpeg', 'image/png', 'application/pdf']
+)
+ON CONFLICT (id) DO NOTHING;

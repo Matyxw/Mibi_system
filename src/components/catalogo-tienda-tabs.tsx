@@ -57,6 +57,11 @@ export function CatalogoTiendaTabs({
   const [whatsappCom, setWhatsappCom] = useState('');
   const [emailCom, setEmailCom] = useState('');
   const [anunciosText, setAnunciosText] = useState('');
+  const [chequesPlazoMax, setChequesPlazoMax] = useState('90');
+  const [chequesCantMax, setChequesCantMax] = useState('6');
+  const [chequesCuitDest, setChequesCuitDest] = useState('');
+  const [chequesRazonDest, setChequesRazonDest] = useState('');
+  const [chequesHorasAlerta, setChequesHorasAlerta] = useState('48');
   const [guardandoCfg, setGuardandoCfg] = useState(false);
 
   const cargar = useCallback(async () => {
@@ -79,6 +84,11 @@ export function CatalogoTiendaTabs({
     setWhatsappCom(cfg.whatsappComercial);
     setEmailCom(cfg.emailComercial);
     setAnunciosText(cfg.barraAnuncios.join('\n'));
+    setChequesPlazoMax(String(cfg.chequesPlazoMaxDias));
+    setChequesCantMax(String(cfg.chequesCantidadMax));
+    setChequesCuitDest(cfg.chequesCuitDestinatario);
+    setChequesRazonDest(cfg.chequesRazonDestinatario);
+    setChequesHorasAlerta(String(cfg.chequesHorasAlertaDemora));
   }, [onNotify]);
 
   useEffect(() => {
@@ -175,7 +185,12 @@ export function CatalogoTiendaTabs({
       barraAnuncios: anunciosText
         .split('\n')
         .map((s) => s.trim())
-        .filter(Boolean)
+        .filter(Boolean),
+      chequesPlazoMaxDias: Math.max(1, Math.min(365, Math.trunc(Number(chequesPlazoMax) || 90))),
+      chequesCantidadMax: Math.max(1, Math.min(12, Math.trunc(Number(chequesCantMax) || 6))),
+      chequesCuitDestinatario: chequesCuitDest.trim(),
+      chequesRazonDestinatario: chequesRazonDest.trim(),
+      chequesHorasAlertaDemora: Math.max(1, Math.min(720, Math.trunc(Number(chequesHorasAlerta) || 48)))
     });
 
     setGuardandoCfg(false);
@@ -316,6 +331,76 @@ export function CatalogoTiendaTabs({
               onChange={(e) => setAnunciosText(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5]"
             />
+          </div>
+
+          <div className="sm:col-span-2 pt-3 border-t border-zinc-200/80 dark:border-[#26262B] space-y-3">
+            <h4 className="text-xs font-semibold text-[#111111] dark:text-[#F4F4F5]">
+              Reglas de Cheques y ECHEQs en Tienda (clientes habilitados)
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  Plazo máximo global (días)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={chequesPlazoMax}
+                  onChange={(e) => setChequesPlazoMax(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  Máximo de cheques por pedido
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={chequesCantMax}
+                  onChange={(e) => setChequesCantMax(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  Alerta por demora (horas)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={chequesHorasAlerta}
+                  onChange={(e) => setChequesHorasAlerta(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  CUIT destinatario ECHEQ
+                </label>
+                <input
+                  type="text"
+                  value={chequesCuitDest}
+                  onChange={(e) => setChequesCuitDest(e.target.value)}
+                  placeholder="30-..."
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  Razón social / A la orden de
+                </label>
+                <input
+                  type="text"
+                  value={chequesRazonDest}
+                  onChange={(e) => setChequesRazonDest(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5]"
+                />
+              </div>
+            </div>
           </div>
         </div>
 

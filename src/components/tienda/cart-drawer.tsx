@@ -112,6 +112,11 @@ export function CartDrawer({
     }
   }, [open, cart.items, cliente, closeBtnRef]);
 
+  const plazoMaxChequesEfectivo = useMemo(
+    () => cliente?.plazoMaxChequesDias ?? config.chequesPlazoMaxDias,
+    [cliente?.plazoMaxChequesDias, config.chequesPlazoMaxDias]
+  );
+
   const tramosQrEstimados = useMemo(() => {
     if (metodoPago !== 'QR_MODO' || config.topeQrTramo <= 0) return 1;
     const totalCents = toCents(summary.totalFacturado);
@@ -160,6 +165,17 @@ export function CartDrawer({
 
   const handleConfirmarPedido = async () => {
     if (submittingCheckout || cart.items.length === 0) return;
+
+    if (metodoPago === 'CHEQUE_ECHEQ') {
+      if (!cliente.permiteCheques) {
+        setCheckoutError('Tu cuenta no tiene habilitado el pago con Cheques o ECHEQs.');
+        return;
+      }
+      cart.closeDrawer();
+      router.push('/tienda/checkout/cheques');
+      return;
+    }
+
     setSubmittingCheckout(true);
     setCheckoutError('');
 
@@ -466,7 +482,9 @@ export function CartDrawer({
 
             <div
               className={`mt-4 grid gap-2 ${
-                cliente.permiteCuentaCorriente ? 'grid-cols-3' : 'grid-cols-2'
+                2 + (cliente.permiteCheques ? 1 : 0) + (cliente.permiteCuentaCorriente ? 1 : 0) === 3
+                  ? 'grid-cols-3'
+                  : 'grid-cols-2'
               }`}
             >
               <button
@@ -491,6 +509,19 @@ export function CartDrawer({
               >
                 Tarjeta
               </button>
+              {cliente.permiteCheques && (
+                <button
+                  type="button"
+                  onClick={() => setMetodoPago('CHEQUE_ECHEQ')}
+                  className={`h-9 rounded-full text-[12px] font-semibold border transition-colors ${
+                    metodoPago === 'CHEQUE_ECHEQ'
+                      ? 'bg-[#F4B6CE] text-[#1B1718] border-[#F4B6CE]'
+                      : 'bg-[#FFFDFE] text-[#4E4348] border-[#E9C1D3] hover:bg-[#FCEBF2]'
+                  }`}
+                >
+                  Cheque / ECHEQ
+                </button>
+              )}
               {cliente.permiteCuentaCorriente && (
                 <button
                   type="button"
@@ -505,6 +536,16 @@ export function CartDrawer({
                 </button>
               )}
             </div>
+
+            {metodoPago === 'CHEQUE_ECHEQ' && (
+              <div className="mt-2.5 rounded-[12px] bg-[#FFFDFE] border border-[#E9C1D3] px-3 py-2 text-[11px] text-[#4E4348]">
+                Cargá tus cheques físicos o ECHEQs en el siguiente paso (hasta{' '}
+                <span className="font-semibold text-[#1B1718] mibi-tabular">
+                  {plazoMaxChequesEfectivo} días
+                </span>{' '}
+                · 0% recargo).
+              </div>
+            )}
 
             {tramosQrEstimados > 1 && (
               <p className="mt-2 text-[11px] text-[#76686F] mibi-tabular">
@@ -524,7 +565,13 @@ export function CartDrawer({
               disabled={submittingCheckout || !cumpleCompraMinima}
               className="mibi-btn-pink-sweep mt-4 w-full h-12 rounded-full text-[14px] tracking-[0.02em]"
             >
-              <span>{submittingCheckout ? 'Procesando...' : 'Confirmar pedido'}</span>
+              <span>
+                {submittingCheckout
+                  ? 'Procesando...'
+                  : metodoPago === 'CHEQUE_ECHEQ'
+                    ? 'Cargar cheques y confirmar'
+                    : 'Confirmar pedido'}
+              </span>
             </button>
 
             <div className="mt-3 text-center">

@@ -8,6 +8,7 @@ import { clientes, pagosOnline, pedidos, tiendaConfig } from '@/lib/db/schema';
 import { normalizarCuit, validarCuit } from '@/lib/import/numeros';
 import { round2 } from '@/lib/finanzas';
 import type {
+  ChequePedido,
   ClienteMayorista,
   ClientePublicoDTO,
   CondicionIvaCliente,
@@ -50,6 +51,8 @@ export const toClientePublicoDTO = (c: ClienteMayorista): ClientePublicoDTO => (
   transporteHabitual: c.transporteHabitual,
   descuentoPorc: c.descuentoPorc,
   permiteCuentaCorriente: c.permiteCuentaCorriente,
+  permiteCheques: c.permiteCheques ?? false,
+  plazoMaxChequesDias: c.plazoMaxChequesDias ?? null,
   estadoCuenta: c.estadoCuenta
 });
 
@@ -69,6 +72,8 @@ const mapClienteDbRow = (r: typeof clientes.$inferSelect): ClienteMayorista => (
   vendedorAsignado: r.vendedorAsignado,
   descuentoPorc: Number(r.descuentoPorc) || 0,
   permiteCuentaCorriente: r.permiteCuentaCorriente,
+  permiteCheques: r.permiteCheques ?? false,
+  plazoMaxChequesDias: r.plazoMaxChequesDias ?? null,
   estadoCuenta: r.estadoCuenta,
   registradoConToken: r.registradoConToken,
   passwordHash: r.passwordHash,
@@ -188,6 +193,8 @@ export const registrarClientePorInvitacionDal = async (
       vendedorAsignado: 'Administración',
       descuentoPorc: 0,
       permiteCuentaCorriente: false,
+      permiteCheques: false,
+      plazoMaxChequesDias: null,
       estadoCuenta: estadoInicial,
       registradoConToken: input.inviteToken.trim(),
       passwordHash,
@@ -252,6 +259,8 @@ export const registrarClientePorInvitacionDal = async (
       vendedorAsignado: 'Administración',
       descuentoPorc: '0.00',
       permiteCuentaCorriente: false,
+      permiteCheques: false,
+      plazoMaxChequesDias: null,
       estadoCuenta: estadoInicial,
       registradoConToken: input.inviteToken.trim(),
       passwordHash,
@@ -464,12 +473,14 @@ export interface PedidoClientePortalDTO {
   totalFacturado: number;
   montoAbonado: number;
   saldoPendiente: number;
+  medioPago: Pedido['medioPago'];
   estadoPago: Pedido['estadoPago'];
   estadoArmado: Pedido['estadoArmado'];
   estadoEnvio: Pedido['estadoEnvio'];
   transporte: string;
   nroSeguimiento: string;
   lineas: Pedido['lineas'];
+  cheques: ChequePedido[];
   pagosOnline: Array<{
     id: string;
     metodo: PagoOnlineRecord['metodo'];
@@ -514,12 +525,14 @@ export const listarPedidosClienteDal = async (
         totalFacturado: p.totalFacturado,
         montoAbonado: p.montoAbonado,
         saldoPendiente: p.saldoPendiente,
+        medioPago: p.medioPago,
         estadoPago: p.estadoPago,
         estadoArmado: p.estadoArmado,
         estadoEnvio: p.estadoEnvio,
         transporte: p.transporte,
         nroSeguimiento: p.nroSeguimiento,
         lineas: p.lineas,
+        cheques: p.cheques ?? [],
         pagosOnline: pagos
       };
     });
@@ -574,12 +587,14 @@ export const listarPedidosClienteDal = async (
     totalFacturado: p.totalFacturado,
     montoAbonado: p.montoAbonado,
     saldoPendiente: p.saldoPendiente,
+    medioPago: p.medioPago,
     estadoPago: p.estadoPago,
     estadoArmado: p.estadoArmado,
     estadoEnvio: p.estadoEnvio,
     transporte: p.transporte,
     nroSeguimiento: p.nroSeguimiento,
     lineas: p.lineas,
+    cheques: p.cheques ?? [],
     pagosOnline: (pagosByPed.get(p.id) ?? []).sort((a, b) => a.tramoNumero - b.tramoNumero)
   }));
 };
@@ -656,6 +671,8 @@ export const listarClientesAdminDal = async (): Promise<ClienteAdminDTO[]> => {
 export interface ActualizarClienteAdminInput {
   descuentoPorc?: number;
   permiteCuentaCorriente?: boolean;
+  permiteCheques?: boolean;
+  plazoMaxChequesDias?: number | null;
   estadoCuenta?: EstadoCuentaCliente;
   vendedorAsignado?: string;
   notasInternas?: string;
@@ -666,6 +683,11 @@ export const actualizarClienteAdminDal = async (
   patch: ActualizarClienteAdminInput
 ): Promise<ClienteAdminDTO> => {
   await requireAdmin();
+
+  const normalizePlazo = (val: number | null | undefined): number | null => {
+    if (val === null || val === undefined || !Number.isFinite(val)) return null;
+    return Math.max(1, Math.min(180, Math.trunc(val)));
+  };
 
   if (isLocalFallbackMode()) {
     const store = readLocalStore();
@@ -681,6 +703,12 @@ export const actualizarClienteAdminDal = async (
         : {}),
       ...(patch.permiteCuentaCorriente !== undefined
         ? { permiteCuentaCorriente: patch.permiteCuentaCorriente }
+        : {}),
+      ...(patch.permiteCheques !== undefined
+        ? { permiteCheques: patch.permiteCheques }
+        : {}),
+      ...(patch.plazoMaxChequesDias !== undefined
+        ? { plazoMaxChequesDias: normalizePlazo(patch.plazoMaxChequesDias) }
         : {}),
       estadoCuenta: nextEstado,
       ...(patch.vendedorAsignado !== undefined
@@ -721,6 +749,12 @@ export const actualizarClienteAdminDal = async (
         : {}),
       ...(patch.permiteCuentaCorriente !== undefined
         ? { permiteCuentaCorriente: patch.permiteCuentaCorriente }
+        : {}),
+      ...(patch.permiteCheques !== undefined
+        ? { permiteCheques: patch.permiteCheques }
+        : {}),
+      ...(patch.plazoMaxChequesDias !== undefined
+        ? { plazoMaxChequesDias: normalizePlazo(patch.plazoMaxChequesDias) }
         : {}),
       estadoCuenta: nextEstado,
       ...(patch.vendedorAsignado !== undefined

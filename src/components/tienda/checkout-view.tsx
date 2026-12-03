@@ -3,11 +3,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { formatARS } from '@/lib/finanzas';
-import { requestTiendaData } from '@/lib/tienda-client';
-import type { ClientePublicoDTO, PagoOnlineRecord, Pedido } from '@/lib/types';
+import { buildWhatsappCommercialUrl, requestTiendaData } from '@/lib/tienda-client';
+import type {
+  ClientePublicoDTO,
+  PagoOnlineRecord,
+  Pedido,
+  TiendaConfigRecord
+} from '@/lib/types';
+import { generarMensajeChequesDeclaradosClienteWhatsApp } from '@/lib/whatsapp';
+import { ChequesDeclaradosPanel } from './cheques-declarados-panel';
 
 interface CheckoutViewProps {
   cliente: ClientePublicoDTO;
+  config: TiendaConfigRecord;
   pedidoInicial: Pedido;
   pagosIniciales: PagoOnlineRecord[];
   tramoActivoInicial: PagoOnlineRecord | null;
@@ -25,6 +33,7 @@ const formatCountdown = (msRemaining: number): string => {
 
 export function CheckoutView({
   cliente,
+  config,
   pedidoInicial,
   pagosIniciales,
   tramoActivoInicial,
@@ -151,10 +160,27 @@ export function CheckoutView({
 
   const msRestantes = pagoActivo?.expiraAt ? Math.max(0, pagoActivo.expiraAt - nowMs) : 0;
   const completado = pedidoEstado.estadoPago === 'Pagado';
+  const chequesPedido = pedidoInicial.cheques ?? [];
+  const esChequesDeclarados =
+    !completado &&
+    chequesPedido.length > 0 &&
+    (pedidoInicial.medioPago === 'Cheque' ||
+      todosPagos.some((p) => p.metodo === 'CHEQUE_ECHEQ'));
   const esCuentaCorriente =
     !completado &&
+    !esChequesDeclarados &&
     pedidoInicial.medioPago === 'Sin pagar' &&
     (todosPagos.length === 0 || todosPagos.every((p) => p.metodo === 'CUENTA_CORRIENTE'));
+
+  const whatsappChequesHref = useMemo(() => {
+    if (!esChequesDeclarados) return '';
+    const msg = generarMensajeChequesDeclaradosClienteWhatsApp({
+      numeroPedido: pedidoInicial.numeroPedido,
+      nombreFantasia: cliente.nombreFantasia,
+      cheques: chequesPedido
+    });
+    return buildWhatsappCommercialUrl(config.whatsappComercial, msg);
+  }, [esChequesDeclarados, pedidoInicial.numeroPedido, cliente.nombreFantasia, chequesPedido, config.whatsappComercial]);
 
   return (
     <div className="max-w-[960px] mx-auto px-4 sm:px-6 lg:px-10 py-10 lg:py-14">
@@ -171,14 +197,67 @@ export function CheckoutView({
             ? 'Pago acreditado · En preparación'
             : esCuentaCorriente
               ? 'Registrado en Cuenta corriente'
-              : `Pendiente de pago · ${cliente.nombreFantasia}`}
+              : esChequesDeclarados
+                ? `Cheques declarados · Esperando recepción`
+                : `Pendiente de pago · ${cliente.nombreFantasia}`}
         </span>
       </div>
 
       <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
         {/* Columna principal */}
         <div className="lg:col-span-7 space-y-6">
-          {completado || esCuentaCorriente ? (
+          {esChequesDeclarados ? (
+            <div className="space-y-6">
+              <div className="p-6 rounded-[20px] bg-[#FFF4F8] border border-[#E9C1D3] space-y-2.5 text-[14px] text-[#1B1718]">
+                <p className="font-semibold">
+                  Registramos tu pedido #{pedidoInicial.numeroPedido} con {chequesPedido.length}{' '}
+                  {chequesPedido.length === 1 ? 'cheque declarado' : 'cheques declarados'} y reservamos tu mercadería.
+                </p>
+                <p className="text-[13px] text-[#4E4348]">
+                  Si emitiste ECHEQs a la orden de{' '}
+                  <span className="font-semibold text-[#1B1718]">
+                    {config.chequesRazonDestinatario || 'MIBI'}
+                  </span>
+                  {config.chequesCuitDestinatario
+                    ? ` (CUIT ${config.chequesCuitDestinatario})`
+                    : ''}
+                  , o ya tenés foto de tus cheques físicos, adjuntalos abajo para acelerar el pase a armado.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <h2 className="mibi-display text-[20px] font-medium text-[#1B1718]">
+                  Comprobantes de tus cheques ({chequesPedido.length})
+                </h2>
+                <ChequesDeclaradosPanel cheques={chequesPedido} />
+              </div>
+
+              <div className="flex flex-wrap gap-3 items-center pt-1">
+                {whatsappChequesHref && (
+                  <a
+                    href={whatsappChequesHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-11 px-6 rounded-full bg-[#F3FAF6] border border-[#D4EBD9] text-[13px] font-semibold text-[#14532D] inline-flex items-center hover:opacity-90"
+                  >
+                    Avisar por WhatsApp que envié los cheques
+                  </a>
+                )}
+                <Link
+                  href="/tienda/mi-cuenta"
+                  className="mibi-btn-pink-sweep h-11 px-6 rounded-full text-[13px] inline-flex items-center"
+                >
+                  <span>Ir a Mis pedidos</span>
+                </Link>
+                <Link
+                  href="/tienda"
+                  className="text-[13px] font-semibold text-[#1B1718] underline underline-offset-4 hover:text-[#4E4348]"
+                >
+                  Volver a la colección
+                </Link>
+              </div>
+            </div>
+          ) : completado || esCuentaCorriente ? (
             <div className="space-y-6">
               <div className="p-6 rounded-[18px] bg-[#F3FAF6] border border-[#D4EBD9] space-y-2 text-[14px] text-[#1B1718]">
                 <p className="font-semibold">

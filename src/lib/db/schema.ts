@@ -23,12 +23,15 @@ import type {
   ImagenProductoTienda,
   MetodoPagoOnline,
   ModoAccesoTienda,
+  OrigenCargaCheque,
   OrigenCatalogoProducto,
   OrigenPedido,
   PrioridadAsignacion,
   ProveedorPagoOnline,
   RolUsuario,
+  StorageProviderComprobante,
   TipoCheque,
+  TipoReservaStock,
   VarianteCatalogo
 } from '@/lib/types';
 
@@ -62,6 +65,8 @@ export const clientes = pgTable('clientes', {
   vendedorAsignado: text('vendedor_asignado').notNull().default('Administración'),
   descuentoPorc: numeric('descuento_porc', { precision: 5, scale: 2 }).notNull().default('0.00'),
   permiteCuentaCorriente: boolean('permite_cuenta_corriente').notNull().default(false),
+  permiteCheques: boolean('permite_cheques').notNull().default(false),
+  plazoMaxChequesDias: integer('plazo_max_cheques_dias'),
   estadoCuenta: text('estado_cuenta').$type<EstadoCuentaCliente>().notNull().default('APROBADO'),
   registradoConToken: text('registrado_con_token').notNull().default(''),
   passwordHash: text('password_hash').notNull(),
@@ -85,6 +90,11 @@ export const tiendaConfig = pgTable('tienda_config', {
   compraMinimaUnidades: integer('compra_minima_unidades').notNull().default(12),
   topeQrTramo: numeric('tope_qr_tramo', { precision: 14, scale: 2 }).notNull().default('2500000.00'),
   minutosReservaStock: integer('minutos_reserva_stock').notNull().default(20),
+  chequesPlazoMaxDias: integer('cheques_plazo_max_dias').notNull().default(90),
+  chequesCantidadMax: integer('cheques_cantidad_max').notNull().default(6),
+  chequesCuitDestinatario: text('cheques_cuit_destinatario').notNull().default('27-31098659-9'),
+  chequesRazonDestinatario: text('cheques_razon_destinatario').notNull().default('MIBI'),
+  chequesHorasAlertaDemora: integer('cheques_horas_alerta_demora').notNull().default(48),
   barraAnunciosJson: jsonb('barra_anuncios_json')
     .$type<string[]>()
     .notNull()
@@ -230,6 +240,32 @@ export const pedidoCheques = pgTable('pedido_cheques', {
   acreditadoAt: timestamp('acreditado_at', { withTimezone: true }),
   motivoRechazo: text('motivo_rechazo').notNull().default(''),
   observaciones: text('observaciones').notNull().default(''),
+  origenCarga: text('origen_carga').$type<OrigenCargaCheque>().notNull().default('ERP'),
+  recibidoAt: timestamp('recibido_at', { withTimezone: true }),
+  recibidoPor: text('recibido_por').notNull().default(''),
+  tieneComprobante: boolean('tiene_comprobante').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const pedidoChequeComprobantes = pgTable('pedido_cheque_comprobantes', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  chequeId: uuid('cheque_id')
+    .notNull()
+    .unique()
+    .references(() => pedidoCheques.id, { onDelete: 'cascade' }),
+  pedidoId: uuid('pedido_id')
+    .notNull()
+    .references(() => pedidos.id, { onDelete: 'cascade' }),
+  storageProvider: text('storage_provider').$type<StorageProviderComprobante>().notNull(),
+  storageKey: text('storage_key').notNull().unique(),
+  nombreArchivo: text('nombre_archivo').notNull(),
+  mimeType: text('mime_type')
+    .$type<'image/webp' | 'image/jpeg' | 'image/png' | 'application/pdf'>()
+    .notNull(),
+  tamanoBytes: integer('tamano_bytes').notNull(),
+  sha256: text('sha256').notNull(),
+  subidoPor: text('subido_por').notNull().default('CLIENTE'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
@@ -281,6 +317,7 @@ export const stockReservas = pgTable(
       .references(() => catalogoVariantes.codigo, { onDelete: 'restrict' }),
     cantidad: integer('cantidad').notNull(),
     estado: text('estado').$type<EstadoReservaStock>().notNull().default('ACTIVA'),
+    tipoReserva: text('tipo_reserva').$type<TipoReservaStock>().notNull().default('PAGO_ONLINE'),
     expiraAt: timestamp('expira_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()

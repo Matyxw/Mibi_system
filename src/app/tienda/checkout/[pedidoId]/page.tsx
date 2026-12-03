@@ -35,6 +35,7 @@ export default async function TiendaCheckoutPage({
     <TiendaShell cliente={cliente} config={config} catalogo={catalogo}>
       <CheckoutView
         cliente={cliente}
+        config={config}
         pedidoInicial={checkoutData.pedido}
         pagosIniciales={checkoutData.pagos}
         tramoActivoInicial={checkoutData.tramoActivo}

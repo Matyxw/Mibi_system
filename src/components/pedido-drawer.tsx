@@ -89,10 +89,11 @@ interface PedidoDrawerProps {
   onActualizarEstadoCheque: (
     pedido: Pedido,
     chequeId: string,
-    accion: 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
+    accion: 'CONFIRMAR_RECIBIDO' | 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
     motivoRechazo?: string
   ) => Promise<boolean>;
   onAcreditarChequesVencidos: (pedido: Pedido) => Promise<boolean>;
+  onConfirmarChequesRecibidos: (pedido: Pedido) => Promise<boolean>;
   onEditarCheque: (pedido: Pedido, chequeId: string, campos: Partial<ChequeInput>) => Promise<boolean>;
   onEliminarCheque: (pedido: Pedido, chequeId: string) => Promise<boolean>;
   onResolverLinea: (pedido: Pedido, idLinea: string, cantidades: number[]) => Promise<boolean>;
@@ -147,6 +148,7 @@ export function PedidoDrawer({
   onAgregarCheques,
   onActualizarEstadoCheque,
   onAcreditarChequesVencidos,
+  onConfirmarChequesRecibidos,
   onEditarCheque,
   onEliminarCheque,
   onResolverLinea,
@@ -1537,7 +1539,9 @@ export function PedidoDrawer({
                       {requiereConfirmSinPago ? (
                         <div className="bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/25 rounded-xl p-3 space-y-2">
                           <p className="text-[11px] text-amber-900 dark:text-amber-200 font-medium">
-                            Este pedido figura sin pago registrado. Confirmá si querés liberarlo igual a Depósito.
+                            {(pedido.cheques ?? []).some((c) => c.estado === 'POR_RECIBIR')
+                              ? `Este pedido tiene ${(pedido.cheques ?? []).filter((c) => c.estado === 'POR_RECIBIR').length} cheque(s) declarados por el cliente todavía sin recibir. Confirmá la recepción o elegí liberarlo igual a Depósito.`
+                              : 'Este pedido figura sin pago registrado. Confirmá si querés liberarlo igual a Depósito.'}
                           </p>
                           <div className="flex gap-2">
                             <button
@@ -1913,6 +1917,9 @@ export function PedidoDrawer({
                                 <ChequesEditor
                                   mode="pedido"
                                   pedidoId={pedido.id}
+                                  numeroPedido={pedido.numeroPedido}
+                                  clienteNombre={pedido.cliente}
+                                  clienteWhatsapp={pedido.whatsapp}
                                   totalFacturado={pedido.totalFacturado}
                                   montoAbonadoDirecto={directoActual}
                                   cheques={pedido.cheques ?? []}
@@ -1922,6 +1929,7 @@ export function PedidoDrawer({
                                     onActualizarEstadoCheque(pedido, chequeId, accion, motivo)
                                   }
                                   onAcreditarVencidos={() => onAcreditarChequesVencidos(pedido)}
+                                  onConfirmarTodosRecibidos={() => onConfirmarChequesRecibidos(pedido)}
                                   onEditarCheque={(chequeId, campos) =>
                                     onEditarCheque(pedido, chequeId, campos)
                                   }
