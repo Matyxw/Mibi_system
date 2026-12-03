@@ -785,10 +785,10 @@ export function CatalogoGrid({
           className="sticky top-[86px] z-30 bg-[#FFFDFE] border-b border-[#F2DCE6]"
         >
           {/* Desktop >= 1024px */}
-          <div className="hidden lg:flex max-w-[1440px] mx-auto px-6 lg:px-10 h-12 items-center justify-between gap-5">
+          <div className="hidden lg:flex max-w-[1440px] mx-auto px-6 lg:px-10 h-12 items-center justify-between gap-4">
             <div
               ref={rubrosContainerRef}
-              className="relative flex items-center gap-3.5 xl:gap-4 overflow-x-auto no-scrollbar whitespace-nowrap h-full"
+              className="relative flex items-center gap-2.5 xl:gap-3.5 overflow-x-auto no-scrollbar whitespace-nowrap h-full"
             >
               <button
                 ref={(el) => {
@@ -800,7 +800,7 @@ export function CatalogoGrid({
                   setRubroActivo('');
                   syncUrlParams({ rubro: '' });
                 }}
-                className={`h-full flex items-center text-[13px] transition-colors ${
+                className={`h-full flex items-center text-[12px] xl:text-[13px] transition-colors ${
                   rubroActivo === ''
                     ? 'font-semibold text-[#1B1718]'
                     : 'font-medium text-[#76686F] hover:text-[#1B1718]'
@@ -822,7 +822,7 @@ export function CatalogoGrid({
                       setRubroActivo(rub);
                       syncUrlParams({ rubro: rub });
                     }}
-                    className={`h-full flex items-center text-[13px] transition-colors ${
+                    className={`h-full flex items-center text-[12px] xl:text-[13px] transition-colors ${
                       active
                         ? 'font-semibold text-[#1B1718]'
                         : 'font-medium text-[#76686F] hover:text-[#1B1718]'
@@ -1097,28 +1097,27 @@ export function CatalogoGrid({
               {/* Pieza Estrella MIBI: Explorador Interactivo "Armá tu vidriera por mundo" */}
               {mostrarBandaMundos && activeMundo && (
                 <section
+                  id="mundos-vidriera"
                   aria-label="Explorador de mundos coordinados"
                   ref={worldsReveal.ref}
                   data-visible={worldsReveal.visible ? 'true' : 'false'}
-                  className="mibi-reveal my-14 md:my-16 bg-[#FCEBF2] rounded-[18px] border border-[#E9C1D3] p-5 sm:p-7 lg:p-8"
+                  className="mibi-reveal scroll-mt-[144px] my-10 md:my-14 bg-[#FCEBF2] rounded-[18px] border border-[#E9C1D3] px-4 py-3.5 sm:px-6 sm:py-5 lg:px-[clamp(22px,2.2vw,32px)] lg:py-[clamp(16px,2.2vh,26px)]"
                 >
-                  <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
-                    <div>
-                      <h2 className="mibi-display text-[26px] md:text-[32px] font-medium leading-[1.08] tracking-[-0.015em] text-[#1B1718]">
-                        Armá tu vidriera por mundo
-                      </h2>
-                      <p className="mt-1 text-[13px] text-[#4E4348] max-w-[640px]">
-                        Elegí una estampa para previsualizar el surtido coordinado disponible hoy y
-                        armar el conjunto completo de tu local en un paso.
-                      </p>
-                    </div>
+                  <div>
+                    <h2 className="mibi-display text-[clamp(21px,2vw,30px)] font-medium leading-[1.08] tracking-[-0.015em] text-[#1B1718]">
+                      Armá tu vidriera por mundo
+                    </h2>
+                    <p className="mt-1 text-[12.5px] sm:text-[13px] text-[#4E4348] leading-[1.35] line-clamp-1">
+                      Elegí una estampa para previsualizar el surtido coordinado disponible hoy y
+                      armar el conjunto completo de tu local en un paso.
+                    </p>
                   </div>
 
                   {/* Selector horizontal de mundos en cápsulas táctiles */}
                   <div
                     role="tablist"
                     aria-label="Seleccionar mundo coordinado"
-                    className="mt-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap"
+                    className="mt-2.5 sm:mt-[clamp(10px,1.4vh,16px)] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 lg:flex-wrap"
                   >
                     {mundosDestacados.map((mundo) => {
                       const isActive = mundo.id === activeMundo.id;
@@ -1129,7 +1128,7 @@ export function CatalogoGrid({
                           role="tab"
                           aria-selected={isActive}
                           onClick={() => setSelectedMundoId(mundo.id)}
-                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12.5px] mibi-tabular transition-colors duration-200 inline-flex items-center gap-1.5 border ${
+                          className={`shrink-0 rounded-full px-3 sm:px-3.5 py-1 sm:py-1.5 text-[12px] sm:text-[12.5px] mibi-tabular transition-colors duration-200 inline-flex items-center gap-1.5 border ${
                             isActive
                               ? 'bg-[#F4B6CE] border-[#E08BAE] text-[#1B1718] font-semibold'
                               : 'bg-[#FFFDFE] border-[#E9C1D3] text-[#1B1718] font-medium hover:bg-[#F9D5E4]'
@@ -1145,15 +1144,19 @@ export function CatalogoGrid({
                   {/* Cuerpo dinámico vivo del mundo activo */}
                   <div
                     key={activeMundo.id}
-                    className="mibi-world-swap mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-stretch"
+                    className="mibi-world-swap mt-3 sm:mt-[clamp(12px,1.6vh,20px)] grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 lg:gap-6 items-stretch"
                   >
-                    {/* Izquierda: Foto protagonista del mundo */}
-                    <div className="lg:col-span-5 relative rounded-[12px] bg-[#FFF4F8] border border-[#E9C1D3] overflow-hidden aspect-[4/3] lg:aspect-auto lg:min-h-[320px]">
+                    {/* Izquierda: Foto protagonista anclada por absolute en lg para jamás estirar el row */}
+                    <div className="lg:col-span-5 relative rounded-[12px] bg-[#FFF4F8] border border-[#E9C1D3] overflow-hidden h-[136px] sm:h-[220px] lg:h-full lg:min-h-[260px]">
                       {activeMundo.heroFotoUrl ? (
                         <img
                           src={activeMundo.heroFotoUrl}
                           alt={`Mundo ${activeMundo.nombre} Mibi`}
-                          className="w-full h-full object-cover"
+                          className={`lg:absolute lg:inset-0 w-full h-full ${
+                            activeMundo.esHeroLifestyle
+                              ? 'object-cover object-[50%_36%]'
+                              : 'object-contain p-3 sm:p-5 mix-blend-multiply'
+                          }`}
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center">
@@ -1162,35 +1165,35 @@ export function CatalogoGrid({
                           </span>
                         </div>
                       )}
-                      <span className="absolute bottom-3 left-3 rounded-full bg-[#FFFDFE]/95 border border-[#E9C1D3] px-3.5 py-1 text-[12px] font-semibold text-[#1B1718] mibi-tabular">
+                      <span className="absolute bottom-2.5 left-2.5 rounded-full bg-[#FFFDFE]/95 border border-[#E9C1D3] px-3 py-0.5 sm:py-1 text-[11px] sm:text-[11.5px] font-semibold text-[#1B1718] mibi-tabular">
                         Mundo {activeMundo.nombre} · {activeMundo.cantidadTotal} piezas
                       </span>
                     </div>
 
                     {/* Derecha: Encabezado + 4 mini-tarjetas de rubros distintos + Acciones */}
-                    <div className="lg:col-span-7 flex flex-col justify-between">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <h3 className="mibi-display text-[24px] md:text-[28px] font-medium text-[#1B1718]">
+                    <div className="lg:col-span-7 flex flex-col justify-between min-w-0">
+                      <div className="min-w-0">
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 sm:gap-2">
+                          <h3 className="mibi-display text-[20px] sm:text-[clamp(20px,1.65vw,25px)] font-medium leading-[1.12] text-[#1B1718] shrink-0">
                             Línea {activeMundo.nombre}
                           </h3>
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
                             {activeMundo.rubrosPresentes.map((rubLabel) => (
                               <span
                                 key={rubLabel}
-                                className="rounded-full bg-[#FFFDFE] border border-[#E9C1D3] px-2.5 py-0.5 text-[11px] font-medium text-[#4E4348]"
+                                className="shrink-0 rounded-full bg-[#FFFDFE] border border-[#E9C1D3] px-2.5 py-0.5 text-[11px] font-medium text-[#4E4348]"
                               >
                                 {rubLabel}
                               </span>
                             ))}
                           </div>
                         </div>
-                        <p className="mt-2 text-[13px] text-[#4E4348] leading-[1.5]">
+                        <p className="mt-1 sm:mt-1.5 text-[12px] sm:text-[12.5px] text-[#4E4348] leading-[1.4] line-clamp-1">
                           {activeMundo.resumenCorto}
                         </p>
 
-                        {/* 4 piezas representativas de rubros distintos */}
-                        <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {/* 4 piezas representativas: estante horizontal en móvil, 4 cols en sm+ */}
+                        <div className="mt-2.5 sm:mt-[clamp(10px,1.5vh,16px)] flex gap-2.5 overflow-x-auto no-scrollbar snap-x pb-0.5 sm:grid sm:grid-cols-4 sm:gap-3 sm:overflow-visible">
                           {activeMundo.piezasMuestra.map((pieza) => {
                             const piezaImg = pieza.imagenes[0]?.url;
                             const piezaPrecio = calcularPrecioNetoCliente(
@@ -1206,21 +1209,21 @@ export function CatalogoGrid({
                               <div
                                 key={pieza.idGrupo}
                                 onMouseEnter={() => handlePrewarm(pieza.slug, piezaImg)}
-                                className="rounded-[12px] bg-[#FFFDFE] border border-[#F2DCE6] hover:border-[#F4B6CE] mibi-rose-card p-2.5 flex flex-col justify-between"
+                                className="snap-start shrink-0 w-[150px] sm:w-auto rounded-[12px] bg-[#FFFDFE] border border-[#F2DCE6] hover:border-[#F4B6CE] mibi-rose-card p-2 sm:p-2.5 flex flex-col justify-between"
                               >
                                 <div>
                                   <Link
                                     href={`/tienda/producto/${pieza.slug}`}
                                     onFocus={() => handlePrewarm(pieza.slug, piezaImg)}
                                     onTouchStart={() => handlePrewarm(pieza.slug, piezaImg)}
-                                    className="block aspect-[4/5] w-full rounded-[8px] bg-[#FFF4F8] overflow-hidden"
+                                    className="block w-full h-[92px] sm:h-[clamp(112px,15.5vh,166px)] rounded-[8px] bg-[#FFF4F8] overflow-hidden"
                                   >
                                     {piezaImg ? (
                                       <img
                                         src={piezaImg}
                                         alt={pieza.nombre}
                                         loading="lazy"
-                                        className="w-full h-full object-cover transition-transform duration-500 ease-[var(--ease-editorial)] hover:scale-[1.04]"
+                                        className="w-full h-full object-contain p-1 mix-blend-multiply transition-transform duration-500 ease-[var(--ease-editorial)] hover:scale-[1.04]"
                                       />
                                     ) : (
                                       <div className="w-full h-full flex items-center justify-center">
@@ -1231,20 +1234,20 @@ export function CatalogoGrid({
                                     )}
                                   </Link>
 
-                                  <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.04em] text-[#76686F] truncate">
+                                  <p className="mt-1.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-[#76686F] truncate">
                                     {etiquetaRubroMibi(pieza.rubro)}
                                   </p>
                                   <Link
                                     href={`/tienda/producto/${pieza.slug}`}
                                     onFocus={() => handlePrewarm(pieza.slug, piezaImg)}
-                                    className="block text-[12px] font-semibold text-[#1B1718] leading-[1.3] line-clamp-1 hover:underline underline-offset-4"
+                                    className="block text-[11.5px] sm:text-[12px] font-semibold text-[#1B1718] leading-[1.3] line-clamp-1 hover:underline underline-offset-4"
                                   >
                                     {pieza.nombre}
                                   </Link>
                                 </div>
 
-                                <div className="mt-2 pt-2 border-t border-[#F2DCE6] flex items-center justify-between gap-1.5">
-                                  <span className="text-[12px] font-semibold text-[#1B1718] mibi-tabular truncate">
+                                <div className="mt-1.5 pt-1.5 border-t border-[#F2DCE6] flex items-center justify-between gap-1">
+                                  <span className="text-[11.5px] sm:text-[12px] font-semibold text-[#1B1718] mibi-tabular truncate">
                                     {cliente ? formatARS(piezaPrecio) : 'Mayorista'}
                                   </span>
                                   {cliente && firstVarAvail && (
@@ -1257,7 +1260,7 @@ export function CatalogoGrid({
                                           `${pieza.nombre} (${firstVarAvail.etiqueta})`
                                         )
                                       }
-                                      className="shrink-0 rounded-full bg-[#FCEBF2] hover:bg-[#F4B6CE] px-2.5 py-0.5 text-[11px] font-semibold text-[#1B1718] transition-colors"
+                                      className="shrink-0 rounded-full bg-[#FCEBF2] hover:bg-[#F4B6CE] px-2 py-0.5 text-[11px] font-semibold text-[#1B1718] transition-colors"
                                     >
                                       + Sumar
                                     </button>
@@ -1270,11 +1273,11 @@ export function CatalogoGrid({
                       </div>
 
                       {/* Barra de acción del mundo activo */}
-                      <div className="mt-4 pt-4 border-t border-[#E9C1D3] flex flex-wrap items-center gap-3">
+                      <div className="mt-3 sm:mt-[clamp(10px,1.5vh,16px)] pt-2.5 sm:pt-[clamp(10px,1.3vh,14px)] border-t border-[#E9C1D3] flex flex-wrap items-center gap-2 sm:gap-3">
                         <button
                           type="button"
                           onClick={() => handleSeleccionarMundo(activeMundo.nombre)}
-                          className="mibi-btn-pink-sweep h-10 px-6 rounded-full text-[13px]"
+                          className="mibi-btn-pink-sweep h-9 sm:h-10 px-4 sm:px-6 rounded-full text-[12px] sm:text-[13px]"
                         >
                           <span>
                             Ver las {activeMundo.cantidadTotal} piezas de {activeMundo.nombre}
@@ -1285,7 +1288,7 @@ export function CatalogoGrid({
                           <button
                             type="button"
                             onClick={() => handleSumarSetMundo(activeMundo)}
-                            className="h-10 px-5 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#F9D5E4] text-[13px] font-semibold text-[#1B1718] mibi-tabular transition-colors"
+                            className="h-9 sm:h-10 px-4 sm:px-5 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#F9D5E4] text-[12px] sm:text-[13px] font-semibold text-[#1B1718] mibi-tabular transition-colors"
                           >
                             {setFeedbackMundoId === activeMundo.id
                               ? `¡Set ${activeMundo.nombre} sumado!`

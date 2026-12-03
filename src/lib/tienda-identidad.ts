@@ -16,6 +16,7 @@ export interface MundoCatalogoResumen {
   rubrosCount: number;
   rubrosPresentes: string[];
   heroFotoUrl: string;
+  esHeroLifestyle: boolean;
   imagenUrl: string;
   piezasMuestra: ProductoTiendaDTO[];
   resumenCorto: string;
@@ -287,6 +288,14 @@ export const obtenerMundosDestacados = (
       const anyImg = entry.productos.find((p) => Boolean(p.imagenes[0]?.url));
       const fallbackUrl = ch?.imagenes[0]?.url ?? anyImg?.imagenes[0]?.url ?? '';
       const heroFotoUrl = MUNDO_HERO_FOTOS[entry.mundo.id] ?? fallbackUrl;
+      const esHeroLifestyle =
+        entry.mundo.id === 'shark' ||
+        entry.mundo.id === 'margarita' ||
+        entry.mundo.id === 'bug' ||
+        entry.mundo.id === 'crabby-cool' ||
+        entry.mundo.id === 'lila-splash' ||
+        entry.mundo.id === 'bubble' ||
+        entry.mundo.id === 'dino';
 
       return {
         id: entry.mundo.id,
@@ -297,6 +306,7 @@ export const obtenerMundosDestacados = (
         rubrosCount: entry.rubros.size,
         rubrosPresentes,
         heroFotoUrl,
+        esHeroLifestyle,
         imagenUrl: heroFotoUrl,
         piezasMuestra,
         resumenCorto
