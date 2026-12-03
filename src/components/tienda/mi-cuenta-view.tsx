@@ -133,42 +133,39 @@ export function MiCuentaView({
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-10 py-10 lg:py-14 space-y-8">
-      {/* Cabecera cálida solar */}
-      <div className="border-b border-[#EBE4DD] pb-6 space-y-2">
-        <h1 className="mibi-serif text-[30px] sm:text-[38px] font-light leading-[1.06] tracking-[-0.015em] text-[#1B1718]">
+      {/* Cabecera rubor MIBI */}
+      <div className="rounded-[18px] bg-[#FCEBF2] border border-[#E9C1D3] p-6 sm:p-8 space-y-2">
+        <h1 className="mibi-display text-[32px] sm:text-[40px] font-medium leading-[1.06] tracking-[-0.015em] text-[#1B1718]">
           {cliente.nombreFantasia}
         </h1>
-        <p className="text-[12px] font-normal text-[#787073] mibi-tabular">
+        <p className="text-[13px] font-medium text-[#4E4348] mibi-tabular">
           {cliente.razonSocial} · CUIT {cliente.cuit} · {cliente.condicionIva}
           {cliente.descuentoPorc > 0 ? ` · Bonificación -${cliente.descuentoPorc}%` : ''}
           {cliente.permiteCuentaCorriente ? ' · Cuenta corriente habilitada' : ''}
         </p>
       </div>
 
-      {/* Tabs con indicador #F4B6CE */}
-      <div className="mibi-no-print flex items-center gap-6 text-[12px] font-normal">
+      {/* Tabs en cápsulas rosadas */}
+      <div className="mibi-no-print flex items-center gap-3 text-[13px]">
         <button
           type="button"
           onClick={() => setTab('pedidos')}
-          className={
+          className={`rounded-full px-5 py-2 font-semibold transition-colors ${
             tab === 'pedidos'
-              ? 'text-[#1B1718] underline underline-offset-[6px] decoration-[#F4B6CE] decoration-2'
-              : 'text-[#787073] hover:text-[#1B1718]'
-          }
+              ? 'bg-[#F4B6CE] text-[#1B1718]'
+              : 'bg-[#FFF4F8] text-[#4E4348] hover:bg-[#FCEBF2]'
+          }`}
         >
           Mis pedidos ({pedidos.length})
         </button>
-        <span aria-hidden="true" className="text-[#D9D0C9]">
-          ·
-        </span>
         <button
           type="button"
           onClick={() => setTab('datos')}
-          className={
+          className={`rounded-full px-5 py-2 font-semibold transition-colors ${
             tab === 'datos'
-              ? 'text-[#1B1718] underline underline-offset-[6px] decoration-[#F4B6CE] decoration-2'
-              : 'text-[#787073] hover:text-[#1B1718]'
-          }
+              ? 'bg-[#F4B6CE] text-[#1B1718]'
+              : 'bg-[#FFF4F8] text-[#4E4348] hover:bg-[#FCEBF2]'
+          }`}
         >
           Datos comerciales
         </button>
@@ -177,78 +174,81 @@ export function MiCuentaView({
       {tab === 'pedidos' ? (
         <div className="space-y-4 mibi-view-fade">
           {repeatNotice && (
-            <div className="p-4 rounded-[4px] border border-[#F0D6E1] bg-[#FDF3F7] text-[12px] text-[#1B1718]">
+            <div className="p-4 rounded-[12px] border border-[#E9C1D3] bg-[#FCEBF2] text-[13px] font-medium text-[#1B1718]">
               {repeatNotice}
             </div>
           )}
 
           {pedidos.length === 0 ? (
-            <div className="py-16 border-t border-b border-[#EBE4DD] text-center space-y-4">
-              <p className="text-[13px] text-[#544D50]">
+            <div className="py-16 rounded-[18px] border border-[#F2DCE6] bg-[#FFF4F8] text-center space-y-4">
+              <p className="text-[14px] text-[#4E4348]">
                 Todavía no realizaste pedidos desde este portal.
               </p>
-              <div className="flex justify-center gap-6 text-[12px]">
-                <Link href="/tienda" className="text-[#1B1718] underline underline-offset-4">
-                  Explorar colección
+              <div className="flex flex-wrap justify-center gap-4 text-[13px]">
+                <Link
+                  href="/tienda"
+                  className="mibi-btn-pink-sweep h-10 px-6 rounded-full inline-flex items-center"
+                >
+                  <span>Explorar colección</span>
                 </Link>
                 <Link
                   href="/tienda/pedido-rapido"
-                  className="text-[#544D50] underline underline-offset-4 hover:text-[#1B1718]"
+                  className="h-10 px-6 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] text-[#1B1718] font-semibold inline-flex items-center hover:bg-[#FCEBF2]"
                 >
                   Ir a pedido rápido
                 </Link>
               </div>
             </div>
           ) : (
-            <div className="border-t border-[#EBE4DD]">
+            <div className="border-t border-[#F2DCE6]">
               {pedidos.map((ped) => {
                 const expanded = expandedId === ped.id;
                 const totalUnids = ped.lineas.reduce((acc, l) => acc + l.cantidadTotal, 0);
                 const estadoColor =
-                  ped.estadoPago === 'Pagado' ? 'text-[#14532D]' : 'text-[#787073]';
+                  ped.estadoPago === 'Pagado' ? 'text-[#14532D]' : 'text-[#76686F]';
 
                 return (
-                  <article key={ped.id} className="border-b border-[#EBE4DD]">
+                  <article key={ped.id} className="border-b border-[#F2DCE6]">
                     <div className="py-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                          <h2 className="text-[14px] font-normal text-[#1B1718] mibi-tabular">
+                          <h2 className="text-[15px] font-semibold text-[#1B1718] mibi-tabular">
                             Pedido #{ped.numeroPedido}
                           </h2>
-                          <span className={`text-[12px] font-normal ${estadoColor}`}>
+                          <span className={`text-[12px] font-semibold ${estadoColor}`}>
                             {ped.estadoPago === 'Pagado'
                               ? 'Pagado'
                               : ped.estadoPago === 'Pendiente'
                                 ? 'Pendiente de acreditación'
                                 : 'Saldo pendiente'}
                           </span>
-                          <span className="text-[11px] text-[#787073]">
+                          <span className="text-[12px] text-[#76686F]">
                             Armado: {ped.estadoArmado} · Envío: {ped.estadoEnvio}
                           </span>
                         </div>
-                        <p className="text-[12px] text-[#787073] mibi-tabular">
+                        <p className="text-[12px] text-[#76686F] mibi-tabular">
                           {ped.fechaPedido} · {totalUnids} u. · Transporte:{' '}
                           {ped.transporte || 'A coordinar'}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-5">
+                      <div className="flex flex-wrap items-center gap-4">
                         <div className="text-left md:text-right mibi-tabular">
-                          <p className="text-[14px] font-normal text-[#1B1718]">
+                          <p className="text-[15px] font-semibold text-[#1B1718]">
                             {formatARS(ped.totalFacturado)}
                           </p>
                           {ped.saldoPendiente > 0 && (
-                            <p className="text-[11px] text-[#991B1B]">
+                            <p className="text-[12px] text-[#991B1B]">
                               Saldo pendiente: {formatARS(ped.saldoPendiente)}
                             </p>
                           )}
                         </div>
 
-                        <div className="mibi-no-print flex flex-wrap items-center gap-4 text-[12px]">
+                        <div className="mibi-no-print flex flex-wrap items-center gap-3 text-[12px]">
                           {ped.saldoPendiente > 0 && (
                             <Link
                               href={`/tienda/checkout/${ped.id}`}
-                              className="mibi-btn-sweep h-9 px-4 rounded-[4px] text-[11px] uppercase tracking-[0.1em] inline-flex items-center"
+                              className="mibi-btn-pink-sweep h-9 px-4 rounded-full inline-flex items-center"
                             >
                               <span>Continuar pago</span>
                             </Link>
@@ -256,7 +256,7 @@ export function MiCuentaView({
                           <button
                             type="button"
                             onClick={() => handleRepetirPedido(ped)}
-                            className="h-9 px-4 rounded-[4px] border border-[#1B1718] bg-[#FFFEFC] text-[#1B1718] text-[11px] uppercase tracking-[0.1em] hover:bg-[#FAF6F0] transition-colors"
+                            className="h-9 px-4 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] text-[#1B1718] font-semibold hover:bg-[#FCEBF2] transition-colors"
                           >
                             Repetir pedido
                           </button>
@@ -264,7 +264,7 @@ export function MiCuentaView({
                             type="button"
                             onClick={() => setExpandedId(expanded ? null : ped.id)}
                             aria-expanded={expanded}
-                            className="text-[#544D50] underline underline-offset-4 hover:text-[#1B1718]"
+                            className="font-semibold text-[#4E4348] underline underline-offset-4 hover:text-[#1B1718]"
                           >
                             {expanded ? 'Ocultar' : 'Detalle'}
                           </button>
@@ -273,62 +273,62 @@ export function MiCuentaView({
                     </div>
 
                     {expanded && (
-                      <div className="rounded-[4px] bg-[#FAF6F0] px-5 sm:px-6 py-5 mb-6 space-y-4">
+                      <div className="rounded-[12px] bg-[#FFF4F8] border border-[#F2DCE6] px-5 sm:px-6 py-5 mb-6 space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-3 text-[12px]">
                           <div>
                             {ped.nroSeguimiento ? (
                               <div className="flex items-center gap-3 mibi-tabular">
-                                <span className="text-[#544D50]">
+                                <span className="text-[#4E4348]">
                                   Guía: {ped.nroSeguimiento}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => handleCopyTracking(ped.id, ped.nroSeguimiento)}
-                                  className="text-[#1B1718] underline underline-offset-4"
+                                  className="text-[#1B1718] font-semibold underline underline-offset-4"
                                 >
                                   {copiedTrackingId === ped.id ? 'Copiado' : 'Copiar'}
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-[#787073]">Sin guía asignada todavía.</span>
+                              <span className="text-[#76686F]">Sin guía asignada todavía.</span>
                             )}
                           </div>
 
                           <button
                             type="button"
                             onClick={() => window.print()}
-                            className="mibi-no-print text-[12px] text-[#1B1718] underline underline-offset-4"
+                            className="mibi-no-print text-[12px] font-semibold text-[#1B1718] underline underline-offset-4"
                           >
                             Imprimir resumen
                           </button>
                         </div>
 
-                        <div className="rounded-[4px] bg-[#FFFEFC] border border-[#EBE4DD] divide-y divide-[#EBE4DD]">
+                        <div className="rounded-[12px] bg-[#FFFDFE] border border-[#F2DCE6] divide-y divide-[#F2DCE6]">
                           {ped.lineas.map((l) => (
                             <div
                               key={l.idLinea}
-                              className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12px]"
+                              className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[13px]"
                             >
                               <div>
-                                <p className="text-[#1B1718]">
+                                <p className="font-semibold text-[#1B1718]">
                                   {l.nombreProducto}{' '}
-                                  <span className="text-[#787073] mibi-tabular">({l.idGrupo})</span>
+                                  <span className="font-normal text-[#76686F] mibi-tabular">({l.idGrupo})</span>
                                 </p>
-                                <p className="text-[11px] text-[#787073] mibi-tabular">
+                                <p className="text-[12px] text-[#76686F] mibi-tabular">
                                   {l.desglose.map((d) => `${d.etiqueta}: ${d.cantidad}`).join(' · ')}
                                 </p>
                               </div>
-                              <span className="text-[#1B1718] mibi-tabular shrink-0">
+                              <span className="font-semibold text-[#1B1718] mibi-tabular shrink-0">
                                 {l.cantidadTotal} u. × {formatARS(l.precioUnitarioNeto)}
                               </span>
                             </div>
                           ))}
                         </div>
 
-                        <div className="flex flex-wrap justify-end gap-6 text-[12px] mibi-tabular text-[#544D50]">
+                        <div className="flex flex-wrap justify-end gap-6 text-[13px] mibi-tabular text-[#4E4348]">
                           <span>Neto gravado: {formatARS(ped.baseImponible)}</span>
                           <span>IVA 21%: {formatARS(ped.iva21)}</span>
-                          <span className="font-medium text-[#1B1718]">
+                          <span className="font-semibold text-[#1B1718]">
                             Total final: {formatARS(ped.totalFacturado)}
                           </span>
                         </div>
@@ -342,48 +342,48 @@ export function MiCuentaView({
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 mibi-view-fade">
-          <div className="lg:col-span-5 rounded-[4px] border border-[#EBE4DD] bg-[#FAF6F0] p-6 space-y-4">
-            <p className="text-[11px] uppercase tracking-[0.08em] text-[#787073]">
+          <div className="lg:col-span-5 rounded-[12px] border border-[#E9C1D3] bg-[#FFF4F8] p-6 space-y-4">
+            <p className="text-[12px] font-semibold text-[#76686F]">
               Datos fiscales registrados
             </p>
             <div className="space-y-3 text-[13px]">
               <div>
-                <p className="text-[11px] text-[#787073]">Razón social</p>
-                <p className="text-[#1B1718]">{cliente.razonSocial}</p>
+                <p className="text-[11px] text-[#76686F]">Razón social</p>
+                <p className="font-semibold text-[#1B1718]">{cliente.razonSocial}</p>
               </div>
               <div>
-                <p className="text-[11px] text-[#787073]">CUIT</p>
-                <p className="text-[#1B1718] mibi-tabular">{cliente.cuit}</p>
+                <p className="text-[11px] text-[#76686F]">CUIT</p>
+                <p className="font-semibold text-[#1B1718] mibi-tabular">{cliente.cuit}</p>
               </div>
               <div>
-                <p className="text-[11px] text-[#787073]">Condición frente al IVA</p>
-                <p className="text-[#1B1718]">{cliente.condicionIva}</p>
+                <p className="text-[11px] text-[#76686F]">Condición frente al IVA</p>
+                <p className="font-semibold text-[#1B1718]">{cliente.condicionIva}</p>
               </div>
               <div>
-                <p className="text-[11px] text-[#787073]">Domicilio fiscal</p>
-                <p className="text-[#1B1718]">{cliente.domicilioFiscal}</p>
+                <p className="text-[11px] text-[#76686F]">Domicilio fiscal</p>
+                <p className="font-semibold text-[#1B1718]">{cliente.domicilioFiscal}</p>
               </div>
               <div>
-                <p className="text-[11px] text-[#787073]">Email de acceso</p>
-                <p className="text-[#1B1718]">{cliente.email}</p>
+                <p className="text-[11px] text-[#76686F]">Email de acceso</p>
+                <p className="font-semibold text-[#1B1718]">{cliente.email}</p>
               </div>
             </div>
-            <p className="pt-3 border-t border-[#EBE4DD] text-[11px] text-[#787073]">
+            <p className="pt-3 border-t border-[#F2DCE6] text-[12px] text-[#76686F]">
               Para modificar razón social o CUIT, contactate con tu asesor comercial Mibi.
             </p>
           </div>
 
           <form
             onSubmit={handleGuardarPerfil}
-            className="lg:col-span-7 rounded-[4px] border border-[#EBE4DD] bg-[#FFFEFC] p-6 space-y-5"
+            className="lg:col-span-7 rounded-[12px] border border-[#E9C1D3] bg-[#FFFDFE] p-6 space-y-5"
           >
-            <p className="text-[11px] uppercase tracking-[0.08em] text-[#787073]">
+            <p className="text-[12px] font-semibold text-[#76686F]">
               Contacto y entrega
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
                   WhatsApp comercial
                 </label>
                 <input
@@ -391,24 +391,24 @@ export function MiCuentaView({
                   required
                   value={whatsapp}
                   onChange={(e) => setWhatsapp(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] mibi-tabular focus:outline-none"
+                  className="w-full h-11 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[14px] text-[#1B1718] mibi-tabular focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
                   Transporte habitual
                 </label>
                 <input
                   type="text"
                   value={transporteHabitual}
                   onChange={(e) => setTransporteHabitual(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] focus:outline-none"
+                  className="w-full h-11 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[14px] text-[#1B1718] focus:outline-none"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
                   Domicilio de entrega
                 </label>
                 <input
@@ -416,12 +416,12 @@ export function MiCuentaView({
                   required
                   value={domicilioEntrega}
                   onChange={(e) => setDomicilioEntrega(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] focus:outline-none"
+                  className="w-full h-11 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[14px] text-[#1B1718] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
                   Localidad
                 </label>
                 <input
@@ -429,12 +429,12 @@ export function MiCuentaView({
                   required
                   value={localidad}
                   onChange={(e) => setLocalidad(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] focus:outline-none"
+                  className="w-full h-11 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[14px] text-[#1B1718] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
                   Provincia
                 </label>
                 <input
@@ -442,14 +442,14 @@ export function MiCuentaView({
                   required
                   value={provincia}
                   onChange={(e) => setProvincia(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] focus:outline-none"
+                  className="w-full h-11 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[14px] text-[#1B1718] focus:outline-none"
                 />
               </div>
             </div>
 
             {perfilFeedback && (
               <p
-                className={`p-3 rounded-[4px] border border-[#EBE4DD] text-[12px] ${
+                className={`p-3.5 rounded-[10px] border border-[#F2DCE6] text-[13px] ${
                   perfilFeedback.ok ? 'bg-[#F3FAF6] text-[#14532D]' : 'bg-[#FDF5F5] text-[#991B1B]'
                 }`}
               >
@@ -460,7 +460,7 @@ export function MiCuentaView({
             <button
               type="submit"
               disabled={savingPerfil}
-              className="mibi-btn-sweep h-11 px-7 rounded-[4px] text-[12px] uppercase tracking-[0.12em] font-normal"
+              className="mibi-btn-pink-sweep h-11 px-7 rounded-full text-[13px]"
             >
               <span>{savingPerfil ? 'Guardando...' : 'Guardar datos de entrega'}</span>
             </button>

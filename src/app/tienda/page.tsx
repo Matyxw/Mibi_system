@@ -18,7 +18,7 @@ export default async function TiendaCatalogoPage() {
 
   return (
     <TiendaShell cliente={cliente} config={config} catalogo={cliente ? catalogo : []}>
-      <Suspense fallback={<div className="p-8 text-[13px] text-[#544D50]">Cargando colección...</div>}>
+      <Suspense fallback={<div className="p-8 text-[14px] text-[#4E4348]">Cargando colección...</div>}>
         <CatalogoGrid
           catalogo={catalogo}
           cliente={cliente}

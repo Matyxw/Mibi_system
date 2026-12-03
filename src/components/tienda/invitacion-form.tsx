@@ -109,40 +109,50 @@ export function InvitacionForm({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FFFEFC] text-[#1B1718]">
-      <div className="h-[3px] w-full bg-[#F4B6CE] shrink-0" aria-hidden="true" />
+    <div className="min-h-screen flex flex-col bg-[#FFFDFE] text-[#1B1718]">
+      <div
+        className="h-[30px] w-full bg-[#F4B6CE] text-[#1B1718] px-4 sm:px-8 flex items-center justify-between text-[11px] font-semibold tracking-[0.02em] shrink-0"
+      >
+        <span>Mibi Mayorista · Verano 26/27 · Belgrano, Buenos Aires</span>
+        <span className="hidden sm:inline">Invitación privada para comercios</span>
+      </div>
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-2">
-        {/* Mitad izquierda fotográfica a sangre completa */}
-        <div className="hidden lg:block relative min-h-[calc(100vh-3px)] bg-[#FAF6F0] overflow-hidden">
-          <img
-            src="/tienda/productos/poncho-shark-60x60-6514-2.webp"
-            alt="Colección verano Mibi en la playa"
-            loading="eager"
-            fetchPriority="high"
-            className="mibi-hero-settle absolute inset-0 w-full h-full object-cover object-[50%_58%]"
-          />
+        {/* Mitad izquierda fotográfica con marco rubor #FCEBF2 */}
+        <div className="hidden lg:flex flex-col justify-between bg-[#FCEBF2] p-8 xl:p-12 border-r border-[#F2DCE6]">
+          <div className="relative flex-1 rounded-[18px] overflow-hidden bg-[#FFF4F8] border border-[#E9C1D3]">
+            <img
+              src="/tienda/productos/poncho-shark-60x60-6514-2.webp"
+              alt="Colección verano Mibi en la playa"
+              loading="eager"
+              fetchPriority="high"
+              className="mibi-hero-settle absolute inset-0 w-full h-full object-cover object-[50%_58%]"
+            />
+          </div>
+          <p className="mt-4 text-[12px] font-medium text-[#4E4348]">
+            Los diseños más seguros y más lindos para sus primeras experiencias en el agua.
+          </p>
         </div>
 
-        {/* Mitad derecha editorial solar */}
-        <div className="flex flex-col justify-between px-6 sm:px-12 lg:px-14 xl:px-20 py-6 lg:py-7 bg-[#FFFEFC]">
+        {/* Mitad derecha */}
+        <div className="flex flex-col justify-between px-6 sm:px-12 lg:px-14 xl:px-20 py-6 lg:py-8 bg-[#FFFDFE]">
           <div>
             <img src="/mibi-logo-pink.png" alt="Mibi" className="h-[22px] w-auto" />
           </div>
 
-          <div className="w-full max-w-[540px] mx-auto lg:mx-0 my-auto py-3">
+          <div className="w-full max-w-[540px] mx-auto lg:mx-0 my-auto py-4">
             {!valida ? (
               <div className="space-y-4">
-                <h1 className="mibi-serif text-[34px] font-light leading-[1.06] text-[#1B1718]">
+                <h1 className="mibi-display text-[36px] font-medium leading-[1.06] text-[#1B1718]">
                   Enlace no vigente
                 </h1>
-                <p className="text-[13px] font-normal text-[#544D50] leading-[1.6]">
+                <p className="text-[14px] font-normal text-[#4E4348] leading-[1.6]">
                   Este enlace privado de invitación fue renovado o desactivado. Solicitá el enlace
                   actual con nuestro equipo comercial o ingresá si ya tenés cuenta.
                 </p>
-                <div className="pt-4 flex flex-wrap items-center gap-6 text-[12px]">
+                <div className="pt-4 flex flex-wrap items-center gap-6 text-[13px]">
                   <Link
                     href="/tienda/ingresar"
-                    className="mibi-btn-sweep h-11 px-7 rounded-[4px] uppercase tracking-[0.12em] inline-flex items-center justify-center"
+                    className="mibi-btn-pink-sweep h-11 px-7 rounded-full inline-flex items-center justify-center"
                   >
                     <span>Ir al ingreso</span>
                   </Link>
@@ -150,7 +160,7 @@ export function InvitacionForm({
                     href={waUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[#1B1718] underline underline-offset-4 hover:text-[#544D50]"
+                    className="text-[#1B1718] font-semibold underline underline-offset-4 hover:text-[#4E4348]"
                   >
                     WhatsApp
                   </a>
@@ -158,17 +168,17 @@ export function InvitacionForm({
               </div>
             ) : pendienteAprobacion ? (
               <div className="space-y-4">
-                <h1 className="mibi-serif text-[34px] font-light leading-[1.06] text-[#1B1718]">
+                <h1 className="mibi-display text-[36px] font-medium leading-[1.06] text-[#1B1718]">
                   Solicitud registrada
                 </h1>
-                <p className="text-[13px] font-normal text-[#544D50] leading-[1.6]">
+                <p className="text-[14px] font-normal text-[#4E4348] leading-[1.6]">
                   Recibimos los datos comerciales de {nombreFantasia}. Nuestro equipo habilitará tu
                   acceso mayorista a la brevedad y te avisará por WhatsApp.
                 </p>
                 <div className="pt-2">
                   <Link
                     href="/tienda/ingresar"
-                    className="text-[12px] text-[#1B1718] underline underline-offset-4"
+                    className="text-[13px] font-semibold text-[#1B1718] underline underline-offset-4"
                   >
                     Ir al ingreso
                   </Link>
@@ -176,10 +186,10 @@ export function InvitacionForm({
               </div>
             ) : (
               <>
-                <h1 className="mibi-serif text-[34px] sm:text-[38px] font-light leading-[1.06] text-[#1B1718]">
+                <h1 className="mibi-display text-[34px] sm:text-[40px] font-medium leading-[1.06] text-[#1B1718]">
                   Alta de comercio
                 </h1>
-                <p className="mt-2 text-[13px] font-normal text-[#544D50] leading-[1.6]">
+                <p className="mt-2 text-[14px] font-normal text-[#4E4348] leading-[1.6]">
                   Portal exclusivo para comercios · Colección verano 26/27. Completá los datos
                   fiscales y de despacho para ingresar.
                 </p>
@@ -199,7 +209,7 @@ export function InvitacionForm({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Razón social *
                       </label>
                       <input
@@ -208,12 +218,12 @@ export function InvitacionForm({
                         value={razonSocial}
                         onChange={(e) => setRazonSocial(e.target.value)}
                         placeholder="Indumentaria Patagonia S.R.L."
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Nombre de fantasía *
                       </label>
                       <input
@@ -222,12 +232,12 @@ export function InvitacionForm({
                         value={nombreFantasia}
                         onChange={(e) => setNombreFantasia(e.target.value)}
                         placeholder="Pequeños Exploradores"
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         CUIT *
                       </label>
                       <input
@@ -237,7 +247,7 @@ export function InvitacionForm({
                         value={cuitRaw}
                         onChange={(e) => handleCuitChange(e.target.value)}
                         placeholder="30-71234567-9"
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] mibi-tabular focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] mibi-tabular focus:outline-none"
                       />
                       {cuitValido === false && (
                         <p className="mt-1 text-[11px] text-[#991B1B]">
@@ -250,13 +260,13 @@ export function InvitacionForm({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Condición IVA *
                       </label>
                       <select
                         value={condicionIva}
                         onChange={(e) => setCondicionIva(e.target.value as CondicionIvaCliente)}
-                        className="w-full h-10 px-3 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] focus:outline-none"
+                        className="w-full h-10 px-3 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] focus:outline-none"
                       >
                         <option value="RI">Responsable Inscripto</option>
                         <option value="MONOTRIBUTO">Monotributo</option>
@@ -266,7 +276,7 @@ export function InvitacionForm({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Email *
                       </label>
                       <input
@@ -276,12 +286,12 @@ export function InvitacionForm({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="compras@tucomercio.com.ar"
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Contraseña *
                       </label>
                       <div className="relative">
@@ -293,12 +303,12 @@ export function InvitacionForm({
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="Mínimo 8 caracteres"
-                          className="w-full h-10 pl-3.5 pr-16 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                          className="w-full h-10 pl-3.5 pr-16 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword((prev) => !prev)}
-                          className="absolute right-3 top-0 h-10 inline-flex items-center text-[11px] text-[#787073] hover:text-[#1B1718]"
+                          className="absolute right-3 top-0 h-10 inline-flex items-center text-[11px] font-medium text-[#76686F] hover:text-[#1B1718]"
                         >
                           {showPassword ? 'Ocultar' : 'Mostrar'}
                         </button>
@@ -306,7 +316,7 @@ export function InvitacionForm({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         WhatsApp *
                       </label>
                       <input
@@ -315,12 +325,12 @@ export function InvitacionForm({
                         value={whatsapp}
                         onChange={(e) => setWhatsapp(e.target.value)}
                         placeholder="11 5555-4444"
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] mibi-tabular focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] mibi-tabular focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Transporte habitual
                       </label>
                       <input
@@ -329,7 +339,7 @@ export function InvitacionForm({
                         value={transporteHabitual}
                         onChange={(e) => setTransporteHabitual(e.target.value)}
                         placeholder="Andreani, Vía Cargo..."
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
                       <datalist id="mibi-transportes-list">
                         {TRANSPORTES_SUGERIDOS.map((tr) => (
@@ -339,7 +349,7 @@ export function InvitacionForm({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Domicilio de entrega *
                       </label>
                       <input
@@ -348,12 +358,12 @@ export function InvitacionForm({
                         value={domicilioEntrega}
                         onChange={(e) => setDomicilioEntrega(e.target.value)}
                         placeholder="Calle, altura, piso / depósito"
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Domicilio fiscal (opcional)
                       </label>
                       <input
@@ -361,12 +371,12 @@ export function InvitacionForm({
                         value={domicilioFiscal}
                         onChange={(e) => setDomicilioFiscal(e.target.value)}
                         placeholder="Si difiere del de entrega"
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Localidad *
                       </label>
                       <input
@@ -375,12 +385,12 @@ export function InvitacionForm({
                         value={localidad}
                         onChange={(e) => setLocalidad(e.target.value)}
                         placeholder="Bariloche"
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] uppercase tracking-[0.08em] text-[#787073] mb-1">
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Provincia *
                       </label>
                       <input
@@ -389,7 +399,7 @@ export function InvitacionForm({
                         value={provincia}
                         onChange={(e) => setProvincia(e.target.value)}
                         placeholder="Río Negro"
-                        className="w-full h-10 px-3.5 rounded-[4px] bg-[#FFFEFC] border border-[#D9D0C9] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -397,7 +407,7 @@ export function InvitacionForm({
                   {errorMsg && (
                     <div
                       role="alert"
-                      className="p-3 rounded-[4px] bg-[#FDF5F5] border border-[#EBE4DD] text-[12px] text-[#991B1B]"
+                      className="p-3.5 rounded-[10px] bg-[#FDF5F5] border border-[#F2DCE6] text-[13px] text-[#991B1B]"
                     >
                       {errorMsg}
                     </div>
@@ -406,7 +416,7 @@ export function InvitacionForm({
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="mibi-btn-sweep w-full h-11 rounded-[4px] text-[12px] uppercase tracking-[0.12em] font-normal"
+                    className="mibi-btn-pink-sweep w-full h-12 rounded-full text-[13px] tracking-[0.04em]"
                   >
                     <span>{submitting ? 'Creando cuenta...' : 'Crear cuenta e ingresar'}</span>
                   </button>
@@ -415,11 +425,11 @@ export function InvitacionForm({
             )}
           </div>
 
-          <div className="pt-4 border-t border-[#EBE4DD] text-[12px] text-[#787073]">
+          <div className="pt-4 border-t border-[#F2DCE6] text-[13px] text-[#4E4348]">
             <span>¿Ya tenés cuenta? </span>
             <Link
               href="/tienda/ingresar"
-              className="text-[#1B1718] underline underline-offset-4 hover:text-[#544D50]"
+              className="text-[#1B1718] font-semibold underline underline-offset-4 hover:text-[#4E4348]"
             >
               Ingresar
             </Link>

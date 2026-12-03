@@ -532,8 +532,8 @@ export function TiendaShell({
   const showGlobalPrintBudget = pathname !== '/tienda/pedido-rapido' && groupedItems.length > 0;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FFFEFC] text-[#1B1718]">
-      {/* Barra de progreso ultra-fina de navegación solo si tarda > 100ms */}
+    <div className="min-h-screen flex flex-col bg-[#FFFDFE] text-[#1B1718]">
+      {/* Barra de progreso ultra-fina solo si una transición tarda > 100ms */}
       {navProgressVisible && (
         <div
           aria-hidden="true"
@@ -548,9 +548,22 @@ export function TiendaShell({
         </div>
       )}
 
-      {/* Header Solar con Trazo Superior Rosa MIBI (3px) y Logo Centrado */}
-      <header className="mibi-no-print sticky top-0 z-40 bg-[#FFFEFC] border-b border-[#EBE4DD]">
-        <div className="h-[3px] w-full bg-[#F4B6CE]" aria-hidden="true" />
+      {/* Banda Superior Rosa MIBI Fija (30px, sin marquee) + Header Sticky (56px) */}
+      <header className="mibi-no-print sticky top-0 z-40 bg-[#FFFDFE] border-b border-[#F2DCE6]">
+        <div className="h-[30px] w-full bg-[#F4B6CE] text-[#1B1718] px-4 sm:px-6 lg:px-10">
+          <div className="max-w-[1440px] mx-auto h-full flex items-center justify-between text-[11px] font-semibold tracking-[0.02em]">
+            <span className="truncate">
+              Mibi Mayorista · Verano 26/27 · Belgrano, Buenos Aires
+            </span>
+            <span className="hidden sm:inline shrink-0 mibi-tabular">
+              {cliente
+                ? descuentoCliente > 0
+                  ? `${cliente.nombreFantasia} · -${descuentoCliente}%`
+                  : `${cliente.nombreFantasia} · Precios netos más IVA`
+                : 'Precios netos más IVA'}
+            </span>
+          </div>
+        </div>
         <div className="max-w-[1440px] mx-auto w-full h-14 px-4 sm:px-6 lg:px-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center">
           {/* Columna izquierda */}
           <div className="justify-self-start flex items-center">
@@ -562,17 +575,17 @@ export function TiendaShell({
                       key={item.href}
                       href={item.href}
                       prefetch={true}
-                      className={`relative py-1 text-[12px] font-normal tracking-[0.01em] transition-colors duration-200 ${
+                      className={`relative py-1 text-[13px] tracking-[0.01em] transition-colors duration-200 ${
                         item.active
-                          ? 'text-[#1B1718]'
-                          : 'text-[#544D50] hover:text-[#1B1718]'
+                          ? 'font-semibold text-[#1B1718]'
+                          : 'font-medium text-[#4E4348] hover:text-[#1B1718]'
                       }`}
                     >
                       {item.label}
                       {item.active && (
                         <span
                           aria-hidden="true"
-                          className="absolute inset-x-0 -bottom-0.5 h-[2px] bg-[#F4B6CE]"
+                          className="absolute inset-x-0 -bottom-0.5 h-[2.5px] rounded-full bg-[#F4B6CE]"
                         />
                       )}
                     </Link>
@@ -583,13 +596,13 @@ export function TiendaShell({
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
                   aria-label="Abrir menú"
-                  className="lg:hidden min-h-[44px] flex items-center text-[12px] font-normal text-[#1B1718]"
+                  className="lg:hidden min-h-[44px] flex items-center text-[13px] font-semibold text-[#1B1718]"
                 >
                   Menú
                 </button>
               </>
             ) : (
-              <span className="text-[12px] font-normal text-[#544D50]">Portal mayorista</span>
+              <span className="text-[13px] font-medium text-[#4E4348]">Portal mayorista</span>
             )}
           </div>
 
@@ -604,7 +617,7 @@ export function TiendaShell({
               <img
                 src="/mibi-logo-pink.png"
                 alt="Mibi"
-                className="h-[20px] lg:h-[22px] w-auto block"
+                className="h-[22px] lg:h-[24px] w-auto block"
               />
             </Link>
           </div>
@@ -613,7 +626,7 @@ export function TiendaShell({
           <div className="justify-self-end flex items-center">
             {cliente ? (
               <>
-                <div className="hidden lg:flex items-center gap-6 text-[12px] font-normal">
+                <div className="hidden lg:flex items-center gap-5 text-[13px] font-medium">
                   <button
                     type="button"
                     onClick={() => {
@@ -623,7 +636,7 @@ export function TiendaShell({
                         window.setTimeout(() => searchInputRef.current?.focus(), 20);
                       }
                     }}
-                    className="text-[#544D50] hover:text-[#1B1718] transition-colors duration-200"
+                    className="text-[#4E4348] hover:text-[#1B1718] transition-colors duration-200"
                   >
                     {searchOpen ? 'Cerrar' : 'Buscar'}
                   </button>
@@ -631,12 +644,12 @@ export function TiendaShell({
                   <Link
                     href="/tienda/mi-cuenta"
                     prefetch={true}
-                    className="flex items-center text-[#1B1718] hover:text-[#544D50] transition-colors duration-200"
+                    className="flex items-center text-[#1B1718] hover:text-[#4E4348] transition-colors duration-200"
                     title={cliente.razonSocial}
                   >
-                    <span className="max-w-[170px] truncate">{cliente.nombreFantasia}</span>
+                    <span className="max-w-[165px] truncate">{cliente.nombreFantasia}</span>
                     {descuentoCliente > 0 && (
-                      <span className="text-[#787073] ml-1.5 mibi-tabular">
+                      <span className="text-[#76686F] ml-1.5 mibi-tabular">
                         -{descuentoCliente}%
                       </span>
                     )}
@@ -647,7 +660,7 @@ export function TiendaShell({
                     type="button"
                     onClick={(e) => cart.openDrawer(e.currentTarget)}
                     aria-label="Abrir bolsa mayorista"
-                    className={`rounded-[4px] px-2 py-1 text-[12px] font-normal mibi-tabular text-[#1B1718] hover:bg-[#FDF3F7] transition-colors duration-200 ${
+                    className={`rounded-full bg-[#F4B6CE] hover:bg-[#EC9FBD] px-4 py-1.5 text-[13px] font-semibold mibi-tabular text-[#1B1718] transition-colors duration-200 ${
                       bagPulseKey > 0 ? 'mibi-bag-pulse' : ''
                     }`}
                   >
@@ -655,7 +668,7 @@ export function TiendaShell({
                   </button>
                 </div>
 
-                <div className="flex lg:hidden items-center gap-3 text-[12px] font-normal">
+                <div className="flex lg:hidden items-center gap-2.5 text-[12px] font-semibold">
                   <button
                     type="button"
                     onClick={() => {
@@ -665,7 +678,7 @@ export function TiendaShell({
                         window.setTimeout(() => searchInputRef.current?.focus(), 20);
                       }
                     }}
-                    className="min-h-[44px] flex items-center text-[#1B1718]"
+                    className="min-h-[44px] px-1 flex items-center text-[#1B1718]"
                   >
                     {searchOpen ? 'Cerrar' : 'Buscar'}
                   </button>
@@ -674,7 +687,7 @@ export function TiendaShell({
                     type="button"
                     onClick={(e) => cart.openDrawer(e.currentTarget)}
                     aria-label="Abrir bolsa mayorista"
-                    className={`min-h-[44px] px-1.5 rounded-[4px] flex items-center mibi-tabular text-[#1B1718] ${
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#F4B6CE] hover:bg-[#EC9FBD] flex items-center mibi-tabular text-[#1B1718] font-semibold ${
                       bagPulseKey > 0 ? 'mibi-bag-pulse' : ''
                     }`}
                   >
@@ -687,7 +700,7 @@ export function TiendaShell({
                 href={waUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[12px] font-normal text-[#1B1718] underline underline-offset-4"
+                className="text-[13px] font-semibold text-[#1B1718] underline underline-offset-4"
               >
                 WhatsApp
               </a>
@@ -707,28 +720,28 @@ export function TiendaShell({
             role="dialog"
             aria-modal="true"
             aria-label="Menú principal"
-            className="mibi-drawer-left-slide w-full max-w-[320px] h-full bg-[#FFFEFC] border-r border-[#EBE4DD] flex flex-col justify-between p-6"
+            className="mibi-drawer-left-slide w-full max-w-[320px] h-full bg-[#FFFDFE] border-r border-[#F2DCE6] flex flex-col justify-between p-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div>
-              <div className="flex items-center justify-between pb-6 border-b border-[#EBE4DD]">
+              <div className="flex items-center justify-between pb-6 border-b border-[#F2DCE6]">
                 <img src="/mibi-logo-pink.png" alt="Mibi" className="h-5 w-auto block" />
                 <button
                   ref={mobileMenuCloseRef}
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="text-[12px] font-normal text-[#544D50] hover:text-[#1B1718]"
+                  className="text-[13px] font-medium text-[#4E4348] hover:text-[#1B1718]"
                 >
                   Cerrar
                 </button>
               </div>
 
-              <nav aria-label="Menú móvil" className="mt-2 divide-y divide-[#EBE4DD]">
+              <nav aria-label="Menú móvil" className="mt-2 divide-y divide-[#F2DCE6]">
                 <Link
                   href="/tienda"
                   prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="py-4 text-[14px] font-normal text-[#1B1718] block"
+                  className="py-4 text-[15px] font-medium text-[#1B1718] block"
                 >
                   Colección
                 </Link>
@@ -736,7 +749,7 @@ export function TiendaShell({
                   href="/tienda/pedido-rapido"
                   prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="py-4 text-[14px] font-normal text-[#1B1718] block"
+                  className="py-4 text-[15px] font-medium text-[#1B1718] block"
                 >
                   Pedido rápido
                 </Link>
@@ -744,22 +757,22 @@ export function TiendaShell({
                   href="/tienda/mi-cuenta"
                   prefetch={true}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="py-4 text-[14px] font-normal text-[#1B1718] block"
+                  className="py-4 text-[15px] font-medium text-[#1B1718] block"
                 >
                   Mis pedidos
                 </Link>
                 <Link
                   href="/tienda/mi-cuenta?tab=datos"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="py-4 text-[14px] font-normal text-[#1B1718] block"
+                  className="py-4 text-[15px] font-medium text-[#1B1718] block"
                 >
                   Datos comerciales
                 </Link>
               </nav>
             </div>
 
-            <div className="pt-6 border-t border-[#EBE4DD] space-y-2 text-[12px] font-normal text-[#544D50]">
-              <p className="text-[#1B1718]">{cliente.nombreFantasia}</p>
+            <div className="pt-6 border-t border-[#F2DCE6] space-y-2 text-[13px] font-normal text-[#4E4348]">
+              <p className="font-semibold text-[#1B1718]">{cliente.nombreFantasia}</p>
               {descuentoCliente > 0 && (
                 <p className="mibi-tabular">Bonificación -{descuentoCliente}%</p>
               )}
@@ -777,7 +790,7 @@ export function TiendaShell({
                 type="button"
                 onClick={handleSignOut}
                 disabled={signingOut}
-                className="pt-2 text-[#1B1718] underline underline-offset-4"
+                className="pt-2 font-semibold text-[#1B1718] underline underline-offset-4"
               >
                 {signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
               </button>
@@ -786,21 +799,21 @@ export function TiendaShell({
         </div>
       )}
 
-      {/* Buscador Inline Editorial */}
+      {/* Buscador Inline */}
       {searchOpen && cliente && (
         <>
           <div
-            className="mibi-no-print mibi-backdrop-fade fixed inset-0 top-[59px] z-30 bg-[#1B1718]/20"
+            className="mibi-no-print mibi-backdrop-fade fixed inset-0 top-[86px] z-30 bg-[#1B1718]/20"
             onClick={() => setSearchOpen(false)}
           />
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Buscador de colección"
-            className="mibi-no-print mibi-search-drop fixed inset-x-0 top-[59px] z-40 bg-[#FFFEFC] border-b border-[#1B1718]"
+            className="mibi-no-print mibi-search-drop fixed inset-x-0 top-[86px] z-40 bg-[#FFFDFE] border-b border-[#E9C1D3]"
           >
             <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-6">
-              <div className="flex items-center gap-4 border-b border-[#1B1718]">
+              <div className="flex items-center gap-4 border-b border-[#E9C1D3]">
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -808,7 +821,7 @@ export function TiendaShell({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
                   placeholder="Buscar por personaje, prenda, código o rubro..."
-                  className="w-full h-11 bg-transparent text-[14px] font-normal text-[#1B1718] placeholder:text-[#787073] focus:outline-none"
+                  className="w-full h-11 bg-transparent text-[15px] font-normal text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                 />
                 {searchQuery && (
                   <button
@@ -817,7 +830,7 @@ export function TiendaShell({
                       setSearchQuery('');
                       searchInputRef.current?.focus();
                     }}
-                    className="shrink-0 text-[12px] font-normal text-[#787073] hover:text-[#1B1718]"
+                    className="shrink-0 text-[12px] font-medium text-[#76686F] hover:text-[#1B1718]"
                   >
                     Limpiar
                   </button>
@@ -825,14 +838,14 @@ export function TiendaShell({
                 <button
                   type="button"
                   onClick={() => setSearchOpen(false)}
-                  className="shrink-0 text-[12px] font-normal text-[#1B1718] hover:text-[#544D50]"
+                  className="shrink-0 text-[12px] font-semibold text-[#1B1718] hover:text-[#4E4348]"
                 >
                   Cerrar
                 </button>
               </div>
 
               {!searchQuery.trim() ? (
-                <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px] text-[#787073]">
+                <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px] text-[#76686F]">
                   <span>Sugerencias:</span>
                   {SUGGESTED_SEARCHES.map((term) => (
                     <button
@@ -842,19 +855,19 @@ export function TiendaShell({
                         setSearchQuery(term);
                         searchInputRef.current?.focus();
                       }}
-                      className="rounded-[4px] px-2.5 py-1 bg-[#FAF6F0] text-[#1B1718] hover:bg-[#FDF3F7] transition-colors duration-200"
+                      className="rounded-full px-3 py-1 bg-[#FCEBF2] text-[#1B1718] font-medium hover:bg-[#F9D5E4] transition-colors duration-200"
                     >
                       {term}
                     </button>
                   ))}
                 </div>
               ) : searchResults.length === 0 ? (
-                <p className="mt-6 text-[13px] text-[#544D50]">
+                <p className="mt-6 text-[13px] text-[#4E4348]">
                   Sin coincidencias para &ldquo;{searchQuery}&rdquo;. Probá con otro personaje,
                   código o rubro.
                 </p>
               ) : (
-                <div className="max-h-[60vh] overflow-y-auto mt-4 divide-y divide-[#EBE4DD]">
+                <div className="max-h-[60vh] overflow-y-auto mt-4 divide-y divide-[#F2DCE6]">
                   {searchResults.map((prod, idx) => {
                     const variantesActivas = prod.variantes.filter((v) => v.activo);
                     const stockTotal = variantesActivas.reduce(
@@ -870,8 +883,8 @@ export function TiendaShell({
                       <div
                         key={prod.idGrupo}
                         onMouseEnter={() => prewarmProduct(prod.slug, thumbUrl, router.prefetch)}
-                        className={`py-3 px-2 rounded-[4px] flex items-center justify-between gap-4 transition-colors duration-150 ${
-                          active ? 'bg-[#FDF3F7]' : 'hover:bg-[#FDF3F7]/70'
+                        className={`py-3 px-3 rounded-[12px] flex items-center justify-between gap-4 transition-colors duration-150 ${
+                          active ? 'bg-[#FCEBF2]' : 'hover:bg-[#FFF4F8]'
                         }`}
                       >
                         <Link
@@ -884,7 +897,7 @@ export function TiendaShell({
                           }}
                           className="flex items-center gap-4 min-w-0 flex-1"
                         >
-                          <div className="w-[44px] h-[55px] rounded-[4px] bg-[#FAF6F0] shrink-0 overflow-hidden flex items-center justify-center">
+                          <div className="w-[46px] h-[58px] rounded-[12px] bg-[#FFF4F8] shrink-0 overflow-hidden flex items-center justify-center">
                             {thumbUrl ? (
                               <img
                                 src={thumbUrl}
@@ -892,28 +905,28 @@ export function TiendaShell({
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              <span className="mibi-serif text-[12px] text-[#787073]">Mibi</span>
+                              <span className="mibi-display text-[13px] text-[#76686F]">Mibi</span>
                             )}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-[13px] font-normal text-[#1B1718] truncate">
+                            <p className="text-[14px] font-semibold text-[#1B1718] truncate">
                               {prod.nombre}
                             </p>
-                            <p className="text-[11px] font-normal text-[#787073] mibi-tabular truncate">
+                            <p className="text-[12px] font-normal text-[#76686F] mibi-tabular truncate">
                               {codigos} · {labelRubro(prod.rubro)}
                             </p>
                           </div>
                         </Link>
 
-                        <div className="flex items-center gap-5 shrink-0">
-                          <span className="text-[13px] font-normal text-[#1B1718] mibi-tabular">
+                        <div className="flex items-center gap-4 shrink-0">
+                          <span className="text-[14px] font-semibold text-[#1B1718] mibi-tabular">
                             {formatARS(netCliente)}
                           </span>
                           <button
                             type="button"
                             disabled={stockTotal <= 0}
                             onClick={() => handleAddQuickCurveFromSearch(prod)}
-                            className="text-[11px] uppercase tracking-[0.06em] text-[#1B1718] underline underline-offset-4 hover:text-[#544D50] disabled:text-[#9E9599] disabled:no-underline disabled:cursor-not-allowed"
+                            className="rounded-full bg-[#F4B6CE] hover:bg-[#EC9FBD] px-3 py-1 text-[11px] font-semibold text-[#1B1718] disabled:bg-[#F2DCE6] disabled:text-[#76686F] disabled:cursor-not-allowed transition-colors"
                           >
                             + Curva
                           </button>
@@ -929,13 +942,13 @@ export function TiendaShell({
       )}
 
       {/* Contenido principal */}
-      <main className="flex-1 bg-[#FFFEFC]">{children}</main>
+      <main className="flex-1 bg-[#FFFDFE]">{children}</main>
 
-      {/* Notificación silenciosa al sumar artículos */}
+      {/* Notificación táctil al sumar artículos */}
       {cart.floatingNotice && cliente && !cart.drawerOpen && (
         <div
           key={cart.floatingNotice.key}
-          className="mibi-no-print mibi-toast-slide fixed bottom-5 right-5 z-40 rounded-[4px] bg-[#1B1718] text-white px-4 py-3 text-[12px] font-normal flex items-center gap-4"
+          className="mibi-no-print mibi-toast-slide fixed bottom-5 right-5 z-40 rounded-full bg-[#1B1718] text-white pl-5 pr-2 py-2 text-[13px] font-medium flex items-center gap-3"
         >
           <span className="mibi-tabular">{cart.floatingNotice.text}</span>
           <button
@@ -944,7 +957,7 @@ export function TiendaShell({
               cart.dismissFloatingNotice();
               cart.openDrawer();
             }}
-            className="underline underline-offset-4 text-[#F4B6CE] hover:text-white transition-colors duration-200"
+            className="rounded-full bg-[#F4B6CE] hover:bg-[#EC9FBD] text-[#1B1718] font-semibold px-3.5 py-1 text-[12px] transition-colors duration-200"
           >
             Ver bolsa
           </button>
@@ -956,7 +969,7 @@ export function TiendaShell({
         <div className="mibi-print-only max-w-[900px] mx-auto p-6 text-[#111111] bg-white">
           <div className="border-b border-[#111111] pb-4 mb-4 flex justify-between items-start">
             <div>
-              <h2 className="mibi-serif text-[24px] font-normal">Presupuesto Mayorista Mibi</h2>
+              <h2 className="mibi-display text-[24px] font-medium">Presupuesto Mayorista Mibi</h2>
               <p className="text-[12px]">
                 Comercio: {cliente.razonSocial} ({cliente.nombreFantasia}) · CUIT {cliente.cuit}
               </p>
@@ -997,7 +1010,7 @@ export function TiendaShell({
             )}
             <p>Base imponible: {formatARS(summary.baseImponible)}</p>
             <p>IVA 21%: {formatARS(summary.iva21)}</p>
-            <p className="text-[14px] font-medium">
+            <p className="text-[14px] font-semibold">
               Total final (Factura A): {formatARS(summary.totalFacturado)}
             </p>
           </div>
@@ -1015,12 +1028,12 @@ export function TiendaShell({
             role="dialog"
             aria-modal="true"
             aria-label="Bolsa mayorista"
-            className="mibi-drawer-slide ml-auto w-full max-w-[460px] h-full bg-[#FFFEFC] border-l border-[#EBE4DD] flex flex-col"
+            className="mibi-drawer-slide ml-auto w-full max-w-[460px] h-full bg-[#FFFDFE] border-l border-[#E9C1D3] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cabecera */}
-            <div className="px-6 py-5 border-b border-[#EBE4DD] flex items-center justify-between bg-[#FDF3F7]">
-              <h2 className="text-[13px] font-normal text-[#1B1718] mibi-tabular">
+            <div className="px-6 py-4 border-b border-[#E9C1D3] flex items-center justify-between bg-[#FCEBF2]">
+              <h2 className="mibi-display text-[20px] font-medium text-[#1B1718] mibi-tabular">
                 Bolsa ({summary.totalUnidades}{' '}
                 {summary.totalUnidades === 1 ? 'unidad' : 'unidades'})
               </h2>
@@ -1028,7 +1041,7 @@ export function TiendaShell({
                 ref={drawerCloseBtnRef}
                 type="button"
                 onClick={() => cart.closeDrawer()}
-                className="text-[12px] font-normal text-[#544D50] hover:text-[#1B1718]"
+                className="rounded-full px-3 py-1 text-[12px] font-semibold text-[#1B1718] hover:bg-[#F9D5E4] transition-colors"
               >
                 Cerrar
               </button>
@@ -1037,9 +1050,9 @@ export function TiendaShell({
             {/* Cuerpo scrolleable */}
             <div className="flex-1 overflow-y-auto px-6">
               {validacion && validacion.ajustesStock.length > 0 && (
-                <div className="my-4 p-4 rounded-[4px] bg-[#FDF5F5] border border-[#EBE4DD] text-[12px] text-[#1B1718] space-y-2">
-                  <p>Disponibilidad actualizada en depósito:</p>
-                  <ul className="space-y-0.5 text-[#544D50] mibi-tabular">
+                <div className="my-4 p-4 rounded-[12px] bg-[#FDF5F5] border border-[#F2DCE6] text-[12px] text-[#1B1718] space-y-2">
+                  <p className="font-semibold">Disponibilidad actualizada en depósito:</p>
+                  <ul className="space-y-0.5 text-[#4E4348] mibi-tabular">
                     {validacion.ajustesStock.map((aj) => (
                       <li key={aj.codigo}>
                         {aj.nombreProducto} ({aj.etiqueta}): pedido {aj.solicitado}, disponible{' '}
@@ -1050,7 +1063,7 @@ export function TiendaShell({
                   <button
                     type="button"
                     onClick={handleAjustarStock}
-                    className="text-[12px] text-[#1B1718] underline underline-offset-4"
+                    className="text-[12px] font-semibold text-[#1B1718] underline underline-offset-4"
                   >
                     Ajustar al stock disponible
                   </button>
@@ -1059,21 +1072,21 @@ export function TiendaShell({
 
               {groupedItems.length === 0 ? (
                 <div className="py-20 text-center space-y-3">
-                  <p className="text-[13px] font-normal text-[#544D50]">Tu bolsa está vacía.</p>
+                  <p className="text-[14px] font-normal text-[#4E4348]">Tu bolsa está vacía.</p>
                   <button
                     type="button"
                     onClick={() => cart.closeDrawer()}
-                    className="text-[12px] font-normal text-[#1B1718] underline underline-offset-4"
+                    className="rounded-full bg-[#FCEBF2] hover:bg-[#F4B6CE] px-5 py-2 text-[12px] font-semibold text-[#1B1718] transition-colors"
                   >
                     Explorar colección
                   </button>
                 </div>
               ) : (
                 <>
-                  <div className="divide-y divide-[#EBE4DD]">
+                  <div className="divide-y divide-[#F2DCE6]">
                     {groupedItems.map((group) => (
                       <div key={group.idGrupo} className="py-5 flex gap-4">
-                        <div className="w-[56px] h-[70px] rounded-[4px] bg-[#FAF6F0] shrink-0 overflow-hidden flex items-center justify-center">
+                        <div className="w-[56px] h-[70px] rounded-[12px] bg-[#FFF4F8] shrink-0 overflow-hidden flex items-center justify-center">
                           {group.img ? (
                             <img
                               src={group.img}
@@ -1081,7 +1094,7 @@ export function TiendaShell({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <span className="mibi-serif text-[13px] text-[#787073]">Mibi</span>
+                            <span className="mibi-display text-[13px] text-[#76686F]">Mibi</span>
                           )}
                         </div>
 
@@ -1091,21 +1104,21 @@ export function TiendaShell({
                               <Link
                                 href={`/tienda/producto/${group.slug}`}
                                 onClick={() => cart.closeDrawer()}
-                                className="text-[13px] font-normal text-[#1B1718] truncate hover:underline underline-offset-4"
+                                className="text-[14px] font-semibold text-[#1B1718] truncate hover:underline underline-offset-4"
                               >
                                 {group.nombre}
                               </Link>
                             ) : (
-                              <span className="text-[13px] font-normal text-[#1B1718] truncate">
+                              <span className="text-[14px] font-semibold text-[#1B1718] truncate">
                                 {group.nombre}
                               </span>
                             )}
-                            <span className="text-[13px] font-normal text-[#1B1718] mibi-tabular shrink-0">
+                            <span className="text-[14px] font-semibold text-[#1B1718] mibi-tabular shrink-0">
                               {formatARS(group.subtotalNeto)}
                             </span>
                           </div>
 
-                          <p className="text-[11px] text-[#787073] mibi-tabular mt-0.5">
+                          <p className="text-[12px] text-[#76686F] mibi-tabular mt-0.5">
                             {formatARS(group.precioUnitarioNeto)} c/u
                           </p>
 
@@ -1115,20 +1128,20 @@ export function TiendaShell({
                                 key={ln.codigo}
                                 className="flex items-center justify-between text-[12px]"
                               >
-                                <span className="text-[#544D50] mibi-tabular">
+                                <span className="text-[#4E4348] mibi-tabular">
                                   {ln.etiqueta} · {ln.codigo}
                                 </span>
 
-                                <div className="flex items-center">
+                                <div className="flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() => cart.setQty(ln.codigo, ln.cantidad - 1)}
                                     aria-label={`Restar ${ln.etiqueta}`}
-                                    className="w-7 h-7 rounded-[4px] flex items-center justify-center text-[#1B1718] hover:bg-[#FAF6F0]"
+                                    className="w-7 h-7 rounded-full flex items-center justify-center text-[#1B1718] bg-[#FFF4F8] hover:bg-[#FCEBF2]"
                                   >
                                     −
                                   </button>
-                                  <span className="w-7 text-center text-[12px] text-[#1B1718] mibi-tabular">
+                                  <span className="w-7 text-center text-[12px] font-semibold text-[#1B1718] mibi-tabular">
                                     {ln.cantidad}
                                   </span>
                                   <button
@@ -1143,7 +1156,7 @@ export function TiendaShell({
                                       )
                                     }
                                     aria-label={`Sumar ${ln.etiqueta}`}
-                                    className="w-7 h-7 rounded-[4px] flex items-center justify-center text-[#1B1718] hover:bg-[#FAF6F0] disabled:text-[#9E9599]"
+                                    className="w-7 h-7 rounded-full flex items-center justify-center text-[#1B1718] bg-[#FFF4F8] hover:bg-[#FCEBF2] disabled:text-[#9B8E94]"
                                   >
                                     +
                                   </button>
@@ -1152,12 +1165,12 @@ export function TiendaShell({
                             ))}
                           </div>
 
-                          <div className="mt-3 flex items-center gap-4 text-[11px] text-[#787073]">
+                          <div className="mt-3 flex items-center gap-4 text-[12px] text-[#76686F]">
                             <button
                               type="button"
                               onClick={() => handleDuplicateGroupCurve(group)}
                               aria-label={`Duplicar curva ${group.nombre}`}
-                              className="hover:text-[#1B1718] underline underline-offset-4"
+                              className="hover:text-[#1B1718] font-medium underline underline-offset-4"
                             >
                               ×2 curva
                             </button>
@@ -1165,7 +1178,7 @@ export function TiendaShell({
                               type="button"
                               onClick={() => handleRemoveGroup(group)}
                               aria-label={`Quitar ${group.nombre}`}
-                              className="hover:text-[#1B1718] underline underline-offset-4"
+                              className="hover:text-[#1B1718] font-medium underline underline-offset-4"
                             >
                               Quitar
                             </button>
@@ -1175,11 +1188,11 @@ export function TiendaShell({
                     ))}
                   </div>
 
-                  <div className="py-5 border-t border-[#EBE4DD] space-y-4">
+                  <div className="py-5 border-t border-[#F2DCE6] space-y-4">
                     <div>
                       <label
                         htmlFor="mibi-cart-obs"
-                        className="block text-[11px] uppercase tracking-[0.06em] text-[#787073] mb-1"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1.5"
                       >
                         Observaciones del pedido
                       </label>
@@ -1189,16 +1202,16 @@ export function TiendaShell({
                         value={cart.observaciones}
                         onChange={(e) => cart.setObservaciones(e.target.value)}
                         placeholder="Indicaciones para armado o transporte..."
-                        className="w-full py-2 bg-transparent border-b border-[#D9D0C9] focus:border-[#1B1718] text-[12px] text-[#1B1718] placeholder:text-[#787073] focus:outline-none resize-none"
+                        className="w-full px-3 py-2 rounded-[10px] bg-[#FFF4F8]/60 border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none resize-none"
                       />
                     </div>
 
-                    <div className="text-[11px]">
+                    <div className="text-[12px]">
                       {!confirmClearOpen ? (
                         <button
                           type="button"
                           onClick={() => setConfirmClearOpen(true)}
-                          className="text-[#787073] hover:text-[#1B1718] underline underline-offset-4"
+                          className="text-[#76686F] hover:text-[#1B1718] underline underline-offset-4"
                         >
                           Vaciar bolsa
                         </button>
@@ -1211,7 +1224,7 @@ export function TiendaShell({
                               cart.clearCart();
                               setConfirmClearOpen(false);
                             }}
-                            className="text-[#991B1B] underline underline-offset-4"
+                            className="text-[#991B1B] font-semibold underline underline-offset-4"
                           >
                             Sí, vaciar
                           </button>
@@ -1219,7 +1232,7 @@ export function TiendaShell({
                           <button
                             type="button"
                             onClick={() => setConfirmClearOpen(false)}
-                            className="text-[#544D50] underline underline-offset-4"
+                            className="text-[#4E4348] underline underline-offset-4"
                           >
                             Cancelar
                           </button>
@@ -1233,10 +1246,10 @@ export function TiendaShell({
 
             {/* Pie fijo */}
             {cart.items.length > 0 && (
-              <div className="px-6 py-5 border-t border-[#1B1718] bg-[#FFFEFC]">
+              <div className="px-6 py-5 border-t border-[#E9C1D3] bg-[#FFF4F8]">
                 <p
-                  className={`text-[11px] mibi-tabular mb-3 ${
-                    cumpleCompraMinima ? 'text-[#14532D]' : 'text-[#787073]'
+                  className={`text-[12px] font-medium mibi-tabular mb-3 ${
+                    cumpleCompraMinima ? 'text-[#14532D]' : 'text-[#4E4348]'
                   }`}
                 >
                   {cumpleCompraMinima
@@ -1246,13 +1259,13 @@ export function TiendaShell({
                       : `Compra mínima: faltan ${faltanteUnidades} unidades`}
                 </p>
 
-                <div className="space-y-1.5 text-[12px] font-normal mibi-tabular text-[#544D50]">
+                <div className="space-y-1.5 text-[13px] font-normal mibi-tabular text-[#4E4348]">
                   <div className="flex justify-between">
                     <span>Subtotal neto</span>
                     <span className="text-[#1B1718]">{formatARS(summary.subtotalNeto)}</span>
                   </div>
                   {summary.descuentoPorc > 0 && (
-                    <div className="flex justify-between text-[#14532D]">
+                    <div className="flex justify-between text-[#14532D] font-medium">
                       <span>Bonificación (-{summary.descuentoPorc}%)</span>
                       <span>-{formatARS(summary.montoDescuento)}</span>
                     </div>
@@ -1265,7 +1278,7 @@ export function TiendaShell({
                     <span>IVA 21%</span>
                     <span className="text-[#1B1718]">{formatARS(summary.iva21)}</span>
                   </div>
-                  <div className="pt-2.5 mt-2 border-t border-[#EBE4DD] flex justify-between text-[14px] font-medium text-[#1B1718]">
+                  <div className="pt-2.5 mt-2 border-t border-[#E9C1D3] flex justify-between text-[15px] font-semibold text-[#1B1718]">
                     <span>Total final (Factura A)</span>
                     <span>{formatARS(summary.totalFacturado)}</span>
                   </div>
@@ -1279,10 +1292,10 @@ export function TiendaShell({
                   <button
                     type="button"
                     onClick={() => setMetodoPago('QR_MODO')}
-                    className={`h-9 rounded-[4px] text-[11px] uppercase tracking-[0.06em] border transition-colors ${
+                    className={`h-9 rounded-full text-[12px] font-semibold border transition-colors ${
                       metodoPago === 'QR_MODO'
-                        ? 'bg-[#1B1718] text-white border-[#1B1718]'
-                        : 'bg-[#FFFEFC] text-[#544D50] border-[#EBE4DD] hover:border-[#1B1718]'
+                        ? 'bg-[#F4B6CE] text-[#1B1718] border-[#F4B6CE]'
+                        : 'bg-[#FFFDFE] text-[#4E4348] border-[#E9C1D3] hover:bg-[#FCEBF2]'
                     }`}
                   >
                     QR / MODO
@@ -1290,10 +1303,10 @@ export function TiendaShell({
                   <button
                     type="button"
                     onClick={() => setMetodoPago('TARJETA')}
-                    className={`h-9 rounded-[4px] text-[11px] uppercase tracking-[0.06em] border transition-colors ${
+                    className={`h-9 rounded-full text-[12px] font-semibold border transition-colors ${
                       metodoPago === 'TARJETA'
-                        ? 'bg-[#1B1718] text-white border-[#1B1718]'
-                        : 'bg-[#FFFEFC] text-[#544D50] border-[#EBE4DD] hover:border-[#1B1718]'
+                        ? 'bg-[#F4B6CE] text-[#1B1718] border-[#F4B6CE]'
+                        : 'bg-[#FFFDFE] text-[#4E4348] border-[#E9C1D3] hover:bg-[#FCEBF2]'
                     }`}
                   >
                     Tarjeta
@@ -1302,10 +1315,10 @@ export function TiendaShell({
                     <button
                       type="button"
                       onClick={() => setMetodoPago('CUENTA_CORRIENTE')}
-                      className={`h-9 rounded-[4px] text-[11px] uppercase tracking-[0.06em] border transition-colors ${
+                      className={`h-9 rounded-full text-[12px] font-semibold border transition-colors ${
                         metodoPago === 'CUENTA_CORRIENTE'
-                          ? 'bg-[#1B1718] text-white border-[#1B1718]'
-                          : 'bg-[#FFFEFC] text-[#544D50] border-[#EBE4DD] hover:border-[#1B1718]'
+                          ? 'bg-[#F4B6CE] text-[#1B1718] border-[#F4B6CE]'
+                          : 'bg-[#FFFDFE] text-[#4E4348] border-[#E9C1D3] hover:bg-[#FCEBF2]'
                       }`}
                     >
                       Cta. cte.
@@ -1314,13 +1327,13 @@ export function TiendaShell({
                 </div>
 
                 {tramosQrEstimados > 1 && (
-                  <p className="mt-2 text-[11px] text-[#787073] mibi-tabular">
+                  <p className="mt-2 text-[11px] text-[#76686F] mibi-tabular">
                     Se abonará en {tramosQrEstimados} tramos QR sucesivos en la pantalla de pago.
                   </p>
                 )}
 
                 {checkoutError && (
-                  <p className="mt-2 rounded-[4px] text-[12px] text-[#991B1B] bg-[#FDF5F5] border border-[#EBE4DD] px-3 py-2">
+                  <p className="mt-2 rounded-[10px] text-[12px] text-[#991B1B] bg-[#FDF5F5] border border-[#F2DCE6] px-3 py-2">
                     {checkoutError}
                   </p>
                 )}
@@ -1329,7 +1342,7 @@ export function TiendaShell({
                   type="button"
                   onClick={handleConfirmarPedido}
                   disabled={submittingCheckout || !cumpleCompraMinima}
-                  className="mibi-btn-sweep mt-4 w-full h-12 rounded-[4px] text-[12px] uppercase tracking-[0.12em] font-normal"
+                  className="mibi-btn-pink-sweep mt-4 w-full h-12 rounded-full text-[14px] tracking-[0.02em]"
                 >
                   <span>{submittingCheckout ? 'Procesando...' : 'Confirmar pedido'}</span>
                 </button>
@@ -1338,7 +1351,7 @@ export function TiendaShell({
                   <Link
                     href="/tienda/pedido-rapido?print=1"
                     onClick={() => cart.closeDrawer()}
-                    className="text-[11px] text-[#544D50] underline underline-offset-4 hover:text-[#1B1718]"
+                    className="text-[12px] font-medium text-[#4E4348] underline underline-offset-4 hover:text-[#1B1718]"
                   >
                     Imprimir presupuesto
                   </Link>
@@ -1349,12 +1362,12 @@ export function TiendaShell({
         </div>
       )}
 
-      {/* Footer Pleno en Rosa Original MIBI #F4B6CE */}
+      {/* Footer Pleno en Rosa Oficial MIBI #F4B6CE */}
       <footer className="mibi-no-print bg-[#F4B6CE] text-[#1B1718]">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-14 md:py-20">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-12 text-[12px] leading-[1.7] font-normal">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-14 md:py-16">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-12 text-[13px] leading-[1.7] font-normal">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.08em] text-[#1B1718]/75 mb-3">
+              <p className="text-[12px] font-semibold text-[#1B1718] mb-3">
                 Portal mayorista
               </p>
               <nav aria-label="Navegación pie de página" className="flex flex-col items-start gap-1">
@@ -1377,7 +1390,7 @@ export function TiendaShell({
             </div>
 
             <div>
-              <p className="text-[11px] uppercase tracking-[0.08em] text-[#1B1718]/75 mb-3">
+              <p className="text-[12px] font-semibold text-[#1B1718] mb-3">
                 Contacto comercial
               </p>
               <p>Ciudad de la Paz 2467, Belgrano, CABA</p>
@@ -1396,7 +1409,7 @@ export function TiendaShell({
             </div>
 
             <div>
-              <p className="text-[11px] uppercase tracking-[0.08em] text-[#1B1718]/75 mb-3">
+              <p className="text-[12px] font-semibold text-[#1B1718] mb-3">
                 Tu cuenta
               </p>
               {cliente ? (
@@ -1414,7 +1427,7 @@ export function TiendaShell({
                       type="button"
                       onClick={handleSignOut}
                       disabled={signingOut}
-                      className="underline underline-offset-4 hover:text-[#1B1718]/75"
+                      className="font-semibold underline underline-offset-4 hover:text-[#1B1718]/75"
                     >
                       {signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
                     </button>
@@ -1428,7 +1441,7 @@ export function TiendaShell({
 
           <div className="mt-12 pt-8 border-t border-[#1B1718]/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <img src="/mibi-logo-ink.png" alt="Mibi" className="h-[22px] w-auto block" />
-            <p className="text-[11px] text-[#1B1718]/80 mibi-tabular">
+            <p className="text-[12px] text-[#1B1718] mibi-tabular">
               © Mibi · Los diseños más seguros y más lindos · Buenos Aires.
             </p>
           </div>

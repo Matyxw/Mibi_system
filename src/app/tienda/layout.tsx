@@ -1,19 +1,18 @@
 import type { Metadata } from 'next';
-import { Fraunces, Hanken_Grotesk } from 'next/font/google';
+import { Fredoka, Nunito } from 'next/font/google';
 import './tienda.css';
 import { CartProvider } from '@/components/tienda/cart-context';
 
-const fraunces = Fraunces({
+const fredoka = Fredoka({
   subsets: ['latin'],
-  weight: ['300', '400', '500'],
-  style: ['normal', 'italic'],
-  variable: '--font-mibi-serif',
+  weight: ['400', '500', '600'],
+  variable: '--font-mibi-display',
   display: 'swap'
 });
 
-const hanken = Hanken_Grotesk({
+const nunito = Nunito({
   subsets: ['latin'],
-  weight: ['300', '400', '500'],
+  weight: ['400', '500', '600', '700'],
   variable: '--font-mibi-sans',
   display: 'swap'
 });
@@ -31,7 +30,7 @@ export const metadata: Metadata = {
 export default function TiendaLayout({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className={`${fraunces.variable} ${hanken.variable} mibi-store min-h-screen bg-[#FFFEFC] text-[#1B1718]`}
+      className={`${fredoka.variable} ${nunito.variable} mibi-store min-h-screen bg-[#FFFDFE] text-[#1B1718]`}
     >
       <CartProvider>{children}</CartProvider>
     </div>

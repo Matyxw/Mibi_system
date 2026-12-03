@@ -158,13 +158,13 @@ export function CheckoutView({
 
   return (
     <div className="max-w-[960px] mx-auto px-4 sm:px-6 lg:px-10 py-10 lg:py-14">
-      <div className="pb-6 border-b border-[#EBE4DD] flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
-        <h1 className="mibi-serif text-[30px] sm:text-[34px] font-light leading-[1.06] tracking-[-0.015em] text-[#1B1718] mibi-tabular">
+      <div className="pb-6 border-b border-[#F2DCE6] flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+        <h1 className="mibi-display text-[32px] sm:text-[38px] font-medium leading-[1.06] tracking-[-0.015em] text-[#1B1718] mibi-tabular">
           Pedido #{pedidoInicial.numeroPedido}
         </h1>
         <span
-          className={`text-[12px] font-normal ${
-            completado || esCuentaCorriente ? 'text-[#14532D]' : 'text-[#544D50]'
+          className={`text-[13px] font-semibold ${
+            completado || esCuentaCorriente ? 'text-[#14532D]' : 'text-[#4E4348]'
           }`}
         >
           {completado
@@ -180,13 +180,13 @@ export function CheckoutView({
         <div className="lg:col-span-7 space-y-6">
           {completado || esCuentaCorriente ? (
             <div className="space-y-6">
-              <div className="p-6 rounded-[4px] bg-[#F3FAF6] border border-[#EBE4DD] space-y-2 text-[13px] text-[#1B1718]">
-                <p>
+              <div className="p-6 rounded-[18px] bg-[#F3FAF6] border border-[#D4EBD9] space-y-2 text-[14px] text-[#1B1718]">
+                <p className="font-semibold">
                   {completado
                     ? 'Acreditamos tu pago correctamente y derivamos el pedido a depósito para armado.'
                     : 'Tu pedido quedó confirmado bajo cuenta corriente habilitada y pasó a armado.'}
                 </p>
-                <p className="text-[#544D50]">
+                <p className="text-[13px] text-[#4E4348]">
                   Podés consultar el avance del armado y la guía de despacho desde Mis pedidos.
                 </p>
               </div>
@@ -194,13 +194,13 @@ export function CheckoutView({
               <div className="flex flex-wrap gap-4 items-center">
                 <Link
                   href="/tienda/mi-cuenta"
-                  className="mibi-btn-sweep h-12 px-7 rounded-[4px] text-[12px] uppercase tracking-[0.12em] font-normal inline-flex items-center"
+                  className="mibi-btn-pink-sweep h-12 px-7 rounded-full text-[13px] inline-flex items-center"
                 >
                   <span>Ver en Mis pedidos</span>
                 </Link>
                 <Link
                   href="/tienda"
-                  className="text-[12px] text-[#1B1718] underline underline-offset-4 hover:text-[#544D50]"
+                  className="text-[13px] font-semibold text-[#1B1718] underline underline-offset-4 hover:text-[#4E4348]"
                 >
                   Volver a la colección
                 </Link>
@@ -209,12 +209,12 @@ export function CheckoutView({
           ) : pagoActivo ? (
             <div className="space-y-6">
               {todosPagos.length > 1 && (
-                <div className="border-b border-[#EBE4DD] pb-4 space-y-2 text-[12px] mibi-tabular">
-                  <p className="text-[#1B1718]">
+                <div className="border-b border-[#F2DCE6] pb-4 space-y-2 text-[13px] mibi-tabular">
+                  <p className="font-semibold text-[#1B1718]">
                     Tramo {pagoActivo.tramoNumero} de {pagoActivo.tramosTotales} ·{' '}
                     {formatARS(pagoActivo.monto)}
                   </p>
-                  <div className="divide-y divide-[#EBE4DD]">
+                  <div className="divide-y divide-[#F2DCE6]">
                     {todosPagos.map((tr) => {
                       const isDone = tr.estado === 'APROBADO';
                       const isActive = tr.id === pagoActivo.id;
@@ -223,10 +223,10 @@ export function CheckoutView({
                           key={tr.id}
                           className={`py-2 flex items-center justify-between ${
                             isDone
-                              ? 'text-[#14532D]'
+                              ? 'text-[#14532D] font-medium'
                               : isActive
-                                ? 'text-[#1B1718]'
-                                : 'text-[#787073]'
+                                ? 'text-[#1B1718] font-semibold'
+                                : 'text-[#76686F]'
                           }`}
                         >
                           <span>
@@ -244,16 +244,16 @@ export function CheckoutView({
 
               {pagoActivo.metodo === 'QR_MODO' ? (
                 <div className="flex flex-col sm:flex-row gap-8 items-start">
-                  {/* Contenedor QR sobre blanco puro y corte recto */}
+                  {/* Contenedor QR sobre blanco puro y corte recto (nunca alterar uqr) */}
                   <div className="bg-white border border-[#1B1718] p-5 shrink-0 rounded-none">
                     {pagoActivo.estado === 'EXPIRADO' ? (
                       <div className="w-52 h-52 flex flex-col items-center justify-center text-center space-y-3">
-                        <p className="text-[12px] text-[#991B1B]">Este QR venció.</p>
+                        <p className="text-[13px] text-[#991B1B]">Este QR venció.</p>
                         <button
                           type="button"
                           disabled={actionBusy}
                           onClick={handleRegenerarQr}
-                          className="mibi-btn-sweep h-10 px-5 rounded-[4px] text-[11px] uppercase tracking-[0.1em]"
+                          className="mibi-btn-pink-sweep h-10 px-5 rounded-full text-[12px]"
                         >
                           <span>Generar nuevo QR</span>
                         </button>
@@ -265,7 +265,7 @@ export function CheckoutView({
                         className="w-52 h-52 bg-white block rounded-none"
                       />
                     ) : (
-                      <div className="w-52 h-52 flex items-center justify-center text-[12px] text-[#787073]">
+                      <div className="w-52 h-52 flex items-center justify-center text-[12px] text-[#76686F]">
                         Preparando QR...
                       </div>
                     )}
@@ -273,21 +273,21 @@ export function CheckoutView({
 
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[11px] uppercase tracking-[0.08em] text-[#787073]">
+                      <p className="text-[12px] font-semibold text-[#76686F]">
                         Importe a abonar
                       </p>
-                      <p className="text-[24px] font-normal text-[#1B1718] mibi-tabular mt-1">
+                      <p className="text-[26px] font-semibold text-[#1B1718] mibi-tabular mt-1">
                         {formatARS(pagoActivo.monto)}
                       </p>
                     </div>
 
                     {pagoActivo.expiraAt && pagoActivo.estado === 'PENDIENTE' && (
-                      <p className="text-[12px] text-[#544D50] mibi-tabular">
+                      <p className="text-[13px] font-medium text-[#4E4348] mibi-tabular">
                         Vence en {formatCountdown(msRestantes)}
                       </p>
                     )}
 
-                    <p className="text-[13px] text-[#544D50] leading-[1.6]">
+                    <p className="text-[13px] text-[#4E4348] leading-[1.6]">
                       Escaneá el QR desde tu app bancaria o MODO. La acreditación se refleja
                       automáticamente en esta página.
                     </p>
@@ -295,7 +295,7 @@ export function CheckoutView({
                     {pagoActivo.deepLink && pagoActivo.estado === 'PENDIENTE' && (
                       <a
                         href={pagoActivo.deepLink}
-                        className="inline-flex items-center justify-center h-11 px-6 rounded-[4px] border border-[#1B1718] bg-[#FFFEFC] text-[11px] uppercase tracking-[0.1em] text-[#1B1718] hover:bg-[#FAF6F0] transition-colors"
+                        className="inline-flex items-center justify-center h-11 px-6 rounded-full border border-[#E9C1D3] bg-[#FCEBF2] text-[13px] font-semibold text-[#1B1718] hover:bg-[#F4B6CE] transition-colors"
                       >
                         Abrir app bancaria / MODO
                       </a>
@@ -303,17 +303,17 @@ export function CheckoutView({
                   </div>
                 </div>
               ) : (
-                <div className="p-6 rounded-[4px] border border-[#EBE4DD] bg-[#FAF6F0] space-y-4">
-                  <p className="text-[14px] text-[#1B1718] mibi-tabular">
+                <div className="p-6 rounded-[18px] border border-[#E9C1D3] bg-[#FFF4F8] space-y-4">
+                  <p className="text-[15px] font-semibold text-[#1B1718] mibi-tabular">
                     Pago con tarjeta en 1 cuota ({formatARS(pagoActivo.monto)})
                   </p>
-                  <p className="text-[13px] text-[#544D50]">
+                  <p className="text-[13px] text-[#4E4348]">
                     Tu mercadería está reservada. Continuá en la pasarela para finalizar el pago.
                   </p>
                   {pagoActivo.checkoutUrl && (
                     <a
                       href={pagoActivo.checkoutUrl}
-                      className="mibi-btn-sweep inline-flex items-center justify-center h-11 px-7 rounded-[4px] text-[12px] uppercase tracking-[0.12em]"
+                      className="mibi-btn-pink-sweep inline-flex items-center justify-center h-11 px-7 rounded-full text-[13px]"
                     >
                       <span>Ir a pagar con tarjeta</span>
                     </a>
@@ -322,16 +322,16 @@ export function CheckoutView({
               )}
 
               {errorMsg && (
-                <p className="rounded-[4px] text-[12px] text-[#991B1B] bg-[#FDF5F5] border border-[#EBE4DD] px-3.5 py-2.5">
+                <p className="rounded-[10px] text-[13px] text-[#991B1B] bg-[#FDF5F5] border border-[#F2DCE6] px-3.5 py-2.5">
                   {errorMsg}
                 </p>
               )}
 
-              <div className="pt-4 border-t border-[#EBE4DD] flex flex-wrap items-center justify-between gap-4 text-[12px]">
+              <div className="pt-4 border-t border-[#F2DCE6] flex flex-wrap items-center justify-between gap-4 text-[13px]">
                 <button
                   type="button"
                   onClick={() => void consultarEstado(pagoActivo.id)}
-                  className="text-[#1B1718] underline underline-offset-4 hover:text-[#544D50]"
+                  className="font-semibold text-[#1B1718] underline underline-offset-4 hover:text-[#4E4348]"
                 >
                   Actualizar estado
                 </button>
@@ -343,7 +343,7 @@ export function CheckoutView({
                       type="button"
                       disabled={actionBusy}
                       onClick={handleSimularPago}
-                      className="px-4 py-2 rounded-[4px] border border-[#14532D] bg-[#F3FAF6] text-[#14532D] text-[11px]"
+                      className="px-4 py-2 rounded-full border border-[#14532D] bg-[#F3FAF6] text-[#14532D] text-[12px] font-semibold"
                     >
                       {actionBusy ? 'Procesando...' : 'Simular acreditación (entorno local)'}
                     </button>
@@ -351,33 +351,33 @@ export function CheckoutView({
               </div>
             </div>
           ) : (
-            <p className="text-[13px] text-[#544D50]">
+            <p className="text-[14px] text-[#4E4348]">
               No hay tramos pendientes para este pedido. Verificá el estado en Mis pedidos.
             </p>
           )}
         </div>
 
         {/* Resumen */}
-        <aside className="lg:col-span-5 rounded-[4px] border border-[#EBE4DD] bg-[#FAF6F0] p-6 space-y-5">
-          <p className="text-[11px] uppercase tracking-[0.08em] text-[#787073]">
+        <aside className="lg:col-span-5 rounded-[18px] border border-[#E9C1D3] bg-[#FFF4F8] p-6 space-y-5">
+          <p className="text-[12px] font-semibold text-[#76686F]">
             Resumen del pedido
           </p>
 
-          <div className="rounded-[4px] bg-[#FFFEFC] border border-[#EBE4DD] divide-y divide-[#EBE4DD] px-4">
+          <div className="rounded-[12px] bg-[#FFFDFE] border border-[#F2DCE6] divide-y divide-[#F2DCE6] px-4">
             {pedidoInicial.lineas.map((l) => (
-              <div key={l.idLinea} className="py-3 flex justify-between gap-3 text-[12px]">
+              <div key={l.idLinea} className="py-3 flex justify-between gap-3 text-[13px]">
                 <div className="min-w-0">
-                  <p className="text-[#1B1718] truncate">{l.nombreProducto}</p>
-                  <p className="text-[11px] text-[#787073] mibi-tabular">{l.cantidadTotal} u.</p>
+                  <p className="font-semibold text-[#1B1718] truncate">{l.nombreProducto}</p>
+                  <p className="text-[12px] text-[#76686F] mibi-tabular">{l.cantidadTotal} u.</p>
                 </div>
-                <span className="text-[#1B1718] mibi-tabular shrink-0">
+                <span className="font-semibold text-[#1B1718] mibi-tabular shrink-0">
                   {formatARS(l.precioUnitarioNeto * l.cantidadTotal)}
                 </span>
               </div>
             ))}
           </div>
 
-          <div className="space-y-1.5 text-[12px] mibi-tabular text-[#544D50]">
+          <div className="space-y-1.5 text-[13px] mibi-tabular text-[#4E4348]">
             <div className="flex justify-between">
               <span>Neto gravado</span>
               <span className="text-[#1B1718]">{formatARS(pedidoInicial.baseImponible)}</span>
@@ -386,21 +386,21 @@ export function CheckoutView({
               <span>IVA 21%</span>
               <span className="text-[#1B1718]">{formatARS(pedidoInicial.iva21)}</span>
             </div>
-            <div className="flex justify-between font-medium text-[#1B1718] pt-2 border-t border-[#EBE4DD] text-[14px]">
+            <div className="flex justify-between font-semibold text-[#1B1718] pt-2 border-t border-[#E9C1D3] text-[15px]">
               <span>Total facturado</span>
               <span>{formatARS(pedidoEstado.totalFacturado)}</span>
             </div>
-            <div className="flex justify-between text-[#14532D] pt-1">
+            <div className="flex justify-between text-[#14532D] font-medium pt-1">
               <span>Abonado</span>
               <span>{formatARS(pedidoEstado.montoAbonado)}</span>
             </div>
-            <div className="flex justify-between text-[#1B1718]">
+            <div className="flex justify-between font-semibold text-[#1B1718]">
               <span>Saldo pendiente</span>
               <span>{formatARS(pedidoEstado.saldoPendiente)}</span>
             </div>
           </div>
 
-          <p className="pt-3 border-t border-[#EBE4DD] text-[11px] text-[#787073] leading-[1.5]">
+          <p className="pt-3 border-t border-[#E9C1D3] text-[12px] text-[#76686F] leading-[1.5]">
             El stock de tus talles queda reservado para este pedido durante el plazo de
             acreditación.
           </p>

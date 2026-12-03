@@ -8,11 +8,53 @@ export interface MundoMibiInfo {
 }
 
 export interface MundoCatalogoResumen {
+  id: string;
+  nombre: string;
   mundo: MundoMibiInfo;
+  cantidadTotal: number;
   cantidad: number;
   rubrosCount: number;
+  rubrosPresentes: string[];
+  heroFotoUrl: string;
   imagenUrl: string;
+  piezasMuestra: ProductoTiendaDTO[];
+  resumenCorto: string;
 }
+
+const RUBRO_NOMBRE_MAP: Record<string, string> = {
+  CH: 'Chalecos',
+  FLOTA: 'Flotadores',
+  PAÑA: 'Pañales de Agua',
+  ZAPA: 'Zapatillas',
+  MOCHI: 'Mochilas',
+  PONCHOS: 'Ponchos',
+  TOALLAS: 'Toallas',
+  ANTI: 'Antiparras',
+  MASCA: 'Máscaras',
+  INFLA: 'Inflables',
+  PILUSOS: 'Pilusos',
+  GORRAS: 'Gorras',
+  PELELAS: 'Pelelas'
+};
+
+export const etiquetaRubroMibi = (rubroRaw: string): string => {
+  const key = rubroRaw.trim().toUpperCase();
+  return RUBRO_NOMBRE_MAP[key] ?? rubroRaw;
+};
+
+const MUNDO_HERO_FOTOS: Record<string, string> = {
+  shark: '/tienda/productos/chaleco-shark-flotacion-retirable-6504-6505-3.webp',
+  margarita: '/tienda/productos/chaleco-margarita-flotacion-retirable-6541-6569-3.webp',
+  bug: '/tienda/productos/chaleco-bug-flotacion-retirable-6540-6568-4.webp',
+  'crabby-cool': '/tienda/productos/chaleco-crabby-cool-flotacion-retirable-6545-4.webp',
+  'lila-splash': '/tienda/productos/chaleco-lila-splash-flotacion-retirable-6543-4.webp',
+  bubble: '/tienda/productos/poncho-bubble-60x60-6518-6519-2.webp',
+  dino: '/tienda/productos/flotador-dino-hug-6607-2.webp',
+  coco: '/tienda/productos/chaleco-coco-flotacion-retirable-6562-6563-1.webp',
+  rabb: '/tienda/productos/chaleco-rabb-flotacion-retirable-6564-6565-1.webp',
+  lovely: '/tienda/productos/chaleco-lovely-flotacion-retirable-6566-6567-1.webp',
+  monster: '/tienda/productos/chaleco-monster-placa-completa-3-a-6-anos-6502-6503-1.webp'
+};
 
 export interface EspecificacionTecnicaItem {
   etiqueta: string;
@@ -175,16 +217,89 @@ export const obtenerMundosDestacados = (
     entry.rubros.add(prod.rubro.toUpperCase());
   }
 
+  const prioridadRubros = [
+    'CH',
+    'PAÑA',
+    'ZAPA',
+    'PONCHOS',
+    'TOALLAS',
+    'MOCHI',
+    'FLOTA',
+    'ANTI',
+    'MASCA',
+    'INFLA',
+    'PILUSOS',
+    'GORRAS',
+    'PELELAS'
+  ];
+
+  const orderRubro = (rubroRaw: string): number => {
+    const idx = prioridadRubros.indexOf(rubroRaw.trim().toUpperCase());
+    return idx === -1 ? 99 : idx;
+  };
+
   return Array.from(mapa.values())
     .filter((entry) => entry.productos.length >= minArticulos && entry.rubros.size >= 2)
+    .sort((a, b) => b.productos.length - a.productos.length || b.rubros.size - a.rubros.size)
     .map((entry) => {
+      const ordenados = [...entry.productos].sort(
+        (a, b) => orderRubro(a.rubro) - orderRubro(b.rubro) || a.ordenVisual - b.ordenVisual
+      );
+      const piezasMuestra: ProductoTiendaDTO[] = [];
+      const vistos = new Set<string>();
+      for (const prod of ordenados) {
+        const key = prod.rubro.trim().toUpperCase();
+        if (vistos.has(key)) continue;
+        vistos.add(key);
+        piezasMuestra.push(prod);
+        if (piezasMuestra.length >= 4) break;
+      }
+      if (piezasMuestra.length < 4) {
+        for (const prod of ordenados) {
+          if (piezasMuestra.some((p) => p.idGrupo === prod.idGrupo)) continue;
+          piezasMuestra.push(prod);
+          if (piezasMuestra.length >= 4) break;
+        }
+      }
+
+      const rubrosOrdenados = Array.from(entry.rubros).sort((a, b) => orderRubro(a) - orderRubro(b));
+      const rubrosPresentes = rubrosOrdenados.map((r) => etiquetaRubroMibi(r));
+
+      const partesMaterial: string[] = [];
+      if (entry.rubros.has('CH') || entry.rubros.has('PAÑA') || entry.rubros.has('ZAPA')) {
+        partesMaterial.push('Neoprene con filtro UV UPF 50+');
+      }
+      if (entry.rubros.has('PONCHOS') || entry.rubros.has('TOALLAS')) {
+        partesMaterial.push('microfibra extra absorbente de secado rápido');
+      }
+      if (entry.rubros.has('MOCHI')) {
+        partesMaterial.push('red drenante para playa y colonia');
+      }
+      if (entry.rubros.has('ANTI') || entry.rubros.has('MASCA')) {
+        partesMaterial.push('lentes con ajuste de silicona Kids');
+      }
+      const resumenCorto =
+        partesMaterial.length > 0
+          ? `${partesMaterial.join(', ')} con estampa ${entry.mundo.nombre} coordinada.`
+          : entry.mundo.tagline;
+
       const ch = entry.productos.find((p) => p.rubro.toUpperCase() === 'CH' && p.imagenes[0]?.url);
       const anyImg = entry.productos.find((p) => Boolean(p.imagenes[0]?.url));
+      const fallbackUrl = ch?.imagenes[0]?.url ?? anyImg?.imagenes[0]?.url ?? '';
+      const heroFotoUrl = MUNDO_HERO_FOTOS[entry.mundo.id] ?? fallbackUrl;
+
       return {
+        id: entry.mundo.id,
+        nombre: entry.mundo.nombre,
         mundo: entry.mundo,
+        cantidadTotal: entry.productos.length,
         cantidad: entry.productos.length,
         rubrosCount: entry.rubros.size,
-        imagenUrl: ch?.imagenes[0]?.url ?? anyImg?.imagenes[0]?.url ?? ''
+        rubrosPresentes,
+        heroFotoUrl,
+        imagenUrl: heroFotoUrl,
+        piezasMuestra,
+        resumenCorto
       };
     });
 };
