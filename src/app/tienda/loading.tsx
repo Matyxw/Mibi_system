@@ -5,20 +5,20 @@ export default function TiendaLoading() {
       aria-busy="true"
       aria-label="Cargando colección Mibi"
     >
-      <div className="h-[30px] w-full bg-[#F4B6CE]" />
-      <div className="h-14 border-b border-[#F2DCE6] bg-[#FFFDFE] px-6 lg:px-10 flex items-center justify-between">
+      <div className="h-[3px] w-full bg-[#F4B6CE]" />
+      <div className="h-[57px] border-b border-[#F2DCE6] bg-[#FFFDFE] px-6 lg:px-10 flex items-center justify-between">
         <div className="h-3.5 w-40 rounded-full bg-[#FCEBF2]" />
         <div className="h-5 w-16 rounded-full bg-[#FCEBF2]" />
         <div className="h-7 w-24 rounded-full bg-[#F4B6CE]" />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-0 w-full">
-        <div className="h-[56vh] min-h-[380px] max-h-[520px] md:h-[72vh] md:min-h-[500px] md:max-h-[760px] bg-[#FFF4F8]" />
-        <div className="hidden md:block md:h-[72vh] md:min-h-[500px] md:max-h-[760px] bg-[#FCEBF2]" />
+        <div className="h-[52vh] min-h-[340px] max-h-[460px] md:h-[56vh] md:min-h-[400px] md:max-h-[520px] bg-[#FFF4F8]" />
+        <div className="hidden md:block md:h-[56vh] md:min-h-[400px] md:max-h-[520px] bg-[#FCEBF2]" />
       </div>
 
       <div className="bg-[#F4B6CE]">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-9 md:py-12 flex flex-col md:flex-row md:items-end md:justify-between gap-6">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-8 md:py-10 flex flex-col md:flex-row md:items-end md:justify-between gap-6">
           <div className="h-12 w-72 rounded-[12px] bg-[#FFF4F8]/60" />
           <div className="h-10 w-64 rounded-full bg-[#FFF4F8]/60" />
         </div>

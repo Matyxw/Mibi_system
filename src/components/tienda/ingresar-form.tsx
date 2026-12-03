@@ -47,12 +47,7 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FFFDFE] text-[#1B1718]">
-      <div
-        className="h-[30px] w-full bg-[#F4B6CE] text-[#1B1718] px-4 sm:px-8 flex items-center justify-between text-[11px] font-semibold tracking-[0.02em] shrink-0"
-      >
-        <span>Mibi Mayorista · Verano 26/27 · Belgrano, Buenos Aires</span>
-        <span className="hidden sm:inline">Acceso exclusivo para comercios</span>
-      </div>
+      <div className="h-[3px] w-full bg-[#F4B6CE] shrink-0" aria-hidden="true" />
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-2">
         {/* Mitad izquierda fotográfica con marco rubor #FCEBF2 */}
         <div className="hidden lg:flex flex-col justify-between bg-[#FCEBF2] p-8 xl:p-12 border-r border-[#F2DCE6]">

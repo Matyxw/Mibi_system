@@ -55,8 +55,35 @@ export const labelRubro = (rubro: string): string => {
   return RUBRO_ETIQUETAS[up] ?? up;
 };
 
+export const REMOVED_PLACEHOLDER_URLS: ReadonlySet<string> = new Set([
+  '/tienda/productos/mochila-de-arena-margarita-6591-4.webp',
+  '/tienda/productos/pilusos-gabardina-6526-4.webp'
+]);
+
+export const filtrarImagenesValidas = <T extends { url: string }>(
+  imagenes: ReadonlyArray<T>
+): T[] => imagenes.filter((img) => Boolean(img.url) && !REMOVED_PLACEHOLDER_URLS.has(img.url));
+
+export const calcularPrecioNetoCliente = (precioNeto: number, descuentoPorc: number): number => {
+  if (descuentoPorc <= 0) return precioNeto;
+  const baseCents = toCents(precioNeto);
+  const descCents = multiplyPercentCents(baseCents, descuentoPorc);
+  return fromCents(baseCents - descCents);
+};
+
 const prewarmedSlugs = new Set<string>();
 const prewarmedImages = new Set<string>();
+
+export const preloadImagesInBackground = (urls: ReadonlyArray<string>): void => {
+  if (typeof window === 'undefined') return;
+  for (const url of urls) {
+    if (!url || prewarmedImages.has(url)) continue;
+    prewarmedImages.add(url);
+    const img = new window.Image();
+    img.decoding = 'async';
+    img.src = url;
+  }
+};
 
 export const prewarmProduct = (
   slug: string,

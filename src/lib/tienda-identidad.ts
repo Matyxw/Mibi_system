@@ -1,3 +1,4 @@
+import { filtrarImagenesValidas } from '@/lib/tienda-client';
 import type { ProductoTiendaDTO } from '@/lib/types';
 
 export interface MundoMibiInfo {
@@ -246,9 +247,14 @@ export const obtenerMundosDestacados = (
       const ordenados = [...entry.productos].sort(
         (a, b) => orderRubro(a.rubro) - orderRubro(b.rubro) || a.ordenVisual - b.ordenVisual
       );
+      const conImagenValida = ordenados.map((prod) => ({
+        ...prod,
+        imagenes: filtrarImagenesValidas(prod.imagenes)
+      }));
       const piezasMuestra: ProductoTiendaDTO[] = [];
       const vistos = new Set<string>();
-      for (const prod of ordenados) {
+      for (const prod of conImagenValida) {
+        if (prod.imagenes.length === 0) continue;
         const key = prod.rubro.trim().toUpperCase();
         if (vistos.has(key)) continue;
         vistos.add(key);
@@ -256,7 +262,7 @@ export const obtenerMundosDestacados = (
         if (piezasMuestra.length >= 4) break;
       }
       if (piezasMuestra.length < 4) {
-        for (const prod of ordenados) {
+        for (const prod of conImagenValida) {
           if (piezasMuestra.some((p) => p.idGrupo === prod.idGrupo)) continue;
           piezasMuestra.push(prod);
           if (piezasMuestra.length >= 4) break;
@@ -284,8 +290,8 @@ export const obtenerMundosDestacados = (
           ? `${partesMaterial.join(', ')} con estampa ${entry.mundo.nombre} coordinada.`
           : entry.mundo.tagline;
 
-      const ch = entry.productos.find((p) => p.rubro.toUpperCase() === 'CH' && p.imagenes[0]?.url);
-      const anyImg = entry.productos.find((p) => Boolean(p.imagenes[0]?.url));
+      const ch = conImagenValida.find((p) => p.rubro.toUpperCase() === 'CH' && p.imagenes[0]?.url);
+      const anyImg = conImagenValida.find((p) => Boolean(p.imagenes[0]?.url));
       const fallbackUrl = ch?.imagenes[0]?.url ?? anyImg?.imagenes[0]?.url ?? '';
       const heroFotoUrl = MUNDO_HERO_FOTOS[entry.mundo.id] ?? fallbackUrl;
       const esHeroLifestyle =

@@ -3,9 +3,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
+import { formatARS, fromCents, toCents } from '@/lib/finanzas';
 import {
+  calcularPrecioNetoCliente,
   computeCartSummary,
+  filtrarImagenesValidas,
   indexCatalogoByCodigo,
   labelRubro,
   prewarmProduct,
@@ -13,19 +15,13 @@ import {
 } from '@/lib/tienda-client';
 import type { ClientePublicoDTO, ProductoTiendaDTO, TiendaConfigRecord } from '@/lib/types';
 import { useCart } from './cart-context';
+import { HoverDropdown } from './hover-dropdown';
 
 interface PedidoRapidoViewProps {
   catalogo: ProductoTiendaDTO[];
   cliente: ClientePublicoDTO;
   config: TiendaConfigRecord;
 }
-
-const calcularPrecioNetoCliente = (precioNeto: number, descuentoPorc: number): number => {
-  if (descuentoPorc <= 0) return precioNeto;
-  const baseCents = toCents(precioNeto);
-  const descCents = multiplyPercentCents(baseCents, descuentoPorc);
-  return fromCents(baseCents - descCents);
-};
 
 export function PedidoRapidoView({
   catalogo,
@@ -40,6 +36,24 @@ export function PedidoRapidoView({
   const [soloConStock, setSoloConStock] = useState(false);
   const [soloCargados, setSoloCargados] = useState(false);
   const [saltoAviso, setSaltoAviso] = useState('');
+  const [catsOpen, setCatsOpen] = useState(false);
+  const catsTimerRef = useRef<number | null>(null);
+
+  const openCats = () => {
+    if (catsTimerRef.current) window.clearTimeout(catsTimerRef.current);
+    setCatsOpen(true);
+  };
+  const closeCats = () => {
+    if (catsTimerRef.current) window.clearTimeout(catsTimerRef.current);
+    catsTimerRef.current = window.setTimeout(() => setCatsOpen(false), 180);
+  };
+
+  useEffect(
+    () => () => {
+      if (catsTimerRef.current) window.clearTimeout(catsTimerRef.current);
+    },
+    []
+  );
 
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
@@ -229,54 +243,127 @@ export function PedidoRapidoView({
       </div>
 
       {/* Barra sticky de herramientas */}
-      <div className="mibi-no-print sticky top-[86px] z-30 bg-[#FFFDFE] border-b border-[#F2DCE6]">
+      <div className="mibi-no-print sticky top-[60px] z-30 bg-[#FFFDFE] border-b border-[#F2DCE6]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-3 space-y-2.5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <form onSubmit={handleSaltoCodigo} className="flex items-center gap-2.5 w-full lg:w-[320px]">
-              <input
-                type="text"
-                value={codigoSalto}
-                onChange={(e) => setCodigoSalto(e.target.value)}
-                placeholder="Salto por código exacto + Enter"
-                className="w-full h-9 px-3 rounded-[10px] bg-[#FFF4F8]/60 border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] font-normal text-[#1B1718] placeholder:text-[#76686F] mibi-tabular focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="shrink-0 rounded-full bg-[#F4B6CE] hover:bg-[#EC9FBD] px-3.5 h-9 text-[12px] font-semibold text-[#1B1718] transition-colors"
-              >
-                Ir
-              </button>
-            </form>
-
-            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar whitespace-nowrap text-[13px]">
-              <button
-                type="button"
-                onClick={() => setRubroFiltro('')}
-                className={
-                  rubroFiltro === ''
-                    ? 'font-semibold text-[#1B1718] underline underline-offset-[5px] decoration-[#F4B6CE] decoration-[3px]'
-                    : 'font-medium text-[#76686F] hover:text-[#1B1718]'
-                }
-              >
-                Todos
-              </button>
-              {rubros.map((r) => (
+            <div className="flex items-center gap-3 flex-wrap lg:flex-nowrap min-w-0 flex-1">
+              <form onSubmit={handleSaltoCodigo} className="flex items-center gap-2 w-full sm:w-[240px] shrink-0">
+                <input
+                  type="text"
+                  value={codigoSalto}
+                  onChange={(e) => setCodigoSalto(e.target.value)}
+                  placeholder="Salto por código exacto + Enter"
+                  className="w-full h-9 px-3 rounded-[10px] bg-[#FFF4F8]/60 border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] font-normal text-[#1B1718] placeholder:text-[#76686F] mibi-tabular focus:outline-none"
+                />
                 <button
-                  key={r}
-                  type="button"
-                  onClick={() => setRubroFiltro(r)}
-                  className={
-                    rubroFiltro === r
-                      ? 'font-semibold text-[#1B1718] underline underline-offset-[5px] decoration-[#F4B6CE] decoration-[3px]'
-                      : 'font-medium text-[#76686F] hover:text-[#1B1718]'
-                  }
+                  type="submit"
+                  className="shrink-0 rounded-full bg-[#F4B6CE] hover:bg-[#EC9FBD] px-3.5 h-9 text-[12px] font-semibold text-[#1B1718] transition-colors"
                 >
-                  {labelRubro(r)}
+                  Ir
                 </button>
-              ))}
+              </form>
+
+              {/* Categoría compacta que se despliega en horizontal al pasar el cursor */}
+              <div
+                onMouseEnter={openCats}
+                onMouseLeave={closeCats}
+                className="hidden lg:flex items-center gap-2 min-w-0 flex-1"
+              >
+                <div className="inline-flex items-center shrink-0">
+                  <button
+                    type="button"
+                    aria-expanded={catsOpen}
+                    onClick={() => setCatsOpen((v) => !v)}
+                    className={`rounded-full px-3.5 h-9 text-[12.5px] font-semibold inline-flex items-center gap-1.5 border transition-colors ${
+                      rubroFiltro
+                        ? 'bg-[#F4B6CE] border-[#F4B6CE] text-[#1B1718]'
+                        : 'bg-[#FFF5F9] border-[#E9C1D3] text-[#1B1718] hover:border-[#F4B6CE]'
+                    }`}
+                  >
+                    <span>
+                      {rubroFiltro ? `Categoría: ${labelRubro(rubroFiltro)}` : 'Categorías'}
+                    </span>
+                    <svg
+                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                        catsOpen ? 'rotate-90' : ''
+                      }`}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m9 18 6-6-6-6" />
+                    </svg>
+                  </button>
+                  {rubroFiltro && (
+                    <button
+                      type="button"
+                      onClick={() => setRubroFiltro('')}
+                      aria-label="Quitar filtro de categoría"
+                      className="ml-1 w-6 h-6 rounded-full hover:bg-[#FCEBF2] text-[12px] text-[#4E4348]"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+
+                {catsOpen && (
+                  <div className="mibi-menu-unfold mibi-edge-mask flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap px-2 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRubroFiltro('');
+                        setCatsOpen(false);
+                      }}
+                      className={`rounded-full px-3 py-1 text-[12px] shrink-0 transition-colors ${
+                        rubroFiltro === ''
+                          ? 'bg-[#F4B6CE] text-[#1B1718] font-semibold'
+                          : 'text-[#6E6067] hover:bg-[#FCEBF2] hover:text-[#1B1718]'
+                      }`}
+                    >
+                      Todos
+                    </button>
+                    {rubros.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => {
+                          setRubroFiltro(r);
+                          setCatsOpen(false);
+                        }}
+                        className={`rounded-full px-3 py-1 text-[12px] shrink-0 transition-colors ${
+                          rubroFiltro === r
+                            ? 'bg-[#F4B6CE] text-[#1B1718] font-semibold'
+                            : 'text-[#6E6067] hover:bg-[#FCEBF2] hover:text-[#1B1718]'
+                        }`}
+                      >
+                        {labelRubro(r)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:hidden">
+                <HoverDropdown
+                  variant="pill"
+                  align="left"
+                  ariaLabel="Categoría"
+                  prefix="Rubro"
+                  value={rubroFiltro}
+                  options={[
+                    { value: '', label: 'Todos' },
+                    ...rubros.map((r) => ({ value: r, label: labelRubro(r) }))
+                  ]}
+                  onSelect={setRubroFiltro}
+                />
+              </div>
             </div>
 
-            <div className="flex items-center gap-4 shrink-0 text-[12px]">
+            <div className="flex items-center gap-3 shrink-0 text-[12px]">
               <input
                 type="text"
                 value={filtroTexto}
@@ -368,9 +455,9 @@ export function PedidoRapidoView({
                       <td className="py-3.5 px-4 align-middle">
                         <div className="flex items-center gap-3.5">
                           <div className="mibi-no-print w-[46px] h-[58px] rounded-[12px] bg-[#FFF4F8] shrink-0 overflow-hidden flex items-center justify-center">
-                            {prod.imagenes[0]?.url ? (
+                            {filtrarImagenesValidas(prod.imagenes)[0]?.url ? (
                               <img
-                                src={prod.imagenes[0].url}
+                                src={filtrarImagenesValidas(prod.imagenes)[0]!.url}
                                 alt=""
                                 loading="lazy"
                                 className="w-full h-full object-cover"

@@ -4,7 +4,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
-import { labelRubro, prewarmProduct, type CarritoItemEntrada } from '@/lib/tienda-client';
+import {
+  calcularPrecioNetoCliente,
+  filtrarImagenesValidas,
+  labelRubro,
+  prewarmProduct,
+  type CarritoItemEntrada
+} from '@/lib/tienda-client';
 import {
   detectarMundoMibi,
   obtenerFichaTecnicaPorRubro,
@@ -22,13 +28,6 @@ interface ProductoDetalleViewProps {
 }
 
 const MULTIPLICADORES: Array<1.8 | 2.0 | 2.2> = [1.8, 2.0, 2.2];
-
-const calcularPrecioNetoCliente = (precioNeto: number, descuentoPorc: number): number => {
-  if (descuentoPorc <= 0) return precioNeto;
-  const baseCents = toCents(precioNeto);
-  const descCents = multiplyPercentCents(baseCents, descuentoPorc);
-  return fromCents(baseCents - descCents);
-};
 
 export function ProductoDetalleView({
   producto,
@@ -59,7 +58,7 @@ export function ProductoDetalleView({
     [producto.variantes]
   );
 
-  const imgs = producto.imagenes;
+  const imgs = useMemo(() => filtrarImagenesValidas(producto.imagenes), [producto.imagenes]);
   const descuentoCliente = cliente?.descuentoPorc ?? 0;
   const precioFinal = calcularPrecioNetoCliente(producto.precioNeto, descuentoCliente);
   const codigosResumen = variantes.map((v) => v.codigo).join('/') || producto.idGrupo;
@@ -277,7 +276,7 @@ export function ProductoDetalleView({
                           <img
                             src={img.url}
                             alt={`${producto.nombre} ${idx + 2}`}
-                            loading="lazy"
+                            loading="eager"
                             className="w-full h-full object-cover transition-transform duration-[650ms] ease-[var(--ease-editorial)] group-hover:scale-[1.025]"
                           />
                         </button>
@@ -331,7 +330,7 @@ export function ProductoDetalleView({
 
         {/* Derecha: Panel Sticky (lg:col-span-5) */}
         <div className="lg:col-span-5">
-          <div className="lg:sticky lg:top-[108px] lg:self-start max-w-[440px] w-full">
+          <div className="lg:sticky lg:top-[84px] lg:self-start max-w-[440px] w-full">
             <nav
               aria-label="Ruta de navegación"
               className="text-[12px] text-[#76686F] mb-4 flex items-center gap-1.5 flex-wrap mibi-tabular"
@@ -695,34 +694,34 @@ export function ProductoDetalleView({
         </div>
       </div>
 
-      {/* Sección Exclusiva: Combiná la línea [Personaje] */}
+      {/* Sección Exclusiva: Combiná la línea [Personaje] en formato lookbook aireado */}
       {mundoMibi && piezasCoordinadas.length > 0 && (
         <section
           ref={worldReveal.ref}
           data-visible={worldReveal.visible ? 'true' : 'false'}
-          className="mibi-reveal mt-20 p-6 sm:p-8 lg:p-10 rounded-[18px] bg-[#FCEBF2] border border-[#E9C1D3]"
+          className="mibi-reveal mt-16 pt-12 border-t border-[#F2DCE6]"
         >
-          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 mb-7">
+          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 mb-8">
             <div>
               <h2 className="mibi-display text-[26px] md:text-[32px] font-medium text-[#1B1718]">
                 Combiná la línea {mundoMibi.nombre}
               </h2>
-              <p className="mt-1 text-[13px] text-[#4E4348]">
+              <p className="mt-1 text-[13px] text-[#5D5056]">
                 Piezas del mismo personaje para exhibir el look completo en tu vidriera.
               </p>
             </div>
             <Link
               href={`/tienda?q=${encodeURIComponent(mundoMibi.nombre)}`}
-              className="rounded-full bg-[#F4B6CE] hover:bg-[#EC9FBD] px-4 py-1.5 text-[12px] font-semibold text-[#1B1718] transition-colors self-start sm:self-auto"
+              className="rounded-full bg-[#FCEBF2] hover:bg-[#F4B6CE] px-4 py-1.5 text-[12px] font-semibold text-[#1B1718] transition-colors self-start sm:self-auto"
             >
               Ver toda la línea {mundoMibi.nombre}
             </Link>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-x-3 gap-y-8 md:gap-x-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {piezasCoordinadas.map((coord) => {
               const coordPrecio = calcularPrecioNetoCliente(coord.precioNeto, descuentoCliente);
-              const imgUrl = coord.imagenes[0]?.url;
+              const imgUrl = filtrarImagenesValidas(coord.imagenes)[0]?.url;
               const coordStock = coord.variantes
                 .filter((v) => v.activo)
                 .reduce((acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado), 0);
@@ -733,53 +732,58 @@ export function ProductoDetalleView({
                   key={coord.idGrupo}
                   onMouseEnter={() => prewarmProduct(coord.slug, imgUrl, router.prefetch)}
                   onTouchStart={() => prewarmProduct(coord.slug, imgUrl, router.prefetch)}
-                  className="flex flex-col group rounded-[12px] bg-[#FFFDFE] border border-[#F2DCE6] hover:border-[#F4B6CE] mibi-rose-card p-3"
+                  className="group flex items-center gap-3.5 p-2 -mx-2 rounded-[12px] hover:bg-[#FFF5F9] transition-colors"
                 >
                   <Link
                     href={`/tienda/producto/${coord.slug}`}
                     onFocus={() => prewarmProduct(coord.slug, imgUrl, router.prefetch)}
-                    className="block aspect-[4/5] w-full rounded-[8px] bg-[#FFF4F8] overflow-hidden"
+                    className="w-[72px] h-[90px] rounded-[10px] bg-[#FFF4F8] shrink-0 overflow-hidden block"
                   >
                     {imgUrl ? (
                       <img
                         src={imgUrl}
                         alt={coord.nombre}
                         loading="lazy"
-                        className="w-full h-full object-cover transition-transform duration-[550ms] ease-[var(--ease-editorial)] group-hover:scale-[1.035]"
+                        className="w-full h-full object-cover transition-transform duration-[550ms] ease-[var(--ease-editorial)] group-hover:scale-[1.04]"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center mibi-display text-[18px] text-[#76686F]">
+                      <div className="w-full h-full flex items-center justify-center mibi-display text-[13px] text-[#76686F]">
                         Mibi
                       </div>
                     )}
                   </Link>
 
-                  <div className="pt-3 flex items-baseline justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#76686F]">
+                      {labelRubro(coord.rubro)}
+                    </p>
                     <Link
                       href={`/tienda/producto/${coord.slug}`}
-                      className="text-[13px] font-semibold text-[#1B1718] line-clamp-1 hover:underline underline-offset-4"
+                      className="mt-0.5 block text-[13px] font-medium text-[#1B1718] line-clamp-1 hover:underline underline-offset-2 decoration-[#F4B6CE] decoration-2"
                     >
                       {coord.nombre}
                     </Link>
                     {cliente && (
-                      <span className="text-[13px] font-semibold text-[#1B1718] mibi-tabular shrink-0">
+                      <p className="mt-1 text-[13px] font-semibold text-[#1B1718] mibi-tabular">
                         {formatARS(coordPrecio)}
-                      </span>
+                      </p>
                     )}
                   </div>
 
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px]">
-                    <span className="text-[#76686F]">{labelRubro(coord.rubro)}</span>
-                    {cliente && coordStock > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => handleAddPiezaCoordinada(coord)}
-                        className="rounded-full bg-[#FCEBF2] hover:bg-[#F4B6CE] px-3 py-0.5 text-[11px] font-semibold text-[#1B1718] transition-colors"
-                      >
-                        {justSummed ? 'Sumado' : '+ Sumar'}
-                      </button>
-                    )}
-                  </div>
+                  {cliente && coordStock > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleAddPiezaCoordinada(coord)}
+                      aria-label={`Sumar ${coord.nombre}`}
+                      className={`h-8 px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                        justSummed
+                          ? 'bg-[#F4B6CE] text-[#1B1718]'
+                          : 'bg-[#FCEBF2] hover:bg-[#F4B6CE] text-[#1B1718]'
+                      }`}
+                    >
+                      {justSummed ? '✓' : '+'}
+                    </button>
+                  )}
                 </article>
               );
             })}
@@ -800,7 +804,7 @@ export function ProductoDetalleView({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-x-3 gap-y-11 md:gap-x-5 md:gap-y-12">
             {relacionados.map((rel) => {
               const relPrecio = calcularPrecioNetoCliente(rel.precioNeto, descuentoCliente);
-              const relImg = rel.imagenes[0]?.url;
+              const relImg = filtrarImagenesValidas(rel.imagenes)[0]?.url;
               return (
                 <article
                   key={rel.idGrupo}

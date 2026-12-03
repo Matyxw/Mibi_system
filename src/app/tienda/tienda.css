@@ -1,17 +1,17 @@
 .mibi-store {
   --bg: #FFFDFE;              /* Blanco rosado cálido */
-  --rose-canvas: #FFF4F8;     /* Rubor suavísimo para fotos y tarjetas */
-  --blush: #FCEBF2;           /* Rosa pastel claro para bloques y Mundos */
-  --blush-2: #F9D5E4;         /* Rosa suave hover / pills inactivas */
+  --rose-canvas: #FFF4F8;     /* Rubor suavísimo para fotos */
+  --blush: #FCEBF2;           /* Rosa pastel claro para hover/acentos */
+  --blush-2: #F9D5E4;         /* Rosa suave hover secundario */
   --pink: #F4B6CE;            /* Rosa oficial exacto de public/mibi-logo-pink.png */
-  --pink-hover: #EC9FBD;      /* Hover directo de cápsulas en rosa oficial */
+  --pink-hover: #EC9FBD;      /* Hover directo sobre rosa oficial */
   --ink: #1B1718;             /* Carbón cálido (17.8:1 sobre #FFFDFE, 10.6:1 sobre #F4B6CE) */
   --ink-2: #4E4348;           /* Cuerpo legible */
   --muted: #76686F;           /* Metadatos y subtítulos */
   --strike: #9B8E94;          /* Precio tachado */
-  --hairline: #F2DCE6;        /* Divisores ultrafinos rosados */
-  --hairline-strong: #E9C1D3; /* Bordes suaves en cajas rosadas */
-  --input-border: #E5C8D6;    /* Inputs táctiles */
+  --hairline: #F2DCE6;        /* Divisores finos */
+  --hairline-strong: #E9C1D3; /* Bordes limpios */
+  --input-border: #E5C8D6;    /* Inputs */
   --ok: #14532D;
   --ok-bg: #F3FAF6;
   --err: #991B1B;
@@ -38,6 +38,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mibi-rose-popover {
+  box-shadow: var(--shadow-rose);
+}
+
 .mibi-rose-card {
   transition: border-color 220ms var(--ease-editorial), box-shadow 260ms var(--ease-editorial),
     transform 260ms var(--ease-editorial);
@@ -56,10 +60,41 @@
   display: none;
 }
 
+/* Máscara alpha pura en bordes horizontales (sin cajas ni degradados opacos) */
+.mibi-edge-mask {
+  transition: mask-image 220ms var(--ease-editorial);
+}
+
+.mibi-edge-mask[data-fade-left='false'][data-fade-right='true'] {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 44px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 44px), transparent 100%);
+}
+
+.mibi-edge-mask[data-fade-left='true'][data-fade-right='false'] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 44px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 44px, #000 100%);
+}
+
+.mibi-edge-mask[data-fade-left='true'][data-fade-right='true'] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 44px,
+    #000 calc(100% - 44px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 44px,
+    #000 calc(100% - 44px),
+    transparent 100%
+  );
+}
+
 /* Foco de teclado arquitectónico (WCAG 2.2 AA) */
 .mibi-store a:focus-visible,
-.mibi-store button:focus-visible,
-.mibi-store select:focus-visible {
+.mibi-store button:focus-visible {
   outline: 1.5px solid #1B1718;
   outline-offset: 2px;
 }
@@ -239,9 +274,24 @@
   animation: mibiViewFade 240ms var(--ease-editorial) both;
 }
 
-@keyframes mibiWorldSwap {
+@keyframes mibiEditorialPhoto {
   from {
-    opacity: 0.25;
+    opacity: 0.35;
+    transform: scale(1.035);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mibi-editorial-photo {
+  animation: mibiEditorialPhoto 620ms var(--ease-editorial) both;
+}
+
+@keyframes mibiLookbookSettle {
+  from {
+    opacity: 0;
     transform: translate3d(0, 8px, 0);
   }
   to {
@@ -250,8 +300,24 @@
   }
 }
 
-.mibi-world-swap {
-  animation: mibiWorldSwap 280ms var(--ease-editorial) both;
+.mibi-lookbook-settle {
+  animation: mibiLookbookSettle 320ms var(--ease-editorial) both;
+}
+
+@keyframes mibiMenuUnfold {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mibi-menu-unfold {
+  transform-origin: top right;
+  animation: mibiMenuUnfold 220ms var(--ease-editorial) both;
 }
 
 @keyframes mibiSearchDrop {

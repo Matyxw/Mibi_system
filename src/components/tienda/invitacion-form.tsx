@@ -6,6 +6,14 @@ import { useRouter } from 'next/navigation';
 import { formatearCuit, normalizarCuit, validarCuit } from '@/lib/import/numeros';
 import { buildWhatsappCommercialUrl, postRegistroMayorista } from '@/lib/tienda-client';
 import type { CondicionIvaCliente } from '@/lib/types';
+import { HoverDropdown } from './hover-dropdown';
+
+const CONDICION_IVA_OPTIONS = [
+  { value: 'RI', label: 'Responsable Inscripto' },
+  { value: 'MONOTRIBUTO', label: 'Monotributo' },
+  { value: 'EXENTO', label: 'Exento' },
+  { value: 'CF', label: 'Consumidor Final' }
+] as const;
 
 interface InvitacionFormProps {
   claveInvitacion: string;
@@ -110,12 +118,7 @@ export function InvitacionForm({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FFFDFE] text-[#1B1718]">
-      <div
-        className="h-[30px] w-full bg-[#F4B6CE] text-[#1B1718] px-4 sm:px-8 flex items-center justify-between text-[11px] font-semibold tracking-[0.02em] shrink-0"
-      >
-        <span>Mibi Mayorista · Verano 26/27 · Belgrano, Buenos Aires</span>
-        <span className="hidden sm:inline">Invitación privada para comercios</span>
-      </div>
+      <div className="h-[3px] w-full bg-[#F4B6CE] shrink-0" aria-hidden="true" />
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-2">
         {/* Mitad izquierda fotográfica con marco rubor #FCEBF2 */}
         <div className="hidden lg:flex flex-col justify-between bg-[#FCEBF2] p-8 xl:p-12 border-r border-[#F2DCE6]">
@@ -263,16 +266,15 @@ export function InvitacionForm({
                       <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Condición IVA *
                       </label>
-                      <select
+                      <HoverDropdown
+                        variant="field"
+                        align="left"
+                        ariaLabel="Condición IVA"
+                        options={CONDICION_IVA_OPTIONS}
                         value={condicionIva}
-                        onChange={(e) => setCondicionIva(e.target.value as CondicionIvaCliente)}
-                        className="w-full h-10 px-3 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] focus:outline-none"
-                      >
-                        <option value="RI">Responsable Inscripto</option>
-                        <option value="MONOTRIBUTO">Monotributo</option>
-                        <option value="EXENTO">Exento</option>
-                        <option value="CF">Consumidor Final</option>
-                      </select>
+                        onSelect={(v) => setCondicionIva(v as CondicionIvaCliente)}
+                        panelWidthClass="w-full"
+                      />
                     </div>
 
                     <div>
