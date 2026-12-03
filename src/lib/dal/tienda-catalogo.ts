@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { revalidateTag } from 'next/cache';
+import { revalidateTag, unstable_cache } from 'next/cache';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { CATALOGO_EXTENDIDO_MIBI } from '@/lib/catalogo-mibi';
 import { buildDefaultTiendaConfig, getDb, isLocalFallbackMode, readLocalStore, writeLocalStore } from '@/lib/db';
@@ -31,6 +31,42 @@ export const revalidateCatalogoSafely = (): void => {
     revalidateTag('catalogo');
   } catch {
     // Ejecución fuera de contexto de request HTTP (ej. scripts CLI o Vitest)
+  }
+};
+
+export const revalidateTiendaConfigSafely = (): void => {
+  try {
+    revalidateTag('tienda-config');
+    revalidateTag('catalogo');
+  } catch {
+    // Ejecución fuera de contexto de request HTTP (ej. scripts CLI o Vitest)
+  }
+};
+
+const canUseNextCache = (): boolean =>
+  process.env.VITEST !== 'true' &&
+  process.env.NODE_ENV !== 'test' &&
+  !isLocalFallbackMode();
+
+const withCatalogCache = async <T>(
+  keyParts: string[],
+  tags: string[],
+  fn: () => Promise<T>
+): Promise<T> => {
+  if (!canUseNextCache()) {
+    return fn();
+  }
+  try {
+    const cachedFn = unstable_cache(fn, keyParts, { revalidate: 60, tags });
+    return await cachedFn();
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      /incrementalCache|static|requestAsyncStorage|prerender/i.test(err.message)
+    ) {
+      return fn();
+    }
+    throw err;
   }
 };
 
@@ -150,7 +186,7 @@ const mapConfigRow = (r: typeof tiendaConfig.$inferSelect): TiendaConfigRecord =
   updatedAt: r.updatedAt.getTime()
 });
 
-export const obtenerTiendaConfigDal = async (): Promise<TiendaConfigRecord> => {
+const obtenerTiendaConfigUncached = async (): Promise<TiendaConfigRecord> => {
   if (isLocalFallbackMode()) {
     const store = readLocalStore();
     return store.tiendaConfig;
@@ -182,6 +218,15 @@ export const obtenerTiendaConfigDal = async (): Promise<TiendaConfigRecord> => {
   if (inserted) return mapConfigRow(inserted);
   const retry = await db.select().from(tiendaConfig).where(eq(tiendaConfig.id, 1)).limit(1);
   return retry[0] ? mapConfigRow(retry[0]) : def;
+};
+
+export const obtenerTiendaConfigDal = async (options?: {
+  bypassCache?: boolean;
+}): Promise<TiendaConfigRecord> => {
+  if (options?.bypassCache) {
+    return obtenerTiendaConfigUncached();
+  }
+  return withCatalogCache(['tienda-config-v1'], ['tienda-config'], obtenerTiendaConfigUncached);
 };
 
 export interface ActualizarTiendaConfigInput {
@@ -237,11 +282,11 @@ export const actualizarTiendaConfigDal = async (
     };
     store.tiendaConfig = next;
     writeLocalStore(store);
-    revalidateCatalogoSafely();
+    revalidateTiendaConfigSafely();
     return next;
   }
 
-  await obtenerTiendaConfigDal();
+  await obtenerTiendaConfigDal({ bypassCache: true });
   const db = getDb();
   const [updated] = await db
     .update(tiendaConfig)
@@ -277,8 +322,8 @@ export const actualizarTiendaConfigDal = async (
     .where(eq(tiendaConfig.id, 1))
     .returning();
 
-  revalidateCatalogoSafely();
-  return updated ? mapConfigRow(updated) : await obtenerTiendaConfigDal();
+  revalidateTiendaConfigSafely();
+  return updated ? mapConfigRow(updated) : await obtenerTiendaConfigDal({ bypassCache: true });
 };
 
 export const seedCatalogoTiendaInternal = async (
@@ -495,11 +540,10 @@ const ensureCatalogoPoblado = async (): Promise<void> => {
   }
 };
 
-export const listarCatalogoTiendaDal = async (options?: {
-  incluirOcultos?: boolean;
-}): Promise<ProductoTiendaDTO[]> => {
+const listarCatalogoTiendaUncached = async (
+  incluirOcultos: boolean
+): Promise<ProductoTiendaDTO[]> => {
   await ensureCatalogoPoblado();
-  const incluirOcultos = options?.incluirOcultos === true;
 
   if (isLocalFallbackMode()) {
     const store = readLocalStore();
@@ -578,17 +622,31 @@ export const listarCatalogoTiendaDal = async (options?: {
     .filter((dto) => incluirOcultos || dto.variantes.length > 0);
 };
 
+export const listarCatalogoTiendaDal = async (options?: {
+  incluirOcultos?: boolean;
+  bypassCache?: boolean;
+}): Promise<ProductoTiendaDTO[]> => {
+  const incluirOcultos = options?.incluirOcultos === true;
+  if (options?.bypassCache || incluirOcultos) {
+    return listarCatalogoTiendaUncached(incluirOcultos);
+  }
+  return withCatalogCache(['tienda-catalogo-publico-v1'], ['catalogo'], () =>
+    listarCatalogoTiendaUncached(false)
+  );
+};
+
 export const obtenerProductoTiendaPorSlugDal = async (
   slug: string
-): Promise<{ producto: ProductoTiendaDTO; relacionados: ProductoTiendaDTO[] } | null> => {
-  const todos = await listarCatalogoTiendaDal({ incluirOcultos: false });
-  const target = todos.find((p) => p.slug === slug);
-  if (!target) return null;
-  const relacionados = todos
-    .filter((p) => p.idGrupo !== target.idGrupo && p.rubro === target.rubro)
-    .slice(0, 4);
-  return { producto: target, relacionados };
-};
+): Promise<{ producto: ProductoTiendaDTO; relacionados: ProductoTiendaDTO[] } | null> =>
+  withCatalogCache(['tienda-producto-slug-v1', slug], ['catalogo'], async () => {
+    const todos = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const target = todos.find((p) => p.slug === slug);
+    if (!target) return null;
+    const relacionados = todos
+      .filter((p) => p.idGrupo !== target.idGrupo && p.rubro === target.rubro)
+      .slice(0, 4);
+    return { producto: target, relacionados };
+  });
 
 export const listarCatalogoAdminDal = async (): Promise<ProductoTiendaDTO[]> => {
   await requireAdmin();

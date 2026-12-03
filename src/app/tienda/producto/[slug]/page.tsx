@@ -35,6 +35,7 @@ export default async function TiendaProductoPage({
       <ProductoDetalleView
         producto={encontrado.producto}
         relacionados={encontrado.relacionados}
+        catalogo={catalogo}
         cliente={cliente}
       />
     </TiendaShell>

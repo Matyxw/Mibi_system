@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { getClienteSessionFromCookies } from '@/lib/auth/cliente-session';
 import { verifyActiveClienteSession } from '@/lib/dal/clientes';
@@ -11,7 +12,7 @@ export interface TiendaViewerContext {
   config: TiendaConfigRecord;
 }
 
-export const getTiendaViewerContext = async (): Promise<TiendaViewerContext> => {
+export const getTiendaViewerContext = cache(async (): Promise<TiendaViewerContext> => {
   const [sessionToken, config] = await Promise.all([
     getClienteSessionFromCookies(),
     obtenerTiendaConfigDal()
@@ -30,7 +31,7 @@ export const getTiendaViewerContext = async (): Promise<TiendaViewerContext> => 
     cliente: verified.cliente,
     config
   };
-};
+});
 
 export const requireTiendaPortalCliente = async (): Promise<{
   cliente: ClientePublicoDTO;

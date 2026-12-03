@@ -183,8 +183,8 @@ export const validarCarritoTiendaDal = async (
   rawItems: ReadonlyArray<CarritoItemPayload>
 ): Promise<ResultadoValidacionCarrito> => {
   const [catalogo, cfg] = await Promise.all([
-    listarCatalogoTiendaDal({ incluirOcultos: false }),
-    obtenerTiendaConfigDal()
+    listarCatalogoTiendaDal({ incluirOcultos: false, bypassCache: true }),
+    obtenerTiendaConfigDal({ bypassCache: true })
   ]);
 
   const itemsCanon = canonicalizarItemsCarrito(rawItems);
@@ -498,13 +498,13 @@ export const crearPedidoDesdeTiendaDal = async (
     );
   }
 
-  const cfg = await obtenerTiendaConfigDal();
+  const cfg = await obtenerTiendaConfigDal({ bypassCache: true });
   const hoy = getTodayISO();
 
   if (isLocalFallbackMode()) {
     return withLocalCheckoutLock(async () => {
       // Asegurar catálogo poblado antes de chequear stock
-      await listarCatalogoTiendaDal({ incluirOcultos: true });
+      await listarCatalogoTiendaDal({ incluirOcultos: true, bypassCache: true });
       liberarReservasExpiradasLocalSync();
 
     const store = readLocalStore();
@@ -574,7 +574,10 @@ export const crearPedidoDesdeTiendaDal = async (
       );
     }
 
-    const catalogoActual = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const catalogoActual = await listarCatalogoTiendaDal({
+      incluirOcultos: false,
+      bypassCache: true
+    });
     const lineas = construirLineasDesdeCatalogo(itemsCanon, catalogoActual);
     if (lineas.length === 0) {
       throw new CheckoutError('CARRITO_VACIO', 'No hay artículos publicados válidos.', 400);
@@ -784,7 +787,7 @@ export const crearPedidoDesdeTiendaDal = async (
     });
   }
 
-  await listarCatalogoTiendaDal({ incluirOcultos: true });
+  await listarCatalogoTiendaDal({ incluirOcultos: true, bypassCache: true });
   const db = getDb();
 
   const res = await db.transaction(async (tx) => {

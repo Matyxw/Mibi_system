@@ -2,14 +2,22 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
-import { labelRubro, type CarritoItemEntrada } from '@/lib/tienda-client';
+import { labelRubro, prewarmProduct, type CarritoItemEntrada } from '@/lib/tienda-client';
+import {
+  detectarMundoMibi,
+  obtenerFichaTecnicaPorRubro,
+  obtenerPiezasCoordinadas
+} from '@/lib/tienda-identidad';
 import type { ClientePublicoDTO, ProductoTiendaDTO } from '@/lib/types';
 import { useCart } from './cart-context';
+import { useReveal } from './use-reveal';
 
 interface ProductoDetalleViewProps {
   producto: ProductoTiendaDTO;
   relacionados: ProductoTiendaDTO[];
+  catalogo?: ProductoTiendaDTO[];
   cliente: ClientePublicoDTO | null;
 }
 
@@ -25,20 +33,26 @@ const calcularPrecioNetoCliente = (precioNeto: number, descuentoPorc: number): n
 export function ProductoDetalleView({
   producto,
   relacionados,
+  catalogo = [],
   cliente
 }: ProductoDetalleViewProps) {
+  const router = useRouter();
   const cart = useCart();
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState(0);
   const [mobileSlideIdx, setMobileSlideIdx] = useState(1);
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
   const [addedOk, setAddedOk] = useState(false);
+  const [coordAddedId, setCoordAddedId] = useState('');
 
   const [acordeonDesc, setAcordeonDesc] = useState(true);
   const [acordeonTalles, setAcordeonTalles] = useState(false);
   const [acordeonDespacho, setAcordeonDespacho] = useState(false);
   const [acordeonReventa, setAcordeonReventa] = useState(false);
   const [multiploReventa, setMultiploReventa] = useState<1.8 | 2.0 | 2.2>(2.0);
+
+  const worldReveal = useReveal(0);
+  const relReveal = useReveal(0);
 
   const variantes = useMemo(
     () => producto.variantes.filter((v) => v.activo),
@@ -49,6 +63,24 @@ export function ProductoDetalleView({
   const descuentoCliente = cliente?.descuentoPorc ?? 0;
   const precioFinal = calcularPrecioNetoCliente(producto.precioNeto, descuentoCliente);
   const codigosResumen = variantes.map((v) => v.codigo).join('/') || producto.idGrupo;
+
+  const mundoMibi = useMemo(() => detectarMundoMibi(producto.nombre), [producto.nombre]);
+
+  const piezasCoordinadas = useMemo(
+    () => obtenerPiezasCoordinadas(producto, catalogo, 4),
+    [producto, catalogo]
+  );
+
+  const fichaTecnica = useMemo(
+    () =>
+      obtenerFichaTecnicaPorRubro(
+        producto.rubro,
+        producto.nombre,
+        producto.descripcion,
+        producto.guiaTalles
+      ),
+    [producto.rubro, producto.nombre, producto.descripcion, producto.guiaTalles]
+  );
 
   const stockMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -151,6 +183,24 @@ export function ProductoDetalleView({
     }
   };
 
+  const handleAddPiezaCoordinada = (coord: ProductoTiendaDTO) => {
+    if (!cliente) return;
+    const entries: CarritoItemEntrada[] = [];
+    const activas = coord.variantes.filter((v) => v.activo);
+    const porVariante = activas.length === 1 ? 2 : 1;
+    for (const v of activas) {
+      const disp = Math.max(0, v.stockActual - v.stockReservado);
+      if (disp <= 0) continue;
+      entries.push({ codigo: v.codigo, cantidad: Math.min(porVariante, disp) });
+    }
+    if (entries.length === 0) return;
+    cart.addMany(entries, coord.nombre);
+    setCoordAddedId(coord.idGrupo);
+    window.setTimeout(() => {
+      setCoordAddedId((prev) => (prev === coord.idGrupo ? '' : prev));
+    }, 1300);
+  };
+
   const handleMobileCarouselScroll = (ev: React.UIEvent<HTMLDivElement>) => {
     const el = ev.currentTarget;
     const width = el.clientWidth;
@@ -165,7 +215,7 @@ export function ProductoDetalleView({
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-8 lg:py-12 pb-28 md:pb-16">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16">
-        {/* Izquierda: Galería Editorial Apilada (lg:col-span-7) */}
+        {/* Izquierda: Galería Editorial Apilada en #FAF6F0 (lg:col-span-7) */}
         <div className="lg:col-span-7">
           {imgs.length > 0 ? (
             <>
@@ -181,12 +231,14 @@ export function ProductoDetalleView({
                           setLightboxOpen(true);
                         }}
                         aria-label={`Ampliar imagen ${i + 1} de ${producto.nombre}`}
-                        className="block aspect-[4/5] w-full bg-[#F7F6F4] overflow-hidden cursor-zoom-in"
+                        className="group block aspect-[4/5] w-full rounded-[4px] bg-[#FAF6F0] overflow-hidden cursor-zoom-in"
                       >
                         <img
                           src={img.url}
                           alt={`${producto.nombre} ${i + 1}`}
-                          className="w-full h-full object-cover"
+                          loading={i === 0 ? 'eager' : 'lazy'}
+                          fetchPriority={i === 0 ? 'high' : undefined}
+                          className="w-full h-full object-cover transition-transform duration-[650ms] ease-[var(--ease-editorial)] group-hover:scale-[1.025]"
                         />
                       </button>
                     ))}
@@ -200,12 +252,14 @@ export function ProductoDetalleView({
                         setLightboxOpen(true);
                       }}
                       aria-label={`Ampliar imagen principal de ${producto.nombre}`}
-                      className="block aspect-[4/5] w-full bg-[#F7F6F4] overflow-hidden cursor-zoom-in"
+                      className="group block aspect-[4/5] w-full rounded-[4px] bg-[#FAF6F0] overflow-hidden cursor-zoom-in"
                     >
                       <img
                         src={imgs[0]!.url}
                         alt={producto.nombre}
-                        className="w-full h-full object-cover"
+                        loading="eager"
+                        fetchPriority="high"
+                        className="w-full h-full object-cover transition-transform duration-[650ms] ease-[var(--ease-editorial)] group-hover:scale-[1.025]"
                       />
                     </button>
                     <div className="grid grid-cols-2 gap-4 mt-4">
@@ -218,12 +272,13 @@ export function ProductoDetalleView({
                             setLightboxOpen(true);
                           }}
                           aria-label={`Ampliar imagen ${idx + 2} de ${producto.nombre}`}
-                          className="block aspect-[4/5] w-full bg-[#F7F6F4] overflow-hidden cursor-zoom-in"
+                          className="group block aspect-[4/5] w-full rounded-[4px] bg-[#FAF6F0] overflow-hidden cursor-zoom-in"
                         >
                           <img
                             src={img.url}
                             alt={`${producto.nombre} ${idx + 2}`}
-                            className="w-full h-full object-cover"
+                            loading="lazy"
+                            className="w-full h-full object-cover transition-transform duration-[650ms] ease-[var(--ease-editorial)] group-hover:scale-[1.025]"
                           />
                         </button>
                       ))}
@@ -246,27 +301,28 @@ export function ProductoDetalleView({
                         setLightboxIdx(i);
                         setLightboxOpen(true);
                       }}
-                      className="w-full shrink-0 snap-center aspect-[4/5] bg-[#F7F6F4]"
+                      className="w-full shrink-0 snap-center aspect-[4/5] rounded-[4px] bg-[#FAF6F0] overflow-hidden"
                     >
                       <img
                         src={img.url}
                         alt={`${producto.nombre} ${i + 1}`}
+                        loading={i === 0 ? 'eager' : 'lazy'}
                         className="w-full h-full object-cover"
                       />
                     </button>
                   ))}
                 </div>
                 {imgs.length > 1 && (
-                  <p className="mt-2 text-right text-[11px] text-[#767676] mibi-tabular">
+                  <p className="mt-2 text-right text-[11px] text-[#787073] mibi-tabular">
                     {mobileSlideIdx} / {imgs.length}
                   </p>
                 )}
               </div>
             </>
           ) : (
-            <div className="aspect-[4/5] w-full bg-[#F7F6F4] flex flex-col items-center justify-center p-8 text-center">
-              <span className="mibi-serif text-[26px] font-normal text-[#767676]">Mibi</span>
-              <span className="mt-1 text-[11px] text-[#9A9A9A] mibi-tabular">
+            <div className="aspect-[4/5] w-full rounded-[4px] bg-[#FAF6F0] flex flex-col items-center justify-center p-8 text-center">
+              <span className="mibi-serif text-[26px] font-normal text-[#787073]">Mibi</span>
+              <span className="mt-1 text-[11px] text-[#9E9599] mibi-tabular">
                 {producto.idGrupo}
               </span>
             </div>
@@ -278,34 +334,51 @@ export function ProductoDetalleView({
           <div className="lg:sticky lg:top-24 lg:self-start max-w-[440px] w-full">
             <nav
               aria-label="Ruta de navegación"
-              className="text-[11px] text-[#767676] mb-4 flex items-center gap-1.5 flex-wrap mibi-tabular"
+              className="text-[11px] text-[#787073] mb-4 flex items-center gap-1.5 flex-wrap mibi-tabular"
             >
-              <Link href="/tienda" className="hover:text-[#111111]">
+              <Link href="/tienda" className="hover:text-[#1B1718]">
                 Colección
               </Link>
               <span>/</span>
               <Link
                 href={`/tienda?rubro=${encodeURIComponent(producto.rubro)}`}
-                className="hover:text-[#111111]"
+                className="hover:text-[#1B1718]"
               >
                 {labelRubro(producto.rubro)}
               </Link>
+              {mundoMibi && (
+                <>
+                  <span>/</span>
+                  <Link
+                    href={`/tienda?q=${encodeURIComponent(mundoMibi.nombre)}`}
+                    className="hover:text-[#1B1718]"
+                  >
+                    Mundo {mundoMibi.nombre}
+                  </Link>
+                </>
+              )}
               <span>/</span>
-              <span className="text-[#111111]">{codigosResumen}</span>
+              <span className="text-[#1B1718]">{codigosResumen}</span>
             </nav>
 
-            <h1 className="mibi-serif text-[28px] lg:text-[38px] font-normal leading-[1.06] tracking-[-0.015em] text-[#111111]">
+            <h1 className="mibi-serif text-[28px] lg:text-[38px] font-light leading-[1.08] tracking-[-0.015em] text-[#1B1718]">
               {producto.nombre}
             </h1>
+
+            {mundoMibi && (
+              <p className="mt-1.5 text-[12px] text-[#544D50]">
+                Línea {mundoMibi.nombre} · {mundoMibi.tagline}
+              </p>
+            )}
 
             {cliente ? (
               <div className="mt-4">
                 <div className="flex items-baseline flex-wrap">
-                  <span className="text-[16px] lg:text-[17px] font-normal text-[#111111] mibi-tabular">
+                  <span className="text-[16px] lg:text-[17px] font-normal text-[#1B1718] mibi-tabular">
                     {formatARS(precioFinal)}
                   </span>
                   {(descuentoCliente > 0 || tieneDescuentoLista) && (
-                    <span className="text-[13px] text-[#9A9A9A] line-through ml-2.5 mibi-tabular">
+                    <span className="text-[13px] text-[#9E9599] line-through ml-2.5 mibi-tabular">
                       {formatARS(
                         descuentoCliente > 0
                           ? producto.precioNeto
@@ -314,7 +387,7 @@ export function ProductoDetalleView({
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-[12px] text-[#767676] mibi-tabular">
+                <p className="mt-1 text-[12px] text-[#787073] mibi-tabular">
                   Final con IVA 21%: {formatARS(reventaStats.costoConIva)}
                   {descuentoCliente > 0 ? ` · Bonificación -${descuentoCliente}% incluida` : ''}
                 </p>
@@ -323,30 +396,30 @@ export function ProductoDetalleView({
               <div className="mt-5">
                 <Link
                   href="/tienda/ingresar"
-                  className="inline-flex items-center justify-center h-12 px-8 bg-[#111111] text-white text-[12px] uppercase tracking-[0.12em] font-normal hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200"
+                  className="mibi-btn-sweep inline-flex items-center justify-center h-12 px-8 rounded-[4px] text-[12px] uppercase tracking-[0.12em] font-normal"
                 >
-                  Ingresar para ver precios
+                  <span>Ingresar para ver precios</span>
                 </Link>
               </div>
             )}
 
-            <div className="border-t border-[#E6E6E6] my-6" />
+            <div className="border-t border-[#EBE4DD] my-6" />
 
             {cliente && (
               <div>
                 <div className="flex items-baseline justify-between mb-3 gap-4">
-                  <span className="text-[12px] font-normal text-[#111111]">
+                  <span className="text-[12px] font-normal text-[#1B1718]">
                     Cantidad por talle
                   </span>
                   {tieneStockGeneral && (
-                    <div className="flex items-center gap-2 text-[11px] text-[#525252] mibi-tabular">
+                    <div className="flex items-center gap-2 text-[11px] text-[#544D50] mibi-tabular">
                       {[2, 4, 6].map((n, idx) => (
                         <React.Fragment key={n}>
                           {idx > 0 && <span aria-hidden="true">·</span>}
                           <button
                             type="button"
                             onClick={() => sumarCurva(n)}
-                            className="hover:text-[#111111] hover:underline underline-offset-4"
+                            className="hover:text-[#1B1718] hover:underline underline-offset-4"
                           >
                             +{n} c/u
                           </button>
@@ -356,7 +429,7 @@ export function ProductoDetalleView({
                   )}
                 </div>
 
-                <div className="border-t border-[#F0F0F0] divide-y divide-[#F0F0F0]">
+                <div className="border-t border-[#EBE4DD] divide-y divide-[#EBE4DD]">
                   {variantes.map((v) => {
                     const disp = stockMap.get(v.codigo) ?? 0;
                     const qty = cantidades[v.codigo] ?? 0;
@@ -366,17 +439,17 @@ export function ProductoDetalleView({
                         className="py-3 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <span className="text-[13px] font-normal text-[#111111]">
+                          <span className="text-[13px] font-normal text-[#1B1718]">
                             {v.etiqueta}
                           </span>
-                          <span className="text-[11px] text-[#767676] mibi-tabular ml-2">
+                          <span className="text-[11px] text-[#787073] mibi-tabular ml-2">
                             {v.codigo}
                           </span>
                         </div>
 
                         <span
                           className={`text-[11px] mibi-tabular ${
-                            disp <= 0 ? 'text-[#991B1B]' : 'text-[#767676]'
+                            disp <= 0 ? 'text-[#991B1B]' : 'text-[#787073]'
                           }`}
                         >
                           {disp <= 0
@@ -392,7 +465,7 @@ export function ProductoDetalleView({
                             disabled={disp <= 0 || qty <= 0}
                             onClick={() => setQtyVariante(v.codigo, qty - 1)}
                             aria-label={`Restar ${v.etiqueta}`}
-                            className="w-8 h-8 flex items-center justify-center text-[#111111] hover:bg-[#F7F6F4] disabled:text-[#9A9A9A]"
+                            className="w-8 h-8 rounded-[4px] flex items-center justify-center text-[#1B1718] hover:bg-[#FAF6F0] disabled:text-[#9E9599]"
                           >
                             −
                           </button>
@@ -405,14 +478,14 @@ export function ProductoDetalleView({
                             onWheel={(e) => e.currentTarget.blur()}
                             onChange={(e) => setQtyVariante(v.codigo, Number(e.target.value || 0))}
                             aria-label={`Cantidad ${v.etiqueta}`}
-                            className="w-10 h-8 text-center text-[13px] font-normal text-[#111111] mibi-tabular bg-transparent focus:outline-none"
+                            className="w-10 h-8 text-center text-[13px] font-normal text-[#1B1718] mibi-tabular bg-transparent focus:outline-none"
                           />
                           <button
                             type="button"
                             disabled={disp <= 0 || qty >= disp}
                             onClick={() => setQtyVariante(v.codigo, qty + 1)}
                             aria-label={`Sumar ${v.etiqueta}`}
-                            className="w-8 h-8 flex items-center justify-center text-[#111111] hover:bg-[#F7F6F4] disabled:text-[#9A9A9A]"
+                            className="w-8 h-8 rounded-[4px] flex items-center justify-center text-[#1B1718] hover:bg-[#FAF6F0] disabled:text-[#9E9599]"
                           >
                             +
                           </button>
@@ -426,11 +499,13 @@ export function ProductoDetalleView({
                   type="button"
                   disabled={totalUnidadesSeleccionadas <= 0}
                   onClick={() => handleAgregarBolsa(false)}
-                  className="mt-6 w-full h-12 bg-[#111111] text-white text-[12px] uppercase tracking-[0.12em] font-normal hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200 disabled:bg-[#E6E6E6] disabled:text-[#767676] mibi-tabular"
+                  className="mibi-btn-sweep mt-6 w-full h-12 rounded-[4px] text-[12px] uppercase tracking-[0.12em] font-normal mibi-tabular"
                 >
-                  {totalUnidadesSeleccionadas === 0
-                    ? 'Seleccioná cantidades'
-                    : `Agregar ${totalUnidadesSeleccionadas} u. · ${formatARS(subtotalSeleccionado)} neto`}
+                  <span>
+                    {totalUnidadesSeleccionadas === 0
+                      ? 'Seleccioná cantidades'
+                      : `Agregar ${totalUnidadesSeleccionadas} u. · ${formatARS(subtotalSeleccionado)} neto`}
+                  </span>
                 </button>
 
                 {addedOk && (
@@ -439,7 +514,7 @@ export function ProductoDetalleView({
                     <button
                       type="button"
                       onClick={() => cart.openDrawer()}
-                      className="text-[#111111] underline underline-offset-4"
+                      className="text-[#1B1718] underline underline-offset-4"
                     >
                       Abrir bolsa
                     </button>
@@ -448,130 +523,173 @@ export function ProductoDetalleView({
               </div>
             )}
 
-            {/* 4 Acordeones Planos 1px */}
-            <div className="mt-8 border-t border-[#E6E6E6] divide-y divide-[#E6E6E6]">
+            {/* 4 Acordeones Líquidos CSS Grid con rotación de + */}
+            <div className="mt-8 border-t border-[#EBE4DD] divide-y divide-[#EBE4DD]">
+              {/* 1. Descripción y materiales reales MIBI */}
               <div>
                 <button
                   type="button"
                   onClick={() => setAcordeonDesc((p) => !p)}
                   aria-expanded={acordeonDesc}
-                  className="w-full py-4 flex items-center justify-between text-left text-[12px] font-normal text-[#111111]"
+                  className="w-full py-4 flex items-center justify-between text-left text-[12px] font-normal text-[#1B1718]"
                 >
                   <span>Descripción y materiales</span>
-                  <span className="text-[15px] font-light text-[#525252]">
-                    {acordeonDesc ? '−' : '+'}
+                  <span
+                    data-open={acordeonDesc ? 'true' : 'false'}
+                    className="mibi-accordion-plus text-[16px] font-light text-[#544D50] w-5 h-5"
+                  >
+                    +
                   </span>
                 </button>
-                {acordeonDesc && (
-                  <div className="pb-4 text-[13px] font-normal text-[#525252] leading-[1.6] space-y-2">
-                    <p>
-                      {producto.descripcion ||
-                        'Prenda diseñada por Mibi Argentina para uso intensivo en agua, playa y pileta.'}
-                    </p>
-                    <p className="text-[11px] text-[#767676] mibi-tabular">
-                      Rubro: {labelRubro(producto.rubro)} · Código: {producto.idGrupo}
-                    </p>
+                <div
+                  data-open={acordeonDesc ? 'true' : 'false'}
+                  className="mibi-accordion-panel"
+                >
+                  <div className="mibi-accordion-inner">
+                    <div className="pb-4 text-[13px] font-normal text-[#544D50] leading-[1.6] space-y-3">
+                      <p>{fichaTecnica.resumenMaterial}</p>
+                      <dl className="pt-2.5 border-t border-[#EBE4DD] space-y-2 text-[12px]">
+                        {fichaTecnica.especificaciones.map((esp) => (
+                          <div
+                            key={esp.etiqueta}
+                            className="grid grid-cols-1 sm:grid-cols-[155px_1fr] gap-x-4 gap-y-0.5 items-baseline"
+                          >
+                            <dt className="text-[#787073]">{esp.etiqueta}</dt>
+                            <dd className="text-[#1B1718] leading-[1.45]">{esp.valor}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
 
+              {/* 2. Guía de talles por peso/medida + nota de seguridad oficial MIBI */}
               <div>
                 <button
                   type="button"
                   onClick={() => setAcordeonTalles((p) => !p)}
                   aria-expanded={acordeonTalles}
-                  className="w-full py-4 flex items-center justify-between text-left text-[12px] font-normal text-[#111111]"
+                  className="w-full py-4 flex items-center justify-between text-left text-[12px] font-normal text-[#1B1718]"
                 >
                   <span>Guía de talles</span>
-                  <span className="text-[15px] font-light text-[#525252]">
-                    {acordeonTalles ? '−' : '+'}
+                  <span
+                    data-open={acordeonTalles ? 'true' : 'false'}
+                    className="mibi-accordion-plus text-[16px] font-light text-[#544D50] w-5 h-5"
+                  >
+                    +
                   </span>
                 </button>
-                {acordeonTalles && (
-                  <div className="pb-4 text-[13px] font-normal text-[#525252] leading-[1.6] whitespace-pre-line">
-                    {producto.guiaTalles ||
-                      'Moldería infantil estándar Mibi Argentina. Consultanos por medidas específicas de partida antes de confirmar tu pedido.'}
+                <div
+                  data-open={acordeonTalles ? 'true' : 'false'}
+                  className="mibi-accordion-panel"
+                >
+                  <div className="mibi-accordion-inner">
+                    <div className="pb-4 text-[13px] font-normal text-[#544D50] leading-[1.6] space-y-3">
+                      <p className="whitespace-pre-line">{fichaTecnica.guiaTallesTexto}</p>
+                      {fichaTecnica.notaSeguridad && (
+                        <p className="p-3 rounded-[4px] bg-[#FDF3F7] border border-[#F0D6E1] text-[12px] text-[#1B1718] leading-[1.55]">
+                          {fichaTecnica.notaSeguridad}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
 
+              {/* 3. Despacho */}
               <div>
                 <button
                   type="button"
                   onClick={() => setAcordeonDespacho((p) => !p)}
                   aria-expanded={acordeonDespacho}
-                  className="w-full py-4 flex items-center justify-between text-left text-[12px] font-normal text-[#111111]"
+                  className="w-full py-4 flex items-center justify-between text-left text-[12px] font-normal text-[#1B1718]"
                 >
                   <span>Despacho y condiciones mayoristas</span>
-                  <span className="text-[15px] font-light text-[#525252]">
-                    {acordeonDespacho ? '−' : '+'}
+                  <span
+                    data-open={acordeonDespacho ? 'true' : 'false'}
+                    className="mibi-accordion-plus text-[16px] font-light text-[#544D50] w-5 h-5"
+                  >
+                    +
                   </span>
                 </button>
-                {acordeonDespacho && (
-                  <div className="pb-4 text-[13px] font-normal text-[#525252] leading-[1.6]">
-                    Armado y despacho desde Belgrano, CABA mediante tu expreso habitual. Precios
-                    netos más IVA 21% con Factura A o B, reserva inmediata de stock al confirmar y
-                    acreditación por QR / MODO, Tarjeta o Cuenta corriente habilitada.
+                <div
+                  data-open={acordeonDespacho ? 'true' : 'false'}
+                  className="mibi-accordion-panel"
+                >
+                  <div className="mibi-accordion-inner">
+                    <div className="pb-4 text-[13px] font-normal text-[#544D50] leading-[1.6]">
+                      Armado y despacho desde Belgrano, CABA mediante tu expreso habitual. Precios
+                      netos más IVA 21% con Factura A o B, reserva inmediata de stock al confirmar y
+                      acreditación por QR / MODO, Tarjeta o Cuenta corriente habilitada.
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
 
+              {/* 4. Referencia de reventa */}
               {cliente && (
                 <div>
                   <button
                     type="button"
                     onClick={() => setAcordeonReventa((p) => !p)}
                     aria-expanded={acordeonReventa}
-                    className="w-full py-4 flex items-center justify-between text-left text-[12px] font-normal text-[#111111]"
+                    className="w-full py-4 flex items-center justify-between text-left text-[12px] font-normal text-[#1B1718]"
                   >
                     <span>Referencia de reventa para tu local</span>
-                    <span className="text-[15px] font-light text-[#525252]">
-                      {acordeonReventa ? '−' : '+'}
+                    <span
+                      data-open={acordeonReventa ? 'true' : 'false'}
+                      className="mibi-accordion-plus text-[16px] font-light text-[#544D50] w-5 h-5"
+                    >
+                      +
                     </span>
                   </button>
-                  {acordeonReventa && (
-                    <div className="pb-4 space-y-3 text-[12px] text-[#525252]">
-                      <div className="flex items-center justify-between">
-                        <span>Multiplicador sugerido</span>
-                        <div className="flex items-center gap-3 mibi-tabular">
-                          {MULTIPLICADORES.map((m) => (
-                            <button
-                              key={m}
-                              type="button"
-                              onClick={() => setMultiploReventa(m)}
-                              className={
-                                multiploReventa === m
-                                  ? 'text-[#111111] underline underline-offset-4'
-                                  : 'text-[#767676] hover:text-[#111111]'
-                              }
-                            >
-                              {m.toFixed(1)}×
-                            </button>
-                          ))}
+                  <div
+                    data-open={acordeonReventa ? 'true' : 'false'}
+                    className="mibi-accordion-panel"
+                  >
+                    <div className="mibi-accordion-inner">
+                      <div className="pb-4 space-y-3 text-[12px] text-[#544D50]">
+                        <div className="flex items-center justify-between">
+                          <span>Multiplicador sugerido</span>
+                          <div className="flex items-center gap-3 mibi-tabular">
+                            {MULTIPLICADORES.map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setMultiploReventa(m)}
+                                className={
+                                  multiploReventa === m
+                                    ? 'text-[#1B1718] underline underline-offset-4 decoration-[#F4B6CE] decoration-2'
+                                    : 'text-[#787073] hover:text-[#1B1718]'
+                                }
+                              >
+                                {m.toFixed(1)}×
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                      <div className="space-y-1.5 mibi-tabular pt-1 border-t border-[#F0F0F0]">
-                        <div className="flex justify-between">
-                          <span>Costo unitario final c/ IVA</span>
-                          <span className="text-[#111111]">
-                            {formatARS(reventaStats.costoConIva)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>PVP sugerido ({multiploReventa.toFixed(1)}×)</span>
-                          <span className="text-[#111111]">
-                            {formatARS(reventaStats.pvpSugerido)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-[#14532D]">
-                          <span>
-                            Margen estimado ({reventaStats.unidadesRef} u.)
-                          </span>
-                          <span>+{formatARS(reventaStats.margenTotal)}</span>
+                        <div className="space-y-1.5 mibi-tabular pt-1 border-t border-[#EBE4DD]">
+                          <div className="flex justify-between">
+                            <span>Costo unitario final c/ IVA</span>
+                            <span className="text-[#1B1718]">
+                              {formatARS(reventaStats.costoConIva)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>PVP sugerido ({multiploReventa.toFixed(1)}×)</span>
+                            <span className="text-[#1B1718]">
+                              {formatARS(reventaStats.pvpSugerido)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-[#14532D]">
+                            <span>Margen estimado ({reventaStats.unidadesRef} u.)</span>
+                            <span>+{formatARS(reventaStats.margenTotal)}</span>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
             </div>
@@ -579,30 +697,133 @@ export function ProductoDetalleView({
         </div>
       </div>
 
-      {/* Relacionados */}
+      {/* Sección Exclusiva: Combiná la línea [Personaje] */}
+      {mundoMibi && piezasCoordinadas.length > 0 && (
+        <section
+          ref={worldReveal.ref}
+          data-visible={worldReveal.visible ? 'true' : 'false'}
+          className="mibi-reveal mt-20 pt-14 border-t border-[#F0D6E1]"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 mb-8">
+            <div>
+              <h2 className="mibi-serif text-[26px] md:text-[30px] font-light text-[#1B1718]">
+                Combiná la línea {mundoMibi.nombre}
+              </h2>
+              <p className="mt-1 text-[12px] text-[#544D50]">
+                Piezas del mismo personaje para exhibir el look completo en tu vidriera.
+              </p>
+            </div>
+            <Link
+              href={`/tienda?q=${encodeURIComponent(mundoMibi.nombre)}`}
+              className="text-[12px] text-[#1B1718] underline underline-offset-4 hover:text-[#544D50]"
+            >
+              Ver toda la línea {mundoMibi.nombre}
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-x-3 gap-y-10 md:gap-x-5">
+            {piezasCoordinadas.map((coord) => {
+              const coordPrecio = calcularPrecioNetoCliente(coord.precioNeto, descuentoCliente);
+              const imgUrl = coord.imagenes[0]?.url;
+              const coordStock = coord.variantes
+                .filter((v) => v.activo)
+                .reduce((acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado), 0);
+              const justSummed = coordAddedId === coord.idGrupo;
+
+              return (
+                <article
+                  key={coord.idGrupo}
+                  onMouseEnter={() => prewarmProduct(coord.slug, imgUrl, router.prefetch)}
+                  onTouchStart={() => prewarmProduct(coord.slug, imgUrl, router.prefetch)}
+                  className="flex flex-col group"
+                >
+                  <Link
+                    href={`/tienda/producto/${coord.slug}`}
+                    onFocus={() => prewarmProduct(coord.slug, imgUrl, router.prefetch)}
+                    className="block aspect-[4/5] w-full rounded-[4px] bg-[#FAF6F0] overflow-hidden"
+                  >
+                    {imgUrl ? (
+                      <img
+                        src={imgUrl}
+                        alt={coord.nombre}
+                        loading="lazy"
+                        className="w-full h-full object-cover transition-transform duration-[550ms] ease-[var(--ease-editorial)] group-hover:scale-[1.035]"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center mibi-serif text-[18px] text-[#787073]">
+                        Mibi
+                      </div>
+                    )}
+                  </Link>
+
+                  <div className="pt-3 flex items-baseline justify-between gap-2">
+                    <Link
+                      href={`/tienda/producto/${coord.slug}`}
+                      className="text-[12.5px] md:text-[13px] font-normal text-[#1B1718] line-clamp-1 hover:underline underline-offset-4"
+                    >
+                      {coord.nombre}
+                    </Link>
+                    {cliente && (
+                      <span className="text-[12.5px] md:text-[13px] font-normal text-[#1B1718] mibi-tabular shrink-0">
+                        {formatARS(coordPrecio)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-[#787073]">{labelRubro(coord.rubro)}</span>
+                    {cliente && coordStock > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleAddPiezaCoordinada(coord)}
+                        className="text-[#1B1718] underline underline-offset-4 hover:text-[#544D50]"
+                      >
+                        {justSummed ? 'Sumado' : '+ Sumar'}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Relacionados del mismo rubro */}
       {relacionados.length > 0 && (
-        <section className="mt-20 pt-14 border-t border-[#E6E6E6]">
-          <h2 className="mibi-serif text-[26px] font-normal text-[#111111] mb-8">
+        <section
+          ref={relReveal.ref}
+          data-visible={relReveal.visible ? 'true' : 'false'}
+          className="mibi-reveal mt-16 pt-14 border-t border-[#EBE4DD]"
+        >
+          <h2 className="mibi-serif text-[26px] font-light text-[#1B1718] mb-8">
             También en {labelRubro(producto.rubro)}
           </h2>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-x-3 gap-y-11 md:gap-x-5 md:gap-y-12">
             {relacionados.map((rel) => {
               const relPrecio = calcularPrecioNetoCliente(rel.precioNeto, descuentoCliente);
+              const relImg = rel.imagenes[0]?.url;
               return (
-                <article key={rel.idGrupo} className="flex flex-col">
+                <article
+                  key={rel.idGrupo}
+                  onMouseEnter={() => prewarmProduct(rel.slug, relImg, router.prefetch)}
+                  onTouchStart={() => prewarmProduct(rel.slug, relImg, router.prefetch)}
+                  className="flex flex-col group"
+                >
                   <Link
                     href={`/tienda/producto/${rel.slug}`}
-                    className="block aspect-[4/5] w-full bg-[#F7F6F4] overflow-hidden"
+                    onFocus={() => prewarmProduct(rel.slug, relImg, router.prefetch)}
+                    className="block aspect-[4/5] w-full rounded-[4px] bg-[#FAF6F0] overflow-hidden"
                   >
-                    {rel.imagenes[0]?.url ? (
+                    {relImg ? (
                       <img
-                        src={rel.imagenes[0].url}
+                        src={relImg}
                         alt={rel.nombre}
                         loading="lazy"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover transition-transform duration-[550ms] ease-[var(--ease-editorial)] group-hover:scale-[1.035]"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center mibi-serif text-[18px] text-[#767676]">
+                      <div className="w-full h-full flex items-center justify-center mibi-serif text-[18px] text-[#787073]">
                         Mibi
                       </div>
                     )}
@@ -610,12 +831,12 @@ export function ProductoDetalleView({
                   <div className="pt-3 flex flex-col md:flex-row md:items-baseline md:justify-between gap-1 md:gap-3">
                     <Link
                       href={`/tienda/producto/${rel.slug}`}
-                      className="text-[12.5px] md:text-[13px] font-normal text-[#111111] line-clamp-1 hover:underline underline-offset-4"
+                      className="text-[12.5px] md:text-[13px] font-normal text-[#1B1718] line-clamp-1 hover:underline underline-offset-4"
                     >
                       {rel.nombre}
                     </Link>
                     {cliente && (
-                      <span className="text-[12.5px] md:text-[13px] font-normal text-[#111111] mibi-tabular shrink-0">
+                      <span className="text-[12.5px] md:text-[13px] font-normal text-[#1B1718] mibi-tabular shrink-0">
                         {formatARS(relPrecio)}
                       </span>
                     )}
@@ -627,22 +848,22 @@ export function ProductoDetalleView({
         </section>
       )}
 
-      {/* Lightbox Plano sobre Blanco Puro */}
+      {/* Lightbox Editorial */}
       {lightboxOpen && imgs.length > 0 && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`Galería ampliada de ${producto.nombre}`}
-          className="fixed inset-0 z-50 bg-white flex flex-col"
+          className="mibi-lightbox-pop fixed inset-0 z-50 bg-[#FFFEFC] flex flex-col"
         >
-          <div className="h-14 px-6 lg:px-10 border-b border-[#E6E6E6] flex items-center justify-between text-[12px] text-[#111111]">
+          <div className="h-14 px-6 lg:px-10 border-b border-[#EBE4DD] flex items-center justify-between text-[12px] text-[#1B1718]">
             <span className="mibi-tabular">
               {lightboxIdx + 1} / {imgs.length}
             </span>
             <button
               type="button"
               onClick={() => setLightboxOpen(false)}
-              className="text-[#525252] hover:text-[#111111]"
+              className="text-[#544D50] hover:text-[#1B1718]"
             >
               Cerrar
             </button>
@@ -652,12 +873,12 @@ export function ProductoDetalleView({
             <img
               src={imgs[lightboxIdx]?.url}
               alt={producto.nombre}
-              className="max-h-[82vh] w-auto max-w-full object-contain"
+              className="max-h-[82vh] w-auto max-w-full rounded-[4px] object-contain"
             />
           </div>
 
           {imgs.length > 1 && (
-            <div className="h-14 px-6 lg:px-10 border-t border-[#E6E6E6] flex items-center justify-between text-[12px] text-[#111111]">
+            <div className="h-14 px-6 lg:px-10 border-t border-[#EBE4DD] flex items-center justify-between text-[12px] text-[#1B1718]">
               <button
                 type="button"
                 onClick={() => setLightboxIdx((prev) => (prev - 1 + imgs.length) % imgs.length)}
@@ -679,17 +900,17 @@ export function ProductoDetalleView({
 
       {/* Barra Fija Inferior Móvil (390px) */}
       {cliente && (
-        <div className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-white border-t border-[#111111] px-4 py-3 flex items-center justify-between gap-4">
-          <span className="text-[12px] text-[#111111] mibi-tabular">
+        <div className="md:hidden fixed inset-x-0 bottom-0 z-40 bg-[#FFFEFC] border-t border-[#1B1718] px-4 py-3 flex items-center justify-between gap-4">
+          <span className="text-[12px] text-[#1B1718] mibi-tabular">
             {totalUnidadesSeleccionadas} u. · {formatARS(subtotalSeleccionado)} neto
           </span>
           <button
             type="button"
             disabled={totalUnidadesSeleccionadas <= 0}
             onClick={() => handleAgregarBolsa(true)}
-            className="h-10 px-5 bg-[#111111] text-white text-[11px] uppercase tracking-[0.1em] font-normal hover:bg-[#F4B6CE] hover:text-[#111111] transition-colors duration-200 disabled:bg-[#E6E6E6] disabled:text-[#767676]"
+            className="mibi-btn-sweep h-10 px-5 rounded-[4px] text-[11px] uppercase tracking-[0.1em] font-normal"
           >
-            Agregar
+            <span>Agregar</span>
           </button>
         </div>
       )}

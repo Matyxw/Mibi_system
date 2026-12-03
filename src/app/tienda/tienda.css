@@ -1,20 +1,24 @@
 .mibi-store {
-  --bg: #FFFFFF;           /* Lienzo galería puro (92%) */
-  --studio: #F7F6F4;       /* Fondo uniforme neutro de estudio fotográfico 4:5 */
-  --ink: #111111;          /* Tinta pura (contraste 18.8:1 sobre blanco, 11.2:1 sobre #F4B6CE) */
-  --ink-2: #525252;        /* Texto secundario calmo (contraste 7.5:1) */
-  --muted: #767676;        /* Códigos y metadatos (contraste 4.6:1 AA verificado) */
-  --strike: #9A9A9A;       /* Precio lista anterior tachado */
-  --hairline: #E6E6E6;     /* Divisor arquitectónico ultrafino 1px */
-  --hairline-soft: #F0F0F0;/* Divisor interno sutil de filas */
-  --input-border: #D4D4D4; /* Borde de inputs en reposo */
-  --pink: #F4B6CE;         /* Rosa original exacto muestreado de public/mibi-logo-pink.png */
-  --pink-hover: #ECA4C0;   /* Variación mínima del mismo rosa (cero bordó) */
-  --row-active: #FBF6F8;   /* Tinte apenas perceptible solo en filas cargadas de Lista */
-  --ok: #14532D;           /* Verde sobrio estado cumplido/pagado (contraste 9.1:1) */
-  --ok-bg: #F4F9F6;
-  --err: #991B1B;          /* Rojo sobrio error/agotado (contraste 8.2:1) */
+  --bg: #FFFEFC;              /* Marfil solar luminoso */
+  --sand: #FAF6F0;            /* Arena suave de estudio para fondos de foto y bandas */
+  --blush: #FDF3F7;           /* Rubor suave solar MIBI para bloques editoriales */
+  --blush-2: #FCE6EF;         /* Tinte rosa limpio para hover sutil */
+  --pink: #F4B6CE;            /* Rosa original exacto de public/mibi-logo-pink.png */
+  --pink-hover: #ECA3BF;      /* Variación mínima del mismo rosa */
+  --ink: #1B1718;             /* Carbón cálido (contraste 17.8:1 sobre #FFFEFC, 10.6:1 sobre #F4B6CE) */
+  --ink-2: #544D50;           /* Cuerpo editorial cálido */
+  --muted: #787073;           /* Metadatos y códigos (contraste AA) */
+  --strike: #9E9599;          /* Precio tachado */
+  --hairline: #EBE4DD;        /* Divisores cálidos ultrafinos 1px */
+  --hairline-pink: #F0D6E1;   /* Divisor sutil en bloques rosados */
+  --input-border: #D9D0C9;    /* Borde cálido en reposo */
+  --ok: #14532D;
+  --ok-bg: #F3FAF6;
+  --err: #991B1B;
   --err-bg: #FDF5F5;
+
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-drawer: cubic-bezier(0.16, 1, 0.3, 1);
 
   font-family: var(--font-mibi-sans), 'Hanken Grotesk', system-ui, -apple-system, sans-serif;
   background-color: var(--bg);
@@ -24,23 +28,15 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-.mibi-store,
-.mibi-store *,
-.mibi-store *::before,
-.mibi-store *::after {
-  border-radius: 0px !important;
-  box-shadow: none !important;
-}
-
 .mibi-serif {
-  font-family: var(--font-mibi-serif), 'Cormorant Garamond', Georgia, serif;
+  font-family: var(--font-mibi-serif), 'Fraunces', Georgia, serif;
 }
 
 .mibi-tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Ocultar scrollbar nativa fea en Windows/Linux manteniendo scroll táctil y rueda */
+/* Ocultar scrollbar nativa manteniendo scroll táctil y rueda */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -53,20 +49,293 @@
 .mibi-store a:focus-visible,
 .mibi-store button:focus-visible,
 .mibi-store select:focus-visible {
-  outline: 1.5px solid #111111;
+  outline: 1.5px solid #1B1718;
   outline-offset: 2px;
 }
 
 .mibi-store input:focus-visible,
 .mibi-store textarea:focus-visible {
   outline: none;
-  border-color: #111111;
+  border-color: #1B1718;
 }
 
-/* Selección de texto con firma silenciosa MIBI */
+/* Selección de texto con firma solar MIBI */
 .mibi-store ::selection {
   background-color: #F4B6CE;
-  color: #111111;
+  color: #1B1718;
+}
+
+/* Botón primario con barrido rosa #F4B6CE en GPU */
+.mibi-btn-sweep {
+  position: relative;
+  overflow: hidden;
+  background-color: #1B1718;
+  color: #FFFFFF;
+  transition: color 300ms var(--ease-editorial);
+}
+
+.mibi-btn-sweep::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-color: #F4B6CE;
+  transform: translate3d(-101%, 0, 0);
+  transition: transform 320ms var(--ease-editorial);
+  z-index: 0;
+}
+
+.mibi-btn-sweep > * {
+  position: relative;
+  z-index: 1;
+}
+
+.mibi-btn-sweep:hover:not(:disabled)::before,
+.mibi-btn-sweep:focus-visible:not(:disabled)::before {
+  transform: translate3d(0, 0, 0);
+}
+
+.mibi-btn-sweep:hover:not(:disabled),
+.mibi-btn-sweep:focus-visible:not(:disabled) {
+  color: #1B1718;
+}
+
+.mibi-btn-sweep:disabled {
+  background-color: #EBE4DD;
+  color: #787073;
+  cursor: not-allowed;
+}
+
+.mibi-btn-sweep:disabled::before {
+  display: none;
+}
+
+/* Keyframes GPU-only (transform + opacity) */
+@keyframes mibiDelayedAppear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mibi-delayed-loading {
+  animation: mibiDelayedAppear 200ms var(--ease-editorial) 160ms both;
+}
+
+@keyframes mibiHeroSettle {
+  from {
+    transform: scale(1.035);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.mibi-hero-settle {
+  animation: mibiHeroSettle 900ms var(--ease-editorial) both;
+}
+
+@keyframes mibiRiseIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mibi-stagger-0 {
+  animation: mibiRiseIn 480ms var(--ease-editorial) 0ms both;
+}
+.mibi-stagger-1 {
+  animation: mibiRiseIn 480ms var(--ease-editorial) 70ms both;
+}
+.mibi-stagger-2 {
+  animation: mibiRiseIn 480ms var(--ease-editorial) 130ms both;
+}
+
+@keyframes mibiViewFade {
+  from {
+    opacity: 0.25;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mibi-view-fade {
+  animation: mibiViewFade 240ms var(--ease-editorial) both;
+}
+
+@keyframes mibiSearchDrop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mibi-search-drop {
+  animation: mibiSearchDrop 220ms var(--ease-editorial) both;
+}
+
+@keyframes mibiDrawerSlide {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mibi-drawer-slide {
+  animation: mibiDrawerSlide 340ms var(--ease-drawer) both;
+}
+
+@keyframes mibiDrawerLeftSlide {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mibi-drawer-left-slide {
+  animation: mibiDrawerLeftSlide 320ms var(--ease-drawer) both;
+}
+
+@keyframes mibiBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mibi-backdrop-fade {
+  animation: mibiBackdropFade 240ms ease-out both;
+}
+
+@keyframes mibiLightboxPop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mibi-lightbox-pop {
+  animation: mibiLightboxPop 240ms var(--ease-editorial) both;
+}
+
+@keyframes mibiToastSlide {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mibi-toast-slide {
+  animation: mibiToastSlide 240ms var(--ease-editorial) both;
+}
+
+@keyframes mibiBagPulse {
+  0% {
+    transform: scale(1);
+    background-color: transparent;
+  }
+  38% {
+    transform: scale(1.06);
+    background-color: #FCE6EF;
+  }
+  100% {
+    transform: scale(1);
+    background-color: transparent;
+  }
+}
+
+.mibi-bag-pulse {
+  animation: mibiBagPulse 440ms var(--ease-editorial);
+}
+
+/* Subrayado rosa expandiéndose desde el centro para familias */
+.mibi-family-underline {
+  position: relative;
+}
+
+.mibi-family-underline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  background-color: #F4B6CE;
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 260ms var(--ease-editorial);
+}
+
+.group:hover .mibi-family-underline::after,
+.mibi-family-underline[data-active='true']::after {
+  transform: scaleX(1);
+}
+
+/* Acordeones líquidos por CSS Grid */
+.mibi-accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms var(--ease-editorial), opacity 240ms ease-out;
+  opacity: 0;
+}
+
+.mibi-accordion-panel[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.mibi-accordion-inner {
+  overflow: hidden;
+}
+
+.mibi-accordion-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 260ms var(--ease-editorial);
+}
+
+.mibi-accordion-plus[data-open='true'] {
+  transform: rotate(45deg);
+}
+
+/* Revelado orgánico below-the-fold */
+.mibi-reveal {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition: opacity 520ms var(--ease-editorial), transform 520ms var(--ease-editorial);
+}
+
+.mibi-reveal[data-visible='true'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -75,7 +344,13 @@
   .mibi-store *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .mibi-reveal {
+    opacity: 1 !important;
+    transform: none !important;
   }
 }
 

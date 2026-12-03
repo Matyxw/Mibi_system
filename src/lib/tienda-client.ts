@@ -55,6 +55,27 @@ export const labelRubro = (rubro: string): string => {
   return RUBRO_ETIQUETAS[up] ?? up;
 };
 
+const prewarmedSlugs = new Set<string>();
+const prewarmedImages = new Set<string>();
+
+export const prewarmProduct = (
+  slug: string,
+  primaryImgUrl: string | undefined,
+  prefetchFn?: (href: string) => void
+): void => {
+  if (typeof window === 'undefined') return;
+  if (slug && prefetchFn && !prewarmedSlugs.has(slug)) {
+    prewarmedSlugs.add(slug);
+    prefetchFn(`/tienda/producto/${slug}`);
+  }
+  if (primaryImgUrl && !prewarmedImages.has(primaryImgUrl)) {
+    prewarmedImages.add(primaryImgUrl);
+    const img = new window.Image();
+    img.decoding = 'async';
+    img.src = primaryImgUrl;
+  }
+};
+
 export const readBrowserStorage = <T>(key: string, fallback: T): T => {
   if (typeof window === 'undefined') return fallback;
   try {
