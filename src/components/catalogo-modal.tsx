@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Archive, Edit3, PackagePlus, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   archivarProductoCatalogoAction,
@@ -52,18 +52,33 @@ export function CatalogoModal({
     { codigo: '', etiqueta: 'T2 (3-6 años)' }
   ]);
 
-  const cargar = async (): Promise<void> => {
+  const cargar = useCallback(async (): Promise<void> => {
     setCargando(true);
-    const res = await listarProductosCustomAction(esAdmin);
-    if (res.ok && res.data) {
-      setProductos(res.data);
+    try {
+      const res = await listarProductosCustomAction(esAdmin);
+      if (res.ok && res.data) {
+        setProductos(res.data);
+      } else {
+        onNotify(res.error ?? 'No se pudo cargar el catálogo.', 'red');
+      }
+    } catch {
+      onNotify('Error de conexión al cargar el catálogo. Intentá nuevamente.', 'red');
+    } finally {
+      setCargando(false);
     }
-    setCargando(false);
-  };
+  }, [esAdmin, onNotify]);
 
   useEffect(() => {
     void cargar();
-  }, [esAdmin]);
+  }, [cargar]);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   const resetForm = (): void => {
     setEditId(null);
@@ -132,43 +147,53 @@ export function CatalogoModal({
       return;
     }
 
+    if (guardando) return;
     setGuardando(true);
-    const res = editId
-      ? await editarProductoCatalogoAction(editId, {
-          nombre: nombre.trim(),
-          rubro: rubroFinal,
-          precioNeto: precio,
-          variantes: varsPayload
-        })
-      : await crearProductoCatalogoAction({
-          nombre: nombre.trim(),
-          rubro: rubroFinal,
-          precioNeto: precio,
-          variantes: varsPayload
-        });
-    setGuardando(false);
+    try {
+      const res = editId
+        ? await editarProductoCatalogoAction(editId, {
+            nombre: nombre.trim(),
+            rubro: rubroFinal,
+            precioNeto: precio,
+            variantes: varsPayload
+          })
+        : await crearProductoCatalogoAction({
+            nombre: nombre.trim(),
+            rubro: rubroFinal,
+            precioNeto: precio,
+            variantes: varsPayload
+          });
 
-    if (!res.ok) {
-      onNotify(res.error ?? 'No se pudo guardar el producto.', 'red');
-      return;
+      if (!res.ok) {
+        onNotify(res.error ?? 'No se pudo guardar el producto.', 'red');
+        return;
+      }
+
+      onNotify(editId ? 'Producto actualizado en catálogo.' : 'Producto agregado al catálogo.', 'green');
+      resetForm();
+      setMostrarForm(false);
+      await cargar();
+      await onCatalogoActualizado();
+    } catch {
+      onNotify('Error de conexión al guardar el producto. Intentá nuevamente.', 'red');
+    } finally {
+      setGuardando(false);
     }
-
-    onNotify(editId ? 'Producto actualizado en catálogo.' : 'Producto agregado al catálogo.', 'green');
-    resetForm();
-    setMostrarForm(false);
-    await cargar();
-    await onCatalogoActualizado();
   };
 
   const handleToggleArchivar = async (p: ProductoCustomRecord): Promise<void> => {
-    const res = await archivarProductoCatalogoAction({ id: p.id, activo: !p.activo });
-    if (!res.ok) {
-      onNotify(res.error ?? 'No se pudo actualizar el estado.', 'red');
-      return;
+    try {
+      const res = await archivarProductoCatalogoAction({ id: p.id, activo: !p.activo });
+      if (!res.ok) {
+        onNotify(res.error ?? 'No se pudo actualizar el estado.', 'red');
+        return;
+      }
+      onNotify(p.activo ? `${p.nombre} archivado.` : `${p.nombre} reactivado.`, 'neutral');
+      await cargar();
+      await onCatalogoActualizado();
+    } catch {
+      onNotify('Error de conexión al actualizar el estado. Intentá nuevamente.', 'red');
     }
-    onNotify(p.activo ? `${p.nombre} archivado.` : `${p.nombre} reactivado.`, 'neutral');
-    await cargar();
-    await onCatalogoActualizado();
   };
 
   const precioPreview = round2(parseFloat(precioNetoStr.replace(',', '.')) || 0);
@@ -180,6 +205,9 @@ export function CatalogoModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Catálogo, Stock y Tienda Web"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-2xl bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-2xl p-6 space-y-5 max-h-[88vh] overflow-y-auto"
       >

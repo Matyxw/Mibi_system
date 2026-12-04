@@ -56,49 +56,73 @@ export function EquipoModal({
   const cargarUsuarios = async (): Promise<void> => {
     if (!esAdmin) return;
     setCargando(true);
-    const res = await listarUsuariosAction();
-    if (res.ok && res.data) {
-      setUsuarios(res.data);
+    try {
+      const res = await listarUsuariosAction();
+      if (res.ok && res.data) {
+        setUsuarios(res.data);
+      } else {
+        onNotify(res.error ?? 'No se pudieron cargar los usuarios.', 'red');
+      }
+    } catch {
+      onNotify('Error de conexión al cargar usuarios. Intentá nuevamente.', 'red');
+    } finally {
+      setCargando(false);
     }
-    setCargando(false);
   };
 
   useEffect(() => {
     void cargarUsuarios();
   }, [esAdmin]);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   const handleCrearUsuario = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (guardando) return;
     setGuardando(true);
-    const res = await crearUsuarioAction({
-      username: nuevoUsername.trim(),
-      nombre: nuevoNombre.trim(),
-      rol: nuevoRol,
-      password: nuevaPassword
-    });
-    setGuardando(false);
-    if (!res.ok) {
-      onNotify(res.error ?? 'No se pudo crear el usuario.', 'red');
-      return;
+    try {
+      const res = await crearUsuarioAction({
+        username: nuevoUsername.trim(),
+        nombre: nuevoNombre.trim(),
+        rol: nuevoRol,
+        password: nuevaPassword
+      });
+      if (!res.ok) {
+        onNotify(res.error ?? 'No se pudo crear el usuario.', 'red');
+        return;
+      }
+      setNuevoUsername('');
+      setNuevoNombre('');
+      setNuevaPassword('');
+      onNotify(`Usuario ${res.data?.nombre} creado.`, 'green');
+      await cargarUsuarios();
+      if (onEquipoActualizado) await onEquipoActualizado();
+    } catch {
+      onNotify('Error de conexión al crear el usuario. Intentá nuevamente.', 'red');
+    } finally {
+      setGuardando(false);
     }
-    setNuevoUsername('');
-    setNuevoNombre('');
-    setNuevaPassword('');
-    onNotify(`Usuario ${res.data?.nombre} creado.`, 'green');
-    await cargarUsuarios();
-    if (onEquipoActualizado) await onEquipoActualizado();
   };
 
   const handleCambiarRol = async (u: UsuarioEquipo, rol: RolUsuario): Promise<void> => {
-    const res = await cambiarRolUsuarioAction({ userId: u.id, rol });
-    if (!res.ok) {
-      onNotify(res.error ?? 'No se pudo cambiar el rol.', 'red');
-      return;
+    try {
+      const res = await cambiarRolUsuarioAction({ userId: u.id, rol });
+      if (!res.ok) {
+        onNotify(res.error ?? 'No se pudo cambiar el rol.', 'red');
+        return;
+      }
+      onNotify(`Rol de ${u.nombre} actualizado a ${rolUsuarioToLabel(rol)}.`, 'green');
+      await cargarUsuarios();
+      if (onEquipoActualizado) await onEquipoActualizado();
+    } catch {
+      onNotify('Error de conexión al cambiar el rol. Intentá nuevamente.', 'red');
     }
-    onNotify(`Rol de ${u.nombre} actualizado a ${rolUsuarioToLabel(rol)}.`, 'green');
-    await cargarUsuarios();
-    if (onEquipoActualizado) await onEquipoActualizado();
   };
 
   const handleRotarPassword = async (userId: string): Promise<void> => {
@@ -108,27 +132,36 @@ export function EquipoModal({
       return;
     }
     setGuardando(true);
-    const res = await rotarPasswordAction({ userId, nuevaPassword: passwordRotada });
-    setGuardando(false);
-    if (!res.ok) {
-      onNotify(res.error ?? 'No se pudo cambiar la contraseña.', 'red');
-      return;
+    try {
+      const res = await rotarPasswordAction({ userId, nuevaPassword: passwordRotada });
+      if (!res.ok) {
+        onNotify(res.error ?? 'No se pudo cambiar la contraseña.', 'red');
+        return;
+      }
+      setRotandoId(null);
+      setPasswordRotada('');
+      onNotify('Contraseña actualizada. Las sesiones anteriores de ese usuario fueron cerradas.', 'green');
+      await cargarUsuarios();
+    } catch {
+      onNotify('Error de conexión al cambiar la contraseña. Intentá nuevamente.', 'red');
+    } finally {
+      setGuardando(false);
     }
-    setRotandoId(null);
-    setPasswordRotada('');
-    onNotify('Contraseña actualizada. Las sesiones anteriores de ese usuario fueron cerradas.', 'green');
-    await cargarUsuarios();
   };
 
   const handleToggleActivo = async (u: UsuarioEquipo): Promise<void> => {
-    const res = await toggleActivoUsuarioAction({ userId: u.id, activo: !u.activo });
-    if (!res.ok) {
-      onNotify(res.error ?? 'No se pudo actualizar el estado.', 'red');
-      return;
+    try {
+      const res = await toggleActivoUsuarioAction({ userId: u.id, activo: !u.activo });
+      if (!res.ok) {
+        onNotify(res.error ?? 'No se pudo actualizar el estado.', 'red');
+        return;
+      }
+      onNotify(u.activo ? `${u.nombre} deshabilitado.` : `${u.nombre} habilitado.`, 'neutral');
+      await cargarUsuarios();
+      if (onEquipoActualizado) await onEquipoActualizado();
+    } catch {
+      onNotify('Error de conexión al actualizar el estado. Intentá nuevamente.', 'red');
     }
-    onNotify(u.activo ? `${u.nombre} deshabilitado.` : `${u.nombre} habilitado.`, 'neutral');
-    await cargarUsuarios();
-    if (onEquipoActualizado) await onEquipoActualizado();
   };
 
   const handleConfirmarReinicio = async (): Promise<void> => {
@@ -136,12 +169,17 @@ export function EquipoModal({
       return;
     }
     setReiniciando(true);
-    const ok = await onReiniciarSistema();
-    setReiniciando(false);
-    if (ok) {
-      setConfirmTextoReinicio('');
-      setMostrarPeligro(false);
-      onClose();
+    try {
+      const ok = await onReiniciarSistema();
+      if (ok) {
+        setConfirmTextoReinicio('');
+        setMostrarPeligro(false);
+        onClose();
+      }
+    } catch {
+      onNotify('Error de conexión al reiniciar el sistema. Intentá nuevamente.', 'red');
+    } finally {
+      setReiniciando(false);
     }
   };
 
@@ -151,6 +189,9 @@ export function EquipoModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={esAdmin ? 'Equipo y configuración' : 'Mi cuenta'}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-2xl p-6 space-y-5 max-h-[88vh] overflow-y-auto"
       >

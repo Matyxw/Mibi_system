@@ -221,6 +221,28 @@ export function PedidoDrawer({
   const derivacionSectionRef = useRef<HTMLDivElement | null>(null);
   const chequesSectionRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const saveStateTimerRef = useRef<Partial<Record<SaveSection, number>>>({});
+  const printTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const saveTimers = saveStateTimerRef.current;
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      for (const key of Object.keys(saveTimers) as SaveSection[]) {
+        const id = saveTimers[key];
+        if (id !== undefined) {
+          window.clearTimeout(id);
+          delete saveTimers[key];
+        }
+      }
+      if (printTimerRef.current !== null) {
+        window.clearTimeout(printTimerRef.current);
+        printTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const cuentasDeposito = useMemo(
     () => cuentasAsignables.filter((c) => isDepositoRole(c.rol)),
@@ -340,25 +362,40 @@ export function PedidoDrawer({
     motivo: string
   ): Promise<boolean> => {
     setSaveState((prev) => ({ ...prev, [section]: 'saving' }));
-    const ok = await onPatch(pedido.id, patch, motivo, pedido.version);
-    if (ok) {
-      setSaveState((prev) => ({ ...prev, [section]: 'saved' }));
-      window.setTimeout(() => {
+    try {
+      const ok = await onPatch(pedido.id, patch, motivo, pedido.version);
+      if (ok) {
+        setSaveState((prev) => ({ ...prev, [section]: 'saved' }));
+        const prevTimer = saveStateTimerRef.current[section];
+        if (prevTimer !== undefined) {
+          window.clearTimeout(prevTimer);
+        }
+        saveStateTimerRef.current[section] = window.setTimeout(() => {
+          setSaveState((prev) => {
+            if (prev[section] !== 'saved') return prev;
+            const next = { ...prev };
+            delete next[section];
+            return next;
+          });
+          delete saveStateTimerRef.current[section];
+        }, 2000);
+      } else {
         setSaveState((prev) => {
-          if (prev[section] !== 'saved') return prev;
           const next = { ...prev };
           delete next[section];
           return next;
         });
-      }, 2000);
-    } else {
+      }
+      return ok;
+    } catch {
       setSaveState((prev) => {
         const next = { ...prev };
         delete next[section];
         return next;
       });
+      onNotify('Error de conexión al guardar cambios. Intentá nuevamente.', 'red');
+      return false;
     }
-    return ok;
   };
 
   const renderSaveBadge = (section: SaveSection): React.JSX.Element | null => {
@@ -400,28 +437,33 @@ export function PedidoDrawer({
       return;
     }
     setEnviandoCuenta(true);
-    const res = await onEnviarACuentas({
-      pedidoIds: [pedido.id],
-      usuarioIds: [cuentaDestinoId],
-      prioridad: prioridadEnvio,
-      notaEnvio,
-      forzarSinPago
-    });
-    setEnviandoCuenta(false);
+    try {
+      const res = await onEnviarACuentas({
+        pedidoIds: [pedido.id],
+        usuarioIds: [cuentaDestinoId],
+        prioridad: prioridadEnvio,
+        notaEnvio,
+        forzarSinPago
+      });
 
-    if (res.requiereConfirmacionSinPago) {
-      setRequiereConfirmSinPago(true);
-      return;
+      if (res.requiereConfirmacionSinPago) {
+        setRequiereConfirmSinPago(true);
+        return;
+      }
+      if (!res.ok) {
+        onNotify(res.error ?? 'No se pudo enviar a la cuenta seleccionada.', 'red');
+        return;
+      }
+      setRequiereConfirmSinPago(false);
+      setMostrarEnviar(false);
+      setNotaEnvio('');
+      setPrioridadEnvio('NORMAL');
+      onNotify(`Pedido #${pedido.numeroPedido} enviado a la cuenta.`, 'green');
+    } catch {
+      onNotify('Error de conexión al enviar a la cuenta. Intentá nuevamente.', 'red');
+    } finally {
+      setEnviandoCuenta(false);
     }
-    if (!res.ok) {
-      onNotify(res.error ?? 'No se pudo enviar a la cuenta seleccionada.', 'red');
-      return;
-    }
-    setRequiereConfirmSinPago(false);
-    setMostrarEnviar(false);
-    setNotaEnvio('');
-    setPrioridadEnvio('NORMAL');
-    onNotify(`Pedido #${pedido.numeroPedido} enviado a la cuenta.`, 'green');
   };
 
   const handleEnviarIncidencia = async (): Promise<void> => {
@@ -432,10 +474,15 @@ export function PedidoDrawer({
       return;
     }
     setEnviandoIncidencia(true);
-    await onReportarIncidencia(pedido.id, msg);
-    setEnviandoIncidencia(false);
-    setMostrarIncidenciaForm(false);
-    setIncidenciaTexto('');
+    try {
+      await onReportarIncidencia(pedido.id, msg);
+      setMostrarIncidenciaForm(false);
+      setIncidenciaTexto('');
+    } catch {
+      onNotify('Error de conexión al enviar el aviso. Intentá nuevamente.', 'red');
+    } finally {
+      setEnviandoIncidencia(false);
+    }
   };
 
   const handleCambioArmado = (destino: EstadoArmado): void => {
@@ -1139,6 +1186,9 @@ export function PedidoDrawer({
       </datalist>
 
       <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Detalle del pedido #${pedido.numeroPedido}`}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl bg-white dark:bg-[#141417] h-full overflow-y-auto border-l border-[#EAEAEA] dark:border-[#26262B] shadow-2xl flex flex-col"
       >
@@ -1205,7 +1255,13 @@ export function PedidoDrawer({
                     onClick={() => {
                       document.body.classList.add('mibi-printing-hoja');
                       setMostrarHojaImprimible(true);
-                      window.setTimeout(() => window.print(), 100);
+                      if (printTimerRef.current !== null) {
+                        window.clearTimeout(printTimerRef.current);
+                      }
+                      printTimerRef.current = window.setTimeout(() => {
+                        printTimerRef.current = null;
+                        window.print();
+                      }, 100);
                     }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-[#1B1B1F] dark:border-[#2E2E35] dark:text-zinc-200 dark:hover:bg-[#24242B] transition-colors"
                   >

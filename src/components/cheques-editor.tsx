@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -103,6 +103,20 @@ export function ChequesEditor(props: ChequesEditorProps) {
   const [confirmRecibidosOpen, setConfirmRecibidosOpen] = useState(false);
   const [visorCheque, setVisorCheque] = useState<ChequePedido | null>(null);
   const [mountNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!visorCheque) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+        setVisorCheque(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [visorCheque]);
 
   // Acciones por fila en modo 'pedido'
   const [rechazandoId, setRechazandoId] = useState<string | null>(null);
@@ -272,9 +286,13 @@ export function ChequesEditor(props: ChequesEditorProps) {
       return;
     }
 
-    const ok = await props.onAgregarCheques([nuevo]);
-    if (ok) {
-      setPanelAbierto('ninguno');
+    try {
+      const ok = await props.onAgregarCheques([nuevo]);
+      if (ok) {
+        setPanelAbierto('ninguno');
+      }
+    } catch {
+      setOneError('Error de conexión al guardar el cheque. Intentá nuevamente.');
     }
   };
 
@@ -373,10 +391,14 @@ export function ChequesEditor(props: ChequesEditorProps) {
       return;
     }
 
-    const ok = await props.onAgregarCheques(previewCheques);
-    if (ok) {
-      setPreviewCheques(null);
-      setPanelAbierto('ninguno');
+    try {
+      const ok = await props.onAgregarCheques(previewCheques);
+      if (ok) {
+        setPreviewCheques(null);
+        setPanelAbierto('ninguno');
+      }
+    } catch {
+      setGenError('Error de conexión al cargar los cheques. Intentá nuevamente.');
     }
   };
 
@@ -406,9 +428,13 @@ export function ChequesEditor(props: ChequesEditorProps) {
       fechaAcreditacion: editFechaAcred,
       observaciones: editObs.trim()
     };
-    const ok = await props.onEditarCheque(cheque.id, campos);
-    if (ok) {
-      setEditandoKey(null);
+    try {
+      const ok = await props.onEditarCheque(cheque.id, campos);
+      if (ok) {
+        setEditandoKey(null);
+      }
+    } catch {
+      setOneError('Error de conexión al guardar cambios del cheque.');
     }
   };
 
@@ -520,8 +546,12 @@ export function ChequesEditor(props: ChequesEditorProps) {
                   disabled={isBusy}
                   onClick={async () => {
                     if (!props.onConfirmarTodosRecibidos) return;
-                    const ok = await props.onConfirmarTodosRecibidos();
-                    if (ok) setConfirmRecibidosOpen(false);
+                    try {
+                      const ok = await props.onConfirmarTodosRecibidos();
+                      if (ok) setConfirmRecibidosOpen(false);
+                    } catch {
+                      setGenError('Error de conexión al confirmar cheques recibidos.');
+                    }
                   }}
                   className="px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 transition-colors disabled:opacity-40"
                 >
@@ -609,8 +639,12 @@ export function ChequesEditor(props: ChequesEditorProps) {
                   type="button"
                   disabled={isBusy}
                   onClick={async () => {
-                    const ok = await props.onAcreditarVencidos();
-                    if (ok) setConfirmVencidosOpen(false);
+                    try {
+                      const ok = await props.onAcreditarVencidos();
+                      if (ok) setConfirmVencidosOpen(false);
+                    } catch {
+                      setGenError('Error de conexión al acreditar cheques.');
+                    }
                   }}
                   className="px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition-colors disabled:opacity-40"
                 >
@@ -1013,14 +1047,18 @@ export function ChequesEditor(props: ChequesEditorProps) {
                               type="button"
                               disabled={isBusy || !motivoRechazo.trim()}
                               onClick={async () => {
-                                const ok = await props.onActualizarEstadoCheque(
-                                  cheque.id,
-                                  'RECHAZAR',
-                                  motivoRechazo.trim()
-                                );
-                                if (ok) {
-                                  setRechazandoId(null);
-                                  setMotivoRechazo('');
+                                try {
+                                  const ok = await props.onActualizarEstadoCheque(
+                                    cheque.id,
+                                    'RECHAZAR',
+                                    motivoRechazo.trim()
+                                  );
+                                  if (ok) {
+                                    setRechazandoId(null);
+                                    setMotivoRechazo('');
+                                  }
+                                } catch {
+                                  setGenError('Error de conexión al rechazar el cheque.');
                                 }
                               }}
                               className="px-3 py-1.5 rounded-full text-xs font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-40"
@@ -1047,8 +1085,12 @@ export function ChequesEditor(props: ChequesEditorProps) {
                                 type="button"
                                 disabled={isBusy}
                                 onClick={async () => {
-                                  const ok = await props.onEliminarCheque(cheque.id);
-                                  if (ok) setConfirmandoEliminarIdx(null);
+                                  try {
+                                    const ok = await props.onEliminarCheque(cheque.id);
+                                    if (ok) setConfirmandoEliminarIdx(null);
+                                  } catch {
+                                    setGenError('Error de conexión al eliminar el cheque.');
+                                  }
                                 }}
                                 className="px-3 py-1 rounded-full text-xs font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-40"
                               >

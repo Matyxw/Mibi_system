@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Check,
@@ -52,17 +52,40 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
   const [editId, setEditId] = useState<string | null>(null);
   const [draft, setDraft] = useState<ClienteDraft | null>(null);
   const [guardandoId, setGuardandoId] = useState<string | null>(null);
+  const [tiendaPublicBaseUrl, setTiendaPublicBaseUrl] = useState<{
+    origin: string;
+    usesTiendaHost: boolean;
+  } | null>(null);
+  const copiadoTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      if (copiadoTimerRef.current !== null) {
+        window.clearTimeout(copiadoTimerRef.current);
+        copiadoTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const cargar = useCallback(async () => {
     setCargando(true);
-    const res = await listarClientesAdminAction();
-    setCargando(false);
-    if (!res.ok || !res.data) {
-      onNotify(res.error ?? 'No se pudieron cargar los clientes.', 'red');
-      return;
+    try {
+      const res = await listarClientesAdminAction();
+      if (!res.ok || !res.data) {
+        onNotify(res.error ?? 'No se pudieron cargar los clientes.', 'red');
+        return;
+      }
+      setClientes(res.data.clientes);
+      setConfig(res.data.config);
+      setTiendaPublicBaseUrl(res.data.tiendaPublicBaseUrl ?? null);
+    } catch {
+      onNotify('Error de conexión al cargar clientes. Intentá nuevamente.', 'red');
+    } finally {
+      setCargando(false);
     }
-    setClientes(res.data.clientes);
-    setConfig(res.data.config);
   }, [onNotify]);
 
   useEffect(() => {
@@ -71,10 +94,16 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
 
   const linkInvitacion = useMemo(() => {
     if (!config) return '';
+    if (tiendaPublicBaseUrl) {
+      const path = tiendaPublicBaseUrl.usesTiendaHost
+        ? `/invitacion/${config.tokenInvitacionMayorista}`
+        : `/tienda/invitacion/${config.tokenInvitacionMayorista}`;
+      return `${tiendaPublicBaseUrl.origin}${path}`;
+    }
     const origin =
       typeof window !== 'undefined' ? window.location.origin : 'https://tienda.mibi.com.ar';
     return `${origin}/tienda/invitacion/${config.tokenInvitacionMayorista}`;
-  }, [config]);
+  }, [config, tiendaPublicBaseUrl]);
 
   const handleCopiarLink = async () => {
     if (cargando || !linkInvitacion) return;
@@ -82,7 +111,13 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
       await navigator.clipboard.writeText(linkInvitacion);
       setCopiadoLink(true);
       onNotify('Link privado de invitación copiado al portapapeles.', 'green');
-      window.setTimeout(() => setCopiadoLink(false), 2000);
+      if (copiadoTimerRef.current !== null) {
+        window.clearTimeout(copiadoTimerRef.current);
+      }
+      copiadoTimerRef.current = window.setTimeout(() => {
+        setCopiadoLink(false);
+        copiadoTimerRef.current = null;
+      }, 2000);
     } catch {
       onNotify('No se pudo copiar automáticamente. Copialo desde el recuadro.', 'amber');
     }
@@ -103,6 +138,8 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
         res.data ? 'Invitaciones mayoristas activadas.' : 'Invitaciones mayoristas pausadas.',
         res.data ? 'green' : 'amber'
       );
+    } catch {
+      onNotify('Error de conexión al actualizar el estado del link. Intentá nuevamente.', 'red');
     } finally {
       setCambiandoActiva(false);
     }
@@ -121,6 +158,8 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
       setConfig((prev) => (prev ? { ...prev, tokenInvitacionMayorista: res.data! } : prev));
       router.refresh();
       onNotify('Link privado rotado. El enlace anterior dejó de ser válido.', 'green');
+    } catch {
+      onNotify('Error de conexión al rotar el link privado. Intentá nuevamente.', 'red');
     } finally {
       setRotando(false);
     }
@@ -154,25 +193,30 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
       ? Math.max(1, Math.min(365, Math.trunc(Number(plazoTrim) || 0)))
       : null;
     setGuardandoId(c.id);
-    const res = await actualizarClienteAdminAction(c.id, {
-      descuentoPorc: descNum,
-      permiteCuentaCorriente: draft.permiteCuentaCorriente,
-      permiteCheques: draft.permiteCheques,
-      plazoMaxChequesDias: plazoNum,
-      estadoCuenta: draft.estadoCuenta,
-      notasInternas: draft.notasInternas
-    });
-    setGuardandoId(null);
+    try {
+      const res = await actualizarClienteAdminAction(c.id, {
+        descuentoPorc: descNum,
+        permiteCuentaCorriente: draft.permiteCuentaCorriente,
+        permiteCheques: draft.permiteCheques,
+        plazoMaxChequesDias: plazoNum,
+        estadoCuenta: draft.estadoCuenta,
+        notasInternas: draft.notasInternas
+      });
 
-    if (!res.ok || !res.data) {
-      onNotify(res.error ?? 'No se pudo guardar el cliente.', 'red');
-      return;
+      if (!res.ok || !res.data) {
+        onNotify(res.error ?? 'No se pudo guardar el cliente.', 'red');
+        return;
+      }
+
+      setClientes((prev) => prev.map((x) => (x.id === c.id ? res.data! : x)));
+      setEditId(null);
+      setDraft(null);
+      onNotify(`Cuenta comercial de ${c.nombreFantasia} actualizada.`, 'green');
+    } catch {
+      onNotify('Error de conexión al guardar el cliente. Intentá nuevamente.', 'red');
+    } finally {
+      setGuardandoId(null);
     }
-
-    setClientes((prev) => prev.map((x) => (x.id === c.id ? res.data! : x)));
-    setEditId(null);
-    setDraft(null);
-    onNotify(`Cuenta comercial de ${c.nombreFantasia} actualizada.`, 'green');
   };
 
   const clientesFiltrados = useMemo(() => {
@@ -193,6 +237,9 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Clientes mayoristas y link privado"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto"
       >

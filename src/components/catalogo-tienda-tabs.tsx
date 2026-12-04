@@ -66,29 +66,34 @@ export function CatalogoTiendaTabs({
 
   const cargar = useCallback(async () => {
     setCargando(true);
-    const res = await listarCatalogoTiendaAdminAction();
-    setCargando(false);
-    if (!res.ok || !res.data) {
-      onNotify(res.error ?? 'No se pudo cargar el catálogo tienda.', 'red');
-      return;
+    try {
+      const res = await listarCatalogoTiendaAdminAction();
+      if (!res.ok || !res.data) {
+        onNotify(res.error ?? 'No se pudo cargar el catálogo tienda.', 'red');
+        return;
+      }
+      setProductos(res.data.productos);
+      const cfg = res.data.config;
+      setConfig(cfg);
+      setModoAcceso(cfg.modoAcceso);
+      setAutoAprobar(cfg.autoAprobarPorInvitacion);
+      setMinMonto(String(cfg.compraMinimaMontoNeto));
+      setMinUnidades(String(cfg.compraMinimaUnidades));
+      setTopeQr(String(cfg.topeQrTramo));
+      setMinutosReserva(String(cfg.minutosReservaStock));
+      setWhatsappCom(cfg.whatsappComercial);
+      setEmailCom(cfg.emailComercial);
+      setAnunciosText(cfg.barraAnuncios.join('\n'));
+      setChequesPlazoMax(String(cfg.chequesPlazoMaxDias));
+      setChequesCantMax(String(cfg.chequesCantidadMax));
+      setChequesCuitDest(cfg.chequesCuitDestinatario);
+      setChequesRazonDest(cfg.chequesRazonDestinatario);
+      setChequesHorasAlerta(String(cfg.chequesHorasAlertaDemora));
+    } catch {
+      onNotify('Error de conexión al cargar el catálogo tienda. Intentá nuevamente.', 'red');
+    } finally {
+      setCargando(false);
     }
-    setProductos(res.data.productos);
-    const cfg = res.data.config;
-    setConfig(cfg);
-    setModoAcceso(cfg.modoAcceso);
-    setAutoAprobar(cfg.autoAprobarPorInvitacion);
-    setMinMonto(String(cfg.compraMinimaMontoNeto));
-    setMinUnidades(String(cfg.compraMinimaUnidades));
-    setTopeQr(String(cfg.topeQrTramo));
-    setMinutosReserva(String(cfg.minutosReservaStock));
-    setWhatsappCom(cfg.whatsappComercial);
-    setEmailCom(cfg.emailComercial);
-    setAnunciosText(cfg.barraAnuncios.join('\n'));
-    setChequesPlazoMax(String(cfg.chequesPlazoMaxDias));
-    setChequesCantMax(String(cfg.chequesCantidadMax));
-    setChequesCuitDest(cfg.chequesCuitDestinatario);
-    setChequesRazonDest(cfg.chequesRazonDestinatario);
-    setChequesHorasAlerta(String(cfg.chequesHorasAlertaDemora));
   }, [onNotify]);
 
   useEffect(() => {
@@ -134,73 +139,81 @@ export function CatalogoTiendaTabs({
   const handleGuardarProd = async (p: ProductoTiendaDTO) => {
     if (!draftProd || guardandoProd) return;
     setGuardandoProd(true);
+    try {
+      const precioNetoNum = Number(draftProd.precioNeto);
+      const listaAntStr = draftProd.precioListaAnterior.trim();
+      const listaAntVal = listaAntStr === '' ? null : Number(listaAntStr);
 
-    const precioNetoNum = Number(draftProd.precioNeto);
-    const listaAntStr = draftProd.precioListaAnterior.trim();
-    const listaAntVal = listaAntStr === '' ? null : Number(listaAntStr);
+      const res = await guardarProductoTiendaAdminAction({
+        idGrupo: p.idGrupo,
+        precioNeto: Number.isFinite(precioNetoNum) ? precioNetoNum : p.precioNeto,
+        precioListaAnterior: listaAntVal,
+        publicadoTienda: draftProd.publicadoTienda,
+        destacado: draftProd.destacado,
+        novedad: draftProd.novedad,
+        minimoPorArticulo: Math.max(1, Math.trunc(Number(draftProd.minimoPorArticulo) || 1)),
+        descripcion: draftProd.descripcion,
+        guiaTalles: draftProd.guiaTalles,
+        variantesStock: p.variantes.map((v) => ({
+          codigo: v.codigo,
+          stockActual: Math.max(0, Math.trunc(Number(draftProd.stocks[v.codigo] ?? v.stockActual) || 0))
+        }))
+      });
 
-    const res = await guardarProductoTiendaAdminAction({
-      idGrupo: p.idGrupo,
-      precioNeto: Number.isFinite(precioNetoNum) ? precioNetoNum : p.precioNeto,
-      precioListaAnterior: listaAntVal,
-      publicadoTienda: draftProd.publicadoTienda,
-      destacado: draftProd.destacado,
-      novedad: draftProd.novedad,
-      minimoPorArticulo: Math.max(1, Math.trunc(Number(draftProd.minimoPorArticulo) || 1)),
-      descripcion: draftProd.descripcion,
-      guiaTalles: draftProd.guiaTalles,
-      variantesStock: p.variantes.map((v) => ({
-        codigo: v.codigo,
-        stockActual: Math.max(0, Math.trunc(Number(draftProd.stocks[v.codigo] ?? v.stockActual) || 0))
-      }))
-    });
+      if (!res.ok || !res.data) {
+        onNotify(res.error ?? 'No se pudo actualizar el producto.', 'red');
+        return;
+      }
 
-    setGuardandoProd(false);
-    if (!res.ok || !res.data) {
-      onNotify(res.error ?? 'No se pudo actualizar el producto.', 'red');
-      return;
+      setProductos((prev) => prev.map((x) => (x.idGrupo === p.idGrupo ? res.data! : x)));
+      setEditGrupo(null);
+      setDraftProd(null);
+      onNotify(`Stock y ficha de ${p.nombre} actualizados.`, 'green');
+      await onCatalogoActualizado();
+    } catch {
+      onNotify('Error de conexión al guardar el producto. Intentá nuevamente.', 'red');
+    } finally {
+      setGuardandoProd(false);
     }
-
-    setProductos((prev) => prev.map((x) => (x.idGrupo === p.idGrupo ? res.data! : x)));
-    setEditGrupo(null);
-    setDraftProd(null);
-    onNotify(`Stock y ficha de ${p.nombre} actualizados.`, 'green');
-    await onCatalogoActualizado();
   };
 
   const handleGuardarConfig = async (ev: React.FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     if (guardandoCfg) return;
     setGuardandoCfg(true);
+    try {
+      const res = await actualizarTiendaConfigAction({
+        modoAcceso,
+        autoAprobarPorInvitacion: autoAprobar,
+        compraMinimaMontoNeto: Math.max(0, Number(minMonto) || 0),
+        compraMinimaUnidades: Math.max(0, Math.trunc(Number(minUnidades) || 0)),
+        topeQrTramo: Math.max(1000, Number(topeQr) || 2500000),
+        minutosReservaStock: Math.max(5, Math.min(120, Math.trunc(Number(minutosReserva) || 30))),
+        whatsappComercial: whatsappCom.trim(),
+        emailComercial: emailCom.trim(),
+        barraAnuncios: anunciosText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        chequesPlazoMaxDias: Math.max(1, Math.min(365, Math.trunc(Number(chequesPlazoMax) || 90))),
+        chequesCantidadMax: Math.max(1, Math.min(12, Math.trunc(Number(chequesCantMax) || 6))),
+        chequesCuitDestinatario: chequesCuitDest.trim(),
+        chequesRazonDestinatario: chequesRazonDest.trim(),
+        chequesHorasAlertaDemora: Math.max(1, Math.min(720, Math.trunc(Number(chequesHorasAlerta) || 48)))
+      });
 
-    const res = await actualizarTiendaConfigAction({
-      modoAcceso,
-      autoAprobarPorInvitacion: autoAprobar,
-      compraMinimaMontoNeto: Math.max(0, Number(minMonto) || 0),
-      compraMinimaUnidades: Math.max(0, Math.trunc(Number(minUnidades) || 0)),
-      topeQrTramo: Math.max(1000, Number(topeQr) || 2500000),
-      minutosReservaStock: Math.max(5, Math.min(120, Math.trunc(Number(minutosReserva) || 30))),
-      whatsappComercial: whatsappCom.trim(),
-      emailComercial: emailCom.trim(),
-      barraAnuncios: anunciosText
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      chequesPlazoMaxDias: Math.max(1, Math.min(365, Math.trunc(Number(chequesPlazoMax) || 90))),
-      chequesCantidadMax: Math.max(1, Math.min(12, Math.trunc(Number(chequesCantMax) || 6))),
-      chequesCuitDestinatario: chequesCuitDest.trim(),
-      chequesRazonDestinatario: chequesRazonDest.trim(),
-      chequesHorasAlertaDemora: Math.max(1, Math.min(720, Math.trunc(Number(chequesHorasAlerta) || 48)))
-    });
+      if (!res.ok || !res.data) {
+        onNotify(res.error ?? 'No se pudo guardar la configuración.', 'red');
+        return;
+      }
 
-    setGuardandoCfg(false);
-    if (!res.ok || !res.data) {
-      onNotify(res.error ?? 'No se pudo guardar la configuración.', 'red');
-      return;
+      setConfig(res.data);
+      onNotify('Parámetros comerciales de la Tienda Mayorista guardados.', 'green');
+    } catch {
+      onNotify('Error de conexión al guardar la configuración. Intentá nuevamente.', 'red');
+    } finally {
+      setGuardandoCfg(false);
     }
-
-    setConfig(res.data);
-    onNotify('Parámetros comerciales de la Tienda Mayorista guardados.', 'green');
   };
 
   if (cargando) {

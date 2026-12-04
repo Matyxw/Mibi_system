@@ -179,6 +179,18 @@ export function NuevoPedidoView({
   const [editandoLineaId, setEditandoLineaId] = useState<string | null>(null);
   const [confirmDescartar, setConfirmDescartar] = useState<boolean>(false);
   const [confirmVaciarArticulos, setConfirmVaciarArticulos] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!confirmDescartar) return;
+    const t = window.setTimeout(() => setConfirmDescartar(false), 4500);
+    return () => window.clearTimeout(t);
+  }, [confirmDescartar]);
+
+  useEffect(() => {
+    if (!confirmVaciarArticulos) return;
+    const t = window.setTimeout(() => setConfirmVaciarArticulos(false), 4500);
+    return () => window.clearTimeout(t);
+  }, [confirmVaciarArticulos]);
   const fileInputListaRef = useRef<HTMLInputElement | null>(null);
   const fueraPlanillaRef = useRef<HTMLFormElement | null>(null);
   const alertasSectionRef = useRef<HTMLElement | null>(null);
@@ -807,6 +819,8 @@ export function NuevoPedidoView({
             : undefined;
         aplicarResultadoAnalisis(res, file, modoSwap);
       }
+    } catch {
+      onNotify('Error de conexión al analizar el archivo. Intentá nuevamente.', 'red');
     } finally {
       analizandoRef.current = false;
       setAnalizandoArchivo(false);
@@ -833,6 +847,8 @@ export function NuevoPedidoView({
         archivoReferencia,
         lineasBorrador.length > 0 ? undefined : 'reemplazar'
       );
+    } catch {
+      onNotify('Error de conexión al analizar el archivo. Intentá nuevamente.', 'red');
     } finally {
       setExtrayendoVision(false);
     }
@@ -1194,32 +1210,38 @@ export function NuevoPedidoView({
     let prodFinal: ProductoCatalogo;
     if (fpGuardarEnCatalogo) {
       setFpGuardando(true);
-      const res = await crearProductoCatalogoAction({
-        nombre,
-        rubro,
-        precioNeto,
-        variantes: varsLimpias.map((v) => ({
-          codigo: v.codigo.trim() || undefined,
-          etiqueta: v.etiqueta.trim()
-        }))
-      });
-      setFpGuardando(false);
-      if (!res.ok || !res.data) {
-        onNotify(res.error ?? 'No se pudo guardar en el catálogo.', 'red');
+      try {
+        const res = await crearProductoCatalogoAction({
+          nombre,
+          rubro,
+          precioNeto,
+          variantes: varsLimpias.map((v) => ({
+            codigo: v.codigo.trim() || undefined,
+            etiqueta: v.etiqueta.trim()
+          }))
+        });
+        if (!res.ok || !res.data) {
+          onNotify(res.error ?? 'No se pudo guardar en el catálogo.', 'red');
+          return;
+        }
+        const created = res.data;
+        onProductoCustomCreado(created);
+        prodFinal = {
+          idGrupo: created.idGrupo,
+          nombre: created.nombre,
+          rubro: created.rubro,
+          precioNeto: created.precioNeto,
+          variantes: created.variantes,
+          esCustom: true,
+          activo: created.activo,
+          customId: created.id
+        };
+      } catch {
+        onNotify('Error de conexión al guardar en el catálogo. Intentá nuevamente.', 'red');
         return;
+      } finally {
+        setFpGuardando(false);
       }
-      const created = res.data;
-      onProductoCustomCreado(created);
-      prodFinal = {
-        idGrupo: created.idGrupo,
-        nombre: created.nombre,
-        rubro: created.rubro,
-        precioNeto: created.precioNeto,
-        variantes: created.variantes,
-        esCustom: true,
-        activo: created.activo,
-        customId: created.id
-      };
     } else {
       const adhocId = `ADHOC-${Date.now().toString(36).toUpperCase()}`;
       prodFinal = {

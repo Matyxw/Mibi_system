@@ -7,7 +7,11 @@ import { LoginForm } from '@/components/login-form';
 
 export const dynamic = 'force-dynamic';
 
-export default async function LoginPage(): Promise<React.JSX.Element> {
+interface LoginPageProps {
+  searchParams: Promise<{ revoked?: string }>;
+}
+
+export default async function LoginPage({ searchParams }: LoginPageProps): Promise<React.JSX.Element> {
   const session = await getSessionFromCookies();
   if (session) {
     const active = await verifyActiveSessionUser(session);
@@ -16,5 +20,6 @@ export default async function LoginPage(): Promise<React.JSX.Element> {
     }
   }
 
-  return <LoginForm isLocalDev={isLocalFallbackMode()} />;
+  const sp = await searchParams;
+  return <LoginForm isLocalDev={isLocalFallbackMode()} revokedReason={sp?.revoked === '1'} />;
 }

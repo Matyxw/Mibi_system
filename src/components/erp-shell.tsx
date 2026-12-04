@@ -188,6 +188,8 @@ export function ErpShell({
   const [controlImportacion, setControlImportacion] = useState<ControlImportacionBorrador | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const copiadoTimerRef = useRef<number | null>(null);
+  const undoDeleteTimerRef = useRef<number | null>(null);
   const pendingKeysRef = useRef<Set<string>>(new Set());
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputGeneralRef = useRef<HTMLInputElement | null>(null);
@@ -201,6 +203,14 @@ export function ErpShell({
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
+      }
+      if (copiadoTimerRef.current !== null) {
+        window.clearTimeout(copiadoTimerRef.current);
+        copiadoTimerRef.current = null;
+      }
+      if (undoDeleteTimerRef.current !== null) {
+        window.clearTimeout(undoDeleteTimerRef.current);
+        undoDeleteTimerRef.current = null;
       }
     };
   }, []);
@@ -284,7 +294,13 @@ export function ErpShell({
       copyTextSafe(text);
       setCopiadoId(key);
       notify(msgOk, 'green');
-      window.setTimeout(() => setCopiadoId((curr) => (curr === key ? null : curr)), 2200);
+      if (copiadoTimerRef.current !== null) {
+        window.clearTimeout(copiadoTimerRef.current);
+      }
+      copiadoTimerRef.current = window.setTimeout(() => {
+        setCopiadoId((curr) => (curr === key ? null : curr));
+        copiadoTimerRef.current = null;
+      }, 2200);
     },
     [notify]
   );
@@ -450,8 +466,8 @@ export function ErpShell({
       );
 
       if (e.key === 'Escape') {
-        if (menuAbierto) {
-          setMenuAbierto(null);
+        if (modalClientesAbierto) {
+          setModalClientesAbierto(false);
           return;
         }
         if (modalCatalogoAbierto) {
@@ -460,6 +476,10 @@ export function ErpShell({
         }
         if (modalEquipoAbierto) {
           setModalEquipoAbierto(false);
+          return;
+        }
+        if (menuAbierto) {
+          setMenuAbierto(null);
           return;
         }
         if (drawerPedidoId) {
@@ -497,6 +517,7 @@ export function ErpShell({
         e.key.toLowerCase() === 'n' &&
         !modalEquipoAbierto &&
         !modalCatalogoAbierto &&
+        !modalClientesAbierto &&
         !drawerPedidoId
       ) {
         e.preventDefault();
@@ -512,6 +533,7 @@ export function ErpShell({
     menuAbierto,
     modalEquipoAbierto,
     modalCatalogoAbierto,
+    modalClientesAbierto,
     drawerPedidoId,
     batchPanel,
     selectedIds.size
@@ -718,32 +740,41 @@ export function ErpShell({
     motivo: string,
     expectedVersion?: number
   ): Promise<boolean> => {
-    const res = await patchPedidoAction({ pedidoId, patch, motivo, expectedVersion });
-    if (!res.ok || !res.data) {
-      if (res.conflict) {
-        setConflictoVersion(true);
+    try {
+      const res = await patchPedidoAction({ pedidoId, patch, motivo, expectedVersion });
+      if (!res.ok || !res.data) {
+        if (res.conflict) {
+          setConflictoVersion(true);
+        }
+        notify(res.error ?? 'No se pudo actualizar el pedido.', 'red');
+        return false;
       }
-      notify(res.error ?? 'No se pudo actualizar el pedido.', 'red');
+      const updated = res.data;
+      setConflictoVersion(false);
+      setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      return true;
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
       return false;
     }
-    const updated = res.data;
-    setConflictoVersion(false);
-    setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-    return true;
   };
 
   const handleQuickArmado = async (pedido: Pedido, nuevoEstado: 'En armado' | 'Listo'): Promise<void> => {
-    await withLock(`armado:${pedido.id}`, async () => {
-      const ok = await handlePatchPedido(
-        pedido.id,
-        { estadoArmado: nuevoEstado },
-        `Cambió armado a ${nuevoEstado}`,
-        pedido.version
-      );
-      if (ok) {
-        notify(`Pedido #${pedido.numeroPedido} → ${nuevoEstado}`, 'green');
-      }
-    });
+    try {
+      await withLock(`armado:${pedido.id}`, async () => {
+        const ok = await handlePatchPedido(
+          pedido.id,
+          { estadoArmado: nuevoEstado },
+          `Cambió armado a ${nuevoEstado}`,
+          pedido.version
+        );
+        if (ok) {
+          notify(`Pedido #${pedido.numeroPedido} → ${nuevoEstado}`, 'green');
+        }
+      });
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
+    }
   };
 
   const ejecutarMutacionCheque = async (
@@ -752,20 +783,25 @@ export function ErpShell({
     msgExito: string,
     msgFallbackError: string
   ): Promise<boolean> => {
-    const ok = await withLock(lockKey, async () => {
-      const res = await fn();
-      if (!res.ok || !res.data) {
-        if (res.conflict) setConflictoVersion(true);
-        notify(res.error ?? msgFallbackError, 'red');
-        return false;
-      }
-      const updated = res.data;
-      setConflictoVersion(false);
-      setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-      notify(msgExito, 'green');
-      return true;
-    });
-    return ok === true;
+    try {
+      const ok = await withLock(lockKey, async () => {
+        const res = await fn();
+        if (!res.ok || !res.data) {
+          if (res.conflict) setConflictoVersion(true);
+          notify(res.error ?? msgFallbackError, 'red');
+          return false;
+        }
+        const updated = res.data;
+        setConflictoVersion(false);
+        setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        notify(msgExito, 'green');
+        return true;
+      });
+      return ok === true;
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
+      return false;
+    }
   };
 
   const handleAgregarChequesPedido = async (
@@ -907,32 +943,36 @@ export function ErpShell({
       notify('Solo Administración puede confirmar acreditación de cheques.', 'amber');
       return;
     }
-    const hoy = getTodayISO();
-    const tieneVencidoEnCartera =
-      Array.isArray(pedido.cheques) &&
-      pedido.cheques.some((c) => c.estado === 'PENDIENTE' && (!c.fechaAcreditacion || c.fechaAcreditacion <= hoy));
-    if (tieneVencidoEnCartera) {
-      await handleAcreditarChequesVencidos(pedido);
-      return;
-    }
-    await withLock(`acreditar:${pedido.id}`, async () => {
-      const nota = `Cheque acreditado el ${formatShortDate(hoy)}`;
-      const ok = await handlePatchPedido(
-        pedido.id,
-        {
-          medioPago: 'Transferencia / Efectivo',
-          chequeAcreditado: true,
-          montoAbonado: pedido.totalFacturado,
-          montoCheque: 0,
-          observaciones: [pedido.observaciones, nota].filter(Boolean).join(' · ')
-        },
-        `Confirmó plata acreditada (${formatARS(pedido.totalFacturado)}) → Pagado`,
-        pedido.version
-      );
-      if (ok) {
-        notify(`Pedido #${pedido.numeroPedido} pasado a Pagado.`, 'green');
+    try {
+      const hoy = getTodayISO();
+      const tieneVencidoEnCartera =
+        Array.isArray(pedido.cheques) &&
+        pedido.cheques.some((c) => c.estado === 'PENDIENTE' && (!c.fechaAcreditacion || c.fechaAcreditacion <= hoy));
+      if (tieneVencidoEnCartera) {
+        await handleAcreditarChequesVencidos(pedido);
+        return;
       }
-    });
+      await withLock(`acreditar:${pedido.id}`, async () => {
+        const nota = `Cheque acreditado el ${formatShortDate(hoy)}`;
+        const ok = await handlePatchPedido(
+          pedido.id,
+          {
+            medioPago: 'Transferencia / Efectivo',
+            chequeAcreditado: true,
+            montoAbonado: pedido.totalFacturado,
+            montoCheque: 0,
+            observaciones: [pedido.observaciones, nota].filter(Boolean).join(' · ')
+          },
+          `Confirmó plata acreditada (${formatARS(pedido.totalFacturado)}) → Pagado`,
+          pedido.version
+        );
+        if (ok) {
+          notify(`Pedido #${pedido.numeroPedido} pasado a Pagado.`, 'green');
+        }
+      });
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
+    }
   };
 
   const handleResolverEnDrawer = async (
@@ -1028,39 +1068,51 @@ export function ErpShell({
   };
 
   const handleRetirarAsignacion = async (pedidoId: string, usuarioId: string): Promise<void> => {
-    await withLock(`retirar:${pedidoId}:${usuarioId}`, async () => {
-      const res = await retirarAsignacionAction({ pedidoId, usuarioId });
-      if (!res.ok) {
-        notify(res.error ?? 'No se pudo retirar la asignación.', 'red');
-        return;
-      }
-      await refrescarPedidosDesdeServidor();
-      notify('Asignación retirada.', 'neutral');
-    });
+    try {
+      await withLock(`retirar:${pedidoId}:${usuarioId}`, async () => {
+        const res = await retirarAsignacionAction({ pedidoId, usuarioId });
+        if (!res.ok) {
+          notify(res.error ?? 'No se pudo retirar la asignación.', 'red');
+          return;
+        }
+        await refrescarPedidosDesdeServidor();
+        notify('Asignación retirada.', 'neutral');
+      });
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
+    }
   };
 
   const handleReportarIncidencia = async (pedidoId: string, mensaje: string): Promise<void> => {
-    const res = await reportarIncidenciaDepositoAction({ pedidoId, mensaje });
-    if (!res.ok || !res.data) {
-      notify(res.error ?? 'No se pudo enviar el aviso.', 'red');
-      return;
-    }
-    const updated = res.data;
-    setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-    notify('Aviso enviado a Administración.', 'amber');
-  };
-
-  const handleResolverIncidencia = async (pedidoId: string): Promise<void> => {
-    await withLock(`resolverInc:${pedidoId}`, async () => {
-      const res = await resolverIncidenciaAction(pedidoId);
+    try {
+      const res = await reportarIncidenciaDepositoAction({ pedidoId, mensaje });
       if (!res.ok || !res.data) {
-        notify(res.error ?? 'No se pudo marcar como resuelto.', 'red');
+        notify(res.error ?? 'No se pudo enviar el aviso.', 'red');
         return;
       }
       const updated = res.data;
       setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-      notify('Aviso marcado como resuelto.', 'green');
-    });
+      notify('Aviso enviado a Administración.', 'amber');
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
+    }
+  };
+
+  const handleResolverIncidencia = async (pedidoId: string): Promise<void> => {
+    try {
+      await withLock(`resolverInc:${pedidoId}`, async () => {
+        const res = await resolverIncidenciaAction(pedidoId);
+        if (!res.ok || !res.data) {
+          notify(res.error ?? 'No se pudo marcar como resuelto.', 'red');
+          return;
+        }
+        const updated = res.data;
+        setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        notify('Aviso marcado como resuelto.', 'green');
+      });
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
+    }
   };
 
   const handleToggleSelectAllVisible = (): void => {
@@ -1213,14 +1265,18 @@ export function ErpShell({
       return;
     }
     void withLock(`eliminar:${pedido.id}`, async () => {
-      const res = await softDeletePedidosAction({ ids: [pedido.id] });
-      if (!res.ok) {
-        notify(res.error ?? 'No se pudo eliminar.', 'red');
-        return;
+      try {
+        const res = await softDeletePedidosAction({ ids: [pedido.id] });
+        if (!res.ok) {
+          notify(res.error ?? 'No se pudo eliminar.', 'red');
+          return;
+        }
+        if (drawerPedidoId === pedido.id) setDrawerPedidoId(null);
+        await refrescarPedidosDesdeServidor();
+        notify(`Pedido #${pedido.numeroPedido} eliminado.`, 'neutral');
+      } catch {
+        notify('Error de conexión. Intentá nuevamente.', 'red');
       }
-      if (drawerPedidoId === pedido.id) setDrawerPedidoId(null);
-      await refrescarPedidosDesdeServidor();
-      notify(`Pedido #${pedido.numeroPedido} eliminado.`, 'neutral');
     });
   };
 
@@ -1229,42 +1285,63 @@ export function ErpShell({
     if (pendingUndoDelete) {
       window.clearTimeout(pendingUndoDelete.timerId);
     }
+    if (undoDeleteTimerRef.current !== null) {
+      window.clearTimeout(undoDeleteTimerRef.current);
+      undoDeleteTimerRef.current = null;
+    }
     const aEliminar = [...pedidosSeleccionados];
     const ids = aEliminar.map((p) => p.id);
     limpiarSeleccion();
 
-    void softDeletePedidosAction({ ids }).then(async (res) => {
-      if (!res.ok) {
-        notify(res.error ?? 'No se pudieron eliminar los pedidos.', 'red');
-        return;
-      }
-      if (drawerPedidoId && ids.includes(drawerPedidoId)) setDrawerPedidoId(null);
-      await refrescarPedidosDesdeServidor();
+    void (async () => {
+      try {
+        const res = await softDeletePedidosAction({ ids });
+        if (!res.ok) {
+          notify(res.error ?? 'No se pudieron eliminar los pedidos.', 'red');
+          return;
+        }
+        if (drawerPedidoId && ids.includes(drawerPedidoId)) setDrawerPedidoId(null);
+        await refrescarPedidosDesdeServidor();
 
-      const timerId = window.setTimeout(() => {
-        setPendingUndoDelete((curr) => (curr && curr.timerId === timerId ? null : curr));
-      }, 6000);
-      setPendingUndoDelete({ pedidos: aEliminar, timerId });
-    });
+        const timerId = window.setTimeout(() => {
+          setPendingUndoDelete((curr) => (curr && curr.timerId === timerId ? null : curr));
+          if (undoDeleteTimerRef.current === timerId) {
+            undoDeleteTimerRef.current = null;
+          }
+        }, 6000);
+        undoDeleteTimerRef.current = timerId;
+        setPendingUndoDelete({ pedidos: aEliminar, timerId });
+      } catch {
+        notify('Error de conexión. Intentá nuevamente.', 'red');
+      }
+    })();
   };
 
   const handleDeshacerEliminacion = (): void => {
     if (!pendingUndoDelete) return;
     window.clearTimeout(pendingUndoDelete.timerId);
+    if (undoDeleteTimerRef.current === pendingUndoDelete.timerId) {
+      undoDeleteTimerRef.current = null;
+    }
     const ids = pendingUndoDelete.pedidos.map((p) => p.id);
     setPendingUndoDelete(null);
 
-    void restorePedidosAction({ ids }).then(async (res) => {
-      if (!res.ok) {
-        notify(res.error ?? 'No se pudieron restaurar.', 'red');
-        return;
+    void (async () => {
+      try {
+        const res = await restorePedidosAction({ ids });
+        if (!res.ok) {
+          notify(res.error ?? 'No se pudieron restaurar.', 'red');
+          return;
+        }
+        await refrescarPedidosDesdeServidor();
+        notify(
+          `${ids.length} ${ids.length === 1 ? 'pedido restaurado' : 'pedidos restaurados'}.`,
+          'green'
+        );
+      } catch {
+        notify('Error de conexión. Intentá nuevamente.', 'red');
       }
-      await refrescarPedidosDesdeServidor();
-      notify(
-        `${ids.length} ${ids.length === 1 ? 'pedido restaurado' : 'pedidos restaurados'}.`,
-        'green'
-      );
-    });
+    })();
   };
 
   const handleDuplicarComoNuevoPedido = (pedido: Pedido): void => {
@@ -1324,6 +1401,8 @@ export function ErpShell({
       setControlImportacion(null);
       setVista('pedidos');
       notify(`Pedido #${nuevo.numeroPedido} guardado (${formatARS(nuevo.totalFacturado)}).`, 'green');
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
     } finally {
       setGuardandoPedido(false);
     }
@@ -1334,39 +1413,51 @@ export function ErpShell({
       notify('Solo Administración puede importar planillas previas.', 'amber');
       return;
     }
-    const fd = new FormData();
-    fd.append('file', file);
-    const res = await importarPlanillaAction(fd);
-    if (!res.ok || !res.data) {
-      notify(res.error ?? 'Error al importar planilla.', 'red');
-      return;
-    }
-    if (res.data.importados === 0) {
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await importarPlanillaAction(fd);
+      if (!res.ok || !res.data) {
+        notify(res.error ?? 'Error al importar planilla.', 'red');
+        return;
+      }
+      if (res.data.importados === 0) {
+        notify(
+          res.data.duplicadosOmitidos > 0
+            ? `Sin pedidos nuevos (${res.data.duplicadosOmitidos} duplicados omitidos).`
+            : 'No se encontraron pedidos válidos en la planilla.',
+          'amber'
+        );
+        return;
+      }
+      await refrescarPedidosDesdeServidor();
       notify(
-        res.data.duplicadosOmitidos > 0
-          ? `Sin pedidos nuevos (${res.data.duplicadosOmitidos} duplicados omitidos).`
-          : 'No se encontraron pedidos válidos en la planilla.',
-        'amber'
+        `Importados ${res.data.importados} pedidos (${res.data.duplicadosOmitidos} duplicados omitidos).`,
+        'green'
       );
-      return;
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
+    } finally {
+      if (fileInputGeneralRef.current) {
+        fileInputGeneralRef.current.value = '';
+      }
     }
-    await refrescarPedidosDesdeServidor();
-    notify(
-      `Importados ${res.data.importados} pedidos (${res.data.duplicadosOmitidos} duplicados omitidos).`,
-      'green'
-    );
   };
 
   const handleExportarHojaDeposito = (pedido: Pedido): void => {
     void withLock(`hoja:${pedido.id}`, async () => {
-      const res = await fetch(`/api/export/deposito/${encodeURIComponent(pedido.id)}`);
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        notify(body.error ?? 'No se pudo exportar este pedido.', 'red');
-        return;
+      try {
+        const res = await fetch(`/api/export/deposito/${encodeURIComponent(pedido.id)}`);
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          notify(body.error ?? 'No se pudo exportar este pedido.', 'red');
+          return;
+        }
+        await descargarResponseBlob(res, `Mibi_Deposito_Pedido_${pedido.numeroPedido}.xlsx`);
+        notify(`Descargada Hoja depósito #${pedido.numeroPedido}`, 'green');
+      } catch {
+        notify('Error de conexión. Intentá nuevamente.', 'red');
       }
-      await descargarResponseBlob(res, `Mibi_Deposito_Pedido_${pedido.numeroPedido}.xlsx`);
-      notify(`Descargada Hoja depósito #${pedido.numeroPedido}`, 'green');
     });
   };
 
@@ -1375,76 +1466,89 @@ export function ErpShell({
       notify('Solo Administración puede exportar el tablero general.', 'amber');
       return;
     }
-    const res = await fetch('/api/export/tablero', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(ids && ids.length > 0 ? { ids } : {})
-    });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      notify(body.error ?? 'No se pudo exportar Excel.', 'red');
-      return;
+    try {
+      const res = await fetch('/api/export/tablero', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ids && ids.length > 0 ? { ids } : {})
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        notify(body.error ?? 'No se pudo exportar Excel.', 'red');
+        return;
+      }
+      await descargarResponseBlob(res, `PEDIDOS_MAYORISTA_MIBI_${getTodayISO()}.xlsx`);
+      const cant = ids && ids.length > 0 ? ids.length : pedidos.length;
+      notify(`Exportado PEDIDOS_MAYORISTA_MIBI (${cant} pedidos).`, 'green');
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
     }
-    await descargarResponseBlob(res, `PEDIDOS_MAYORISTA_MIBI_${getTodayISO()}.xlsx`);
-    const cant = ids && ids.length > 0 ? ids.length : pedidos.length;
-    notify(`Exportado PEDIDOS_MAYORISTA_MIBI (${cant} pedidos).`, 'green');
   };
 
   const handleExportarPicking = async (): Promise<void> => {
     const ids = pedidosSeleccionados.map((p) => p.id);
     setBatchPanel(null);
-    const res = await fetch('/api/export/picking', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids })
-    });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      notify(body.error ?? 'No se pudo generar el consolidado.', 'red');
-      return;
+    try {
+      const res = await fetch('/api/export/picking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids })
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        notify(body.error ?? 'No se pudo generar el consolidado.', 'red');
+        return;
+      }
+
+      const incluidos = Number(res.headers.get('X-Mibi-Incluidos') ?? '0');
+      const unidades = Number(res.headers.get('X-Mibi-Unidades') ?? '0');
+      const exclTalle = JSON.parse(
+        decodeURIComponent(res.headers.get('X-Mibi-Excluidos-Talle') ?? '[]')
+      ) as string[];
+      const exclSin = JSON.parse(
+        decodeURIComponent(res.headers.get('X-Mibi-Excluidos-Sin-Lineas') ?? '[]')
+      ) as string[];
+
+      await descargarResponseBlob(res, `Mibi_Picking_Consolidado_${incluidos}ped_${getTodayISO()}.xlsx`);
+
+      const notas: string[] = [];
+      if (exclTalle.length > 0) notas.push(`excluidos sin talle: ${exclTalle.join(', ')}`);
+      if (exclSin.length > 0) notas.push(`sin códigos: ${exclSin.join(', ')}`);
+      notify(
+        notas.length > 0
+          ? `Consolidado listo (${incluidos} pedidos · ${unidades} u. · ${notas.join(' · ')})`
+          : `Consolidado para Depósito listo (${incluidos} pedidos · ${unidades} u.).`,
+        notas.length > 0 ? 'amber' : 'green'
+      );
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
     }
-
-    const incluidos = Number(res.headers.get('X-Mibi-Incluidos') ?? '0');
-    const unidades = Number(res.headers.get('X-Mibi-Unidades') ?? '0');
-    const exclTalle = JSON.parse(
-      decodeURIComponent(res.headers.get('X-Mibi-Excluidos-Talle') ?? '[]')
-    ) as string[];
-    const exclSin = JSON.parse(
-      decodeURIComponent(res.headers.get('X-Mibi-Excluidos-Sin-Lineas') ?? '[]')
-    ) as string[];
-
-    await descargarResponseBlob(res, `Mibi_Picking_Consolidado_${incluidos}ped_${getTodayISO()}.xlsx`);
-
-    const notas: string[] = [];
-    if (exclTalle.length > 0) notas.push(`excluidos sin talle: ${exclTalle.join(', ')}`);
-    if (exclSin.length > 0) notas.push(`sin códigos: ${exclSin.join(', ')}`);
-    notify(
-      notas.length > 0
-        ? `Consolidado listo (${incluidos} pedidos · ${unidades} u. · ${notas.join(' · ')})`
-        : `Consolidado para Depósito listo (${incluidos} pedidos · ${unidades} u.).`,
-      notas.length > 0 ? 'amber' : 'green'
-    );
   };
 
   const handleReiniciarSistema = async (): Promise<boolean> => {
     if (!esAdmin) return false;
-    const res = await reiniciarSistemaAction();
-    if (!res.ok) {
-      notify(res.error ?? 'No se pudo reiniciar el sistema.', 'red');
+    try {
+      const res = await reiniciarSistemaAction();
+      if (!res.ok) {
+        notify(res.error ?? 'No se pudo reiniciar el sistema.', 'red');
+        return false;
+      }
+      limpiarSeleccion();
+      setPedidos([]);
+      setDrawerPedidoId(null);
+      setLineasBorrador([]);
+      setAdvertenciasExcel([]);
+      setCantidadesManuales({});
+      setNombreArchivoCargado('');
+      setControlImportacion(null);
+      setForm(crearFormInicial());
+      setVista('pedidos');
+      notify('Sistema reiniciado en cero.', 'neutral');
+      return true;
+    } catch {
+      notify('Error de conexión. Intentá nuevamente.', 'red');
       return false;
     }
-    limpiarSeleccion();
-    setPedidos([]);
-    setDrawerPedidoId(null);
-    setLineasBorrador([]);
-    setAdvertenciasExcel([]);
-    setCantidadesManuales({});
-    setNombreArchivoCargado('');
-    setControlImportacion(null);
-    setForm(crearFormInicial());
-    setVista('pedidos');
-    notify('Sistema reiniciado en cero.', 'neutral');
-    return true;
   };
 
   const filtrosPildora: ReadonlyArray<{ id: FiltroPedidos; label: string; count: number; excepcion?: boolean }> =

@@ -8,7 +8,13 @@ import { loginAction } from '@/app/actions/auth-actions';
 import { MibiLogo } from './mibi-logo';
 import { ThemeToggle } from './theme-toggle';
 
-export function LoginForm({ isLocalDev }: { isLocalDev: boolean }): React.JSX.Element {
+export function LoginForm({
+  isLocalDev,
+  revokedReason = false
+}: {
+  isLocalDev: boolean;
+  revokedReason?: boolean;
+}): React.JSX.Element {
   const router = useRouter();
   const [username, setUsername] = useState<string>('');
   const [password, setPassword] = useState<string>('');
@@ -70,28 +76,53 @@ export function LoginForm({ isLocalDev }: { isLocalDev: boolean }): React.JSX.El
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {revokedReason && !error && (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-200 bg-amber-50/90 dark:border-amber-500/30 dark:bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed"
+            >
+              Tu sesión expiró o fue cerrada por seguridad (cambio de contraseña o cuenta inactiva). Volvé a ingresar.
+            </div>
+          )}
+
           <div>
-            <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1.5">Usuario</label>
+            <label
+              htmlFor="erp-login-user"
+              className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1.5"
+            >
+              Usuario
+            </label>
             <input
+              id="erp-login-user"
               type="text"
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Ej. admin, juancho, rocio..."
               autoFocus
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'erp-login-error' : undefined}
               className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70 focus:ring-2 focus:ring-pink-200/60 dark:focus:ring-[#F4B6CE]/20 transition-all"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1.5">Contraseña</label>
+            <label
+              htmlFor="erp-login-pass"
+              className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1.5"
+            >
+              Contraseña
+            </label>
             <div className="relative">
               <input
+                id="erp-login-pass"
                 type={mostrarPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Ingresá tu contraseña"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'erp-login-error' : undefined}
                 className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70 focus:ring-2 focus:ring-pink-200/60 dark:focus:ring-[#F4B6CE]/20 transition-all"
               />
               <button
@@ -110,7 +141,11 @@ export function LoginForm({ isLocalDev }: { isLocalDev: boolean }): React.JSX.El
             </div>
           </div>
 
-          {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+          {error && (
+            <p id="erp-login-error" role="alert" className="text-xs text-red-600 dark:text-red-400 font-medium">
+              {error}
+            </p>
+          )}
 
           <button
             type="submit"
