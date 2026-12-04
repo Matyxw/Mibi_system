@@ -238,6 +238,7 @@ export function CheckoutView({
   const qrVencido = Boolean(
     pagoActivo &&
       (pagoActivo.estado === 'EXPIRADO' ||
+        puedeRegenerar ||
         (pagoActivo.estado === 'PENDIENTE' && pagoActivo.expiraAt && nowMs >= pagoActivo.expiraAt))
   );
   const completado = pedidoEstado.estadoPago === 'Pagado';
@@ -413,7 +414,7 @@ export function CheckoutView({
                             ? 'Este tramo QR venció. Tu reserva sigue protegida.'
                             : 'Este QR venció.'}
                         </p>
-                        {(puedeRegenerar || pagoActivo.estado === 'PENDIENTE') && (
+                        {(puedeRegenerar || pagoActivo.estado === 'EXPIRADO' || pagoActivo.estado === 'PENDIENTE') && (
                           <button
                             type="button"
                             disabled={actionBusy}
@@ -447,7 +448,7 @@ export function CheckoutView({
                       </p>
                     </div>
 
-                    {pagoActivo.expiraAt && pagoActivo.estado === 'PENDIENTE' && (
+                    {!qrVencido && pagoActivo.expiraAt && pagoActivo.estado === 'PENDIENTE' && (
                       <p className="text-[13px] font-medium text-[#4E4348] mibi-tabular">
                         Vence en {formatCountdown(msRestantes)}
                       </p>
@@ -458,7 +459,7 @@ export function CheckoutView({
                       automáticamente en esta página.
                     </p>
 
-                    {pagoActivo.deepLink && pagoActivo.estado === 'PENDIENTE' && (
+                    {!qrVencido && pagoActivo.deepLink && pagoActivo.estado === 'PENDIENTE' && (
                       <a
                         href={pagoActivo.deepLink}
                         className="inline-flex items-center justify-center h-11 px-6 rounded-full border border-[#E9C1D3] bg-[#FCEBF2] text-[13px] font-semibold text-[#1B1718] hover:bg-[#F4B6CE] transition-colors"

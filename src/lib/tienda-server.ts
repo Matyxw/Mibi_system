@@ -16,7 +16,7 @@ export interface TiendaViewerContext {
 export const getTiendaViewerContext = cache(async (): Promise<TiendaViewerContext> => {
   const [sessionToken, config] = await Promise.all([
     getClienteSessionFromCookies(),
-    obtenerTiendaConfigDal()
+    obtenerTiendaConfigDal({ bypassCache: true })
   ]);
 
   if (!sessionToken) {

@@ -77,7 +77,14 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 
   // Compatibilidad con URL previa de invitación mayorista en Tiendanube
   if (pathname.startsWith('/account/register/wholesale/')) {
-    const token = pathname.slice('/account/register/wholesale/'.length).replace(/\/+$/, '');
+    const rawSegment = pathname.slice('/account/register/wholesale/'.length);
+    let decodedSegment = rawSegment;
+    try {
+      decodedSegment = decodeURIComponent(rawSegment);
+    } catch {
+      decodedSegment = rawSegment;
+    }
+    const token = decodedSegment.trim().replace(/\/+$/, '').replace(/[.,;:!?)\]]+$/g, '').trim();
     const dest = token ? `/tienda/invitacion/${encodeURIComponent(token)}` : '/tienda/ingresar';
     return NextResponse.redirect(new URL(dest, request.url), 307);
   }

@@ -1,16 +1,20 @@
+import { unstable_noStore as noStore } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { InvitacionForm } from '@/components/tienda/invitacion-form';
-import { verificarInvitacionMayoristaDal } from '@/lib/dal/clientes';
+import { normalizeInviteToken, verificarInvitacionMayoristaDal } from '@/lib/dal/clientes';
 import { getTiendaViewerContext } from '@/lib/tienda-server';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function TiendaInvitacionPage({
   params
 }: {
   params: Promise<{ token: string }>;
 }) {
-  const { token: codigoAcceso } = await params;
+  noStore();
+  const { token: rawParam } = await params;
+  const codigoAcceso = normalizeInviteToken(rawParam ?? '');
   const { cliente } = await getTiendaViewerContext();
 
   if (cliente) {

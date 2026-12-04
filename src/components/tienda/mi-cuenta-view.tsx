@@ -108,28 +108,31 @@ export function MiCuentaView({
     setSavingPerfil(true);
     setPerfilFeedback(null);
 
-    const res = await requestTiendaData<{ cliente: ClientePublicoDTO }>('/api/tienda/mi-cuenta', {
-      method: 'PATCH',
-      body: {
-        whatsapp: whatsapp.trim(),
-        domicilioEntrega: domicilioEntrega.trim(),
-        localidad: localidad.trim(),
-        provincia: provincia.trim(),
-        transporteHabitual: transporteHabitual.trim()
-      }
-    });
-
-    setSavingPerfil(false);
-    if (!res.ok || !res.data?.cliente) {
-      setPerfilFeedback({
-        ok: false,
-        msg: res.error ?? 'No pudimos guardar los cambios de tu comercio.'
+    try {
+      const res = await requestTiendaData<{ cliente: ClientePublicoDTO }>('/api/tienda/mi-cuenta', {
+        method: 'PATCH',
+        body: {
+          whatsapp: whatsapp.trim(),
+          domicilioEntrega: domicilioEntrega.trim(),
+          localidad: localidad.trim(),
+          provincia: provincia.trim(),
+          transporteHabitual: transporteHabitual.trim()
+        }
       });
-      return;
-    }
 
-    setCliente(res.data.cliente);
-    setPerfilFeedback({ ok: true, msg: 'Datos comerciales actualizados.' });
+      if (!res.ok || !res.data?.cliente) {
+        setPerfilFeedback({
+          ok: false,
+          msg: res.error ?? 'No pudimos guardar los cambios de tu comercio.'
+        });
+        return;
+      }
+
+      setCliente(res.data.cliente);
+      setPerfilFeedback({ ok: true, msg: 'Datos comerciales actualizados.' });
+    } finally {
+      setSavingPerfil(false);
+    }
   };
 
   return (
@@ -395,11 +398,16 @@ export function MiCuentaView({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
+                <label
+                  htmlFor="mibi-mc-whatsapp"
+                  className="block text-[12px] font-semibold text-[#4E4348] mb-1.5"
+                >
                   WhatsApp comercial
                 </label>
                 <input
+                  id="mibi-mc-whatsapp"
                   type="tel"
+                  autoComplete="tel"
                   required
                   value={whatsapp}
                   onChange={(e) => setWhatsapp(e.target.value)}
@@ -408,10 +416,14 @@ export function MiCuentaView({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
+                <label
+                  htmlFor="mibi-mc-transporte"
+                  className="block text-[12px] font-semibold text-[#4E4348] mb-1.5"
+                >
                   Transporte habitual
                 </label>
                 <input
+                  id="mibi-mc-transporte"
                   type="text"
                   value={transporteHabitual}
                   onChange={(e) => setTransporteHabitual(e.target.value)}
@@ -420,11 +432,16 @@ export function MiCuentaView({
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
+                <label
+                  htmlFor="mibi-mc-domicilio"
+                  className="block text-[12px] font-semibold text-[#4E4348] mb-1.5"
+                >
                   Domicilio de entrega
                 </label>
                 <input
+                  id="mibi-mc-domicilio"
                   type="text"
+                  autoComplete="street-address"
                   required
                   value={domicilioEntrega}
                   onChange={(e) => setDomicilioEntrega(e.target.value)}
@@ -433,11 +450,16 @@ export function MiCuentaView({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
+                <label
+                  htmlFor="mibi-mc-localidad"
+                  className="block text-[12px] font-semibold text-[#4E4348] mb-1.5"
+                >
                   Localidad
                 </label>
                 <input
+                  id="mibi-mc-localidad"
                   type="text"
+                  autoComplete="address-level2"
                   required
                   value={localidad}
                   onChange={(e) => setLocalidad(e.target.value)}
@@ -446,11 +468,16 @@ export function MiCuentaView({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#4E4348] mb-1.5">
+                <label
+                  htmlFor="mibi-mc-provincia"
+                  className="block text-[12px] font-semibold text-[#4E4348] mb-1.5"
+                >
                   Provincia
                 </label>
                 <input
+                  id="mibi-mc-provincia"
                   type="text"
+                  autoComplete="address-level1"
                   required
                   value={provincia}
                   onChange={(e) => setProvincia(e.target.value)}

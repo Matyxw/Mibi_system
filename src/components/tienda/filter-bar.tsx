@@ -184,7 +184,7 @@ export function FilterBar({
     <section
       id="catalogo"
       ref={barRef}
-      className="sticky top-[60px] z-30 bg-[#FFFDFE] border-b border-[#F2DCE6]"
+      className="sticky top-[60px] z-30 scroll-mt-[68px] bg-[#FFFDFE] border-b border-[#F2DCE6]"
     >
       {/* Desktop >= 1024px: Botón compacto + despliegue horizontal al hover + HoverDropdown ordenamiento */}
       <div className="hidden lg:flex max-w-[1440px] mx-auto px-6 lg:px-10 h-14 items-center justify-between gap-4">

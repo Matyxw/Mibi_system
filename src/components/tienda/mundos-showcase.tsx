@@ -137,7 +137,7 @@ export function MundosShowcase({
       aria-label="Explorador editorial de mundos coordinados"
       ref={reveal.ref}
       data-visible={reveal.visible ? 'true' : 'false'}
-      className="mibi-reveal scroll-mt-[124px] my-10 md:my-14"
+      className="mibi-reveal scroll-mt-[124px] lg:scroll-mt-[132px] my-10 md:my-14"
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 rounded-[18px] overflow-hidden border border-[#F2DCE6] bg-[#FFFDFE] lg:h-[calc(100svh-116px)] lg:min-h-[580px] lg:max-h-[776px]">
         {/* Columna Izquierda: Fotografía hero a sangre completa sin cajas internas */}

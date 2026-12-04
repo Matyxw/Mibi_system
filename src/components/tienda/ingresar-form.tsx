@@ -28,22 +28,25 @@ export function IngresarForm({ whatsappComercial, revokedReason = false }: Ingre
     setErrorMsg('');
     setLoading(true);
 
-    const res = await requestTiendaData('/api/tienda/auth/login', {
-      method: 'POST',
-      body: {
-        identificador: identificador.trim(),
-        password
+    try {
+      const res = await requestTiendaData('/api/tienda/auth/login', {
+        method: 'POST',
+        body: {
+          identificador: identificador.trim(),
+          password
+        }
+      });
+
+      if (!res.ok) {
+        setErrorMsg(res.error ?? 'Verificá tu email o CUIT y contraseña e intentá nuevamente.');
+        return;
       }
-    });
 
-    if (!res.ok) {
-      setErrorMsg(res.error ?? 'Verificá tu email o CUIT y contraseña e intentá nuevamente.');
+      router.push('/tienda');
+      router.refresh();
+    } finally {
       setLoading(false);
-      return;
     }
-
-    router.push('/tienda');
-    router.refresh();
   };
 
   return (
@@ -103,6 +106,8 @@ export function IngresarForm({ whatsappComercial, revokedReason = false }: Ingre
                   type="text"
                   autoComplete="username"
                   required
+                  aria-invalid={Boolean(errorMsg)}
+                  aria-describedby={errorMsg ? 'ingresar-error' : undefined}
                   value={identificador}
                   onChange={(e) => setIdentificador(e.target.value)}
                   placeholder="compras@tucomercio.com.ar o 30-..."
@@ -123,6 +128,8 @@ export function IngresarForm({ whatsappComercial, revokedReason = false }: Ingre
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
                     required
+                    aria-invalid={Boolean(errorMsg)}
+                    aria-describedby={errorMsg ? 'ingresar-error' : undefined}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Tu contraseña mayorista"
@@ -140,6 +147,7 @@ export function IngresarForm({ whatsappComercial, revokedReason = false }: Ingre
 
               {errorMsg && (
                 <div
+                  id="ingresar-error"
                   role="alert"
                   className="p-3.5 rounded-[10px] bg-[#FDF5F5] border border-[#F2DCE6] text-[13px] text-[#991B1B]"
                 >

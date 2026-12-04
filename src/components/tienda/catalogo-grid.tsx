@@ -86,6 +86,7 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
   const [videoPlaying, setVideoPlaying] = useState(false);
 
   const catalogAnchorRef = useRef<HTMLElement | null>(null);
+  const resultsAnchorRef = useRef<HTMLElement | null>(null);
   const videoReveal = useReveal(40);
 
   useEffect(() => {
@@ -254,7 +255,16 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
   };
 
   const scrollToCatalogo = () => {
-    catalogAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const targetEl = resultsAnchorRef.current ?? catalogAnchorRef.current;
+    if (!targetEl || typeof window === 'undefined') return;
+    const headerEl = document.querySelector('header');
+    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 60;
+    const filterH = catalogAnchorRef.current
+      ? catalogAnchorRef.current.getBoundingClientRect().height
+      : 56;
+    const offsetPx = headerH + filterH + 12;
+    const targetTop = targetEl.getBoundingClientRect().top + window.scrollY - offsetPx;
+    window.scrollTo({ top: Math.max(0, Math.round(targetTop)), behavior: 'smooth' });
   };
 
   const handlePrewarm = (slug: string, imgUrl?: string) => {
@@ -417,7 +427,10 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
           onChangeVista={setVistaModo}
         />
 
-        <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-10 md:py-14">
+        <section
+          ref={resultsAnchorRef}
+          className="scroll-mt-[124px] lg:scroll-mt-[132px] max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-10 md:py-14"
+        >
           {busqueda.trim() && (
             <div className="mb-8 pb-4 border-b border-[#F2DCE6] flex flex-wrap items-center justify-between gap-3">
               <p className="text-[14px] text-[#4E4348] mibi-tabular">

@@ -193,40 +193,42 @@ export function CartDrawer({
     setSubmittingCheckout(true);
     setCheckoutError('');
 
-    const res = await requestTiendaData<{
-      pedido: { id: string };
-    }>('/api/tienda/checkout', {
-      method: 'POST',
-      body: {
-        items: cart.items,
-        metodo: metodoPago,
-        idempotencyKey,
-        domicilioEntrega: cliente.domicilioEntrega,
-        localidad: cliente.localidad,
-        provincia: cliente.provincia,
-        transporte: cliente.transporteHabitual,
-        observaciones: cart.observaciones
-      }
-    });
+    try {
+      const res = await requestTiendaData<{
+        pedido: { id: string };
+      }>('/api/tienda/checkout', {
+        method: 'POST',
+        body: {
+          items: cart.items,
+          metodo: metodoPago,
+          idempotencyKey,
+          domicilioEntrega: cliente.domicilioEntrega,
+          localidad: cliente.localidad,
+          provincia: cliente.provincia,
+          transporte: cliente.transporteHabitual,
+          observaciones: cart.observaciones
+        }
+      });
 
-    if (!res.ok || !res.data?.pedido?.id) {
-      setCheckoutError(res.error ?? 'No pudimos generar el pedido. Verificá los artículos.');
-      const checkRes = await requestTiendaData<ValidacionServerState>(
-        '/api/tienda/carrito/validar',
-        { method: 'POST', body: { items: cart.items } }
-      );
-      if (checkRes.ok && checkRes.data) {
-        setValidacion(checkRes.data);
+      if (!res.ok || !res.data?.pedido?.id) {
+        setCheckoutError(res.error ?? 'No pudimos generar el pedido. Verificá los artículos.');
+        const checkRes = await requestTiendaData<ValidacionServerState>(
+          '/api/tienda/carrito/validar',
+          { method: 'POST', body: { items: cart.items } }
+        );
+        if (checkRes.ok && checkRes.data) {
+          setValidacion(checkRes.data);
+        }
+        return;
       }
+
+      const pedidoId = res.data.pedido.id;
+      cart.clearCart();
+      cart.closeDrawer();
+      router.push(`/tienda/checkout/${pedidoId}`);
+    } finally {
       setSubmittingCheckout(false);
-      return;
     }
-
-    const pedidoId = res.data.pedido.id;
-    cart.clearCart();
-    cart.closeDrawer();
-    setSubmittingCheckout(false);
-    router.push(`/tienda/checkout/${pedidoId}`);
   };
 
   return (

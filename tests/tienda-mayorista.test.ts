@@ -60,10 +60,12 @@ import {
   actualizarClienteAdminDal,
   autenticarClienteDal,
   listarClientesAdminDal,
+  normalizeInviteToken,
   rotarTokenInvitacionDal,
   toggleInvitacionActivaDal,
   verificarInvitacionMayoristaDal
 } from '@/lib/dal/clientes';
+import { listarClientesAdminAction } from '@/app/actions/tienda-admin-actions';
 import {
   actualizarEstadoChequeDal,
   confirmarChequesRecibidosPedidoDal,
@@ -78,6 +80,7 @@ import {
   actualizarTiendaConfigDal,
   guardarProductoTiendaAdminDal,
   listarCatalogoTiendaDal,
+  obtenerTiendaConfigDal,
   seedCatalogoTiendaInternal
 } from '@/lib/dal/tienda-catalogo';
 import {
@@ -2048,5 +2051,82 @@ describe('MIBI Tienda Online Mayorista B2B — Inventario Atómico, Pagos, Segur
     expect(def.compraMinimaMontoNeto).toBe(300000);
     expect(def.minutosReservaStock).toBe(20);
     expect(def.modoAcceso).toBe('CERRADO_LINK_PRIVADO');
+  });
+
+  it('R11. Link privado P0-0: normaliza encoding/espacios/mayúsculas, preserva redirect legacy y registra 201 con cookie CLIENTE', async () => {
+    const cfg = await obtenerTiendaConfigDal({ bypassCache: true });
+    expect(cfg.invitacionActiva).toBe(true);
+
+    // Token exacto
+    expect((await verificarInvitacionMayoristaDal(cfg.tokenInvitacionMayorista)).valida).toBe(true);
+
+    // Con espacios accidentales, encoding %20, punto final y mayúsculas UUID
+    const encodedUppercase = encodeURIComponent(` ${cfg.tokenInvitacionMayorista.toUpperCase()}. `);
+    expect(normalizeInviteToken(encodedUppercase)).toBe(cfg.tokenInvitacionMayorista.toLowerCase());
+    expect((await verificarInvitacionMayoristaDal(encodedUppercase)).valida).toBe(true);
+
+    // Redirección legacy /account/register/wholesale/[token]/ preserva el token exacto
+    const reqLegacy = new NextRequest(
+      `http://localhost:3000/account/register/wholesale/${cfg.tokenInvitacionMayorista}/`
+    );
+    const resLegacy = await middleware(reqLegacy);
+    expect(resLegacy.status).toBe(307);
+    expect(resLegacy.headers.get('location')).toBe(
+      `http://localhost:3000/tienda/invitacion/${encodeURIComponent(cfg.tokenInvitacionMayorista)}`
+    );
+
+    // Contrato E2E formulario -> POST /api/tienda/auth/register -> 201 + cookie CLIENTE válida
+    const cuit = makeValidCuit(146);
+    const regReq = makeJsonPostRequest('http://localhost:3000/api/tienda/auth/register', {
+      inviteToken: encodedUppercase,
+      razonSocial: 'Patagonia R11 S.R.L.',
+      nombreFantasia: 'Patagonia Kids R11',
+      cuit,
+      condicionIva: 'RI',
+      email: 'r11.registro@mibi.ar',
+      password: 'ClaveSegura2026',
+      whatsapp: '11-5555-9999',
+      domicilioFiscal: 'Ciudad de la Paz 2467',
+      domicilioEntrega: 'Ciudad de la Paz 2467',
+      localidad: 'Belgrano',
+      provincia: 'CABA',
+      transporteHabitual: 'Andreani',
+      website_url: ''
+    });
+    const regRes = await registerClientePost(regReq);
+    expect(regRes.status).toBe(201);
+    const regJson = (await regRes.json()) as {
+      ok: boolean;
+      data: { autoLogin: boolean; cliente: { id: string; email: string } };
+    };
+    expect(regJson.ok).toBe(true);
+    expect(regJson.data.autoLogin).toBe(true);
+    expect(mockCookieJar.get(getClienteSessionCookieName())).toBeTruthy();
+  });
+
+  it('R12. Coherencia ERP clientes-modal <-> Tienda: rotar, pausar y reactivar reflejan en 0ms en ambos lados', async () => {
+    await setAdminErpSession();
+    const inicialAction = await listarClientesAdminAction();
+    expect(inicialAction.ok).toBe(true);
+    const oldToken = inicialAction.data!.config.tokenInvitacionMayorista;
+
+    const newToken = await rotarTokenInvitacionDal();
+    expect(newToken).not.toBe(oldToken);
+    expect((await verificarInvitacionMayoristaDal(oldToken)).valida).toBe(false);
+    expect((await verificarInvitacionMayoristaDal(newToken)).valida).toBe(true);
+
+    const trasRotarAction = await listarClientesAdminAction();
+    expect(trasRotarAction.ok).toBe(true);
+    expect(trasRotarAction.data!.config.tokenInvitacionMayorista).toBe(newToken);
+
+    await toggleInvitacionActivaDal(false);
+    expect((await verificarInvitacionMayoristaDal(newToken)).valida).toBe(false);
+    const trasPausarAction = await listarClientesAdminAction();
+    expect(trasPausarAction.data!.config.invitacionActiva).toBe(false);
+
+    await toggleInvitacionActivaDal(true);
+    expect((await verificarInvitacionMayoristaDal(newToken)).valida).toBe(true);
+    const trasReactivarAction = await listarClientesAdminAction();
+    expect(trasReactivarAction.data!.config.invitacionActiva).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import { IngresarForm } from '@/components/tienda/ingresar-form';
 import { getTiendaViewerContext } from '@/lib/tienda-server';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function TiendaIngresarPage({
   searchParams

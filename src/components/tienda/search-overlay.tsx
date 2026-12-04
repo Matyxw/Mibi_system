@@ -139,6 +139,13 @@ export function SearchOverlay({
             <input
               ref={inputRef}
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={searchResults.length > 0}
+              aria-controls="tienda-search-listbox"
+              aria-activedescendant={
+                searchResults[searchActiveIdx] ? `tienda-search-opt-${searchActiveIdx}` : undefined
+              }
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={handleSearchKeyDown}
@@ -190,6 +197,7 @@ export function SearchOverlay({
             </p>
           ) : (
             <div
+              id="tienda-search-listbox"
               role="listbox"
               aria-label="Resultados de búsqueda"
               className="max-h-[60vh] overflow-y-auto mt-4 divide-y divide-[#F2DCE6]"
@@ -208,6 +216,7 @@ export function SearchOverlay({
                 return (
                   <div
                     key={prod.idGrupo}
+                    id={`tienda-search-opt-${idx}`}
                     ref={(el) => {
                       resultRefs.current[idx] = el;
                     }}

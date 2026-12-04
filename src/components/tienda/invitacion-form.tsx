@@ -53,9 +53,19 @@ export function InvitacionForm({
   const [transporteHabitual, setTransporteHabitual] = useState('');
   const [honeypot, setHoneypot] = useState('');
 
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [pendienteAprobacion, setPendienteAprobacion] = useState(false);
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const cuitDigits = useMemo(() => normalizarCuit(cuitRaw), [cuitRaw]);
   const cuitValido = useMemo(
@@ -69,6 +79,7 @@ export function InvitacionForm({
   );
 
   const handleCuitChange = (val: string) => {
+    clearFieldError('cuit');
     const digits = val.replace(/\D/g, '').slice(0, 11);
     setCuitRaw(digits.length === 11 ? formatearCuit(digits) : val);
   };
@@ -78,48 +89,99 @@ export function InvitacionForm({
     if (submitting) return;
     setErrorMsg('');
 
+    const errors: Record<string, string> = {};
+    if (razonSocial.trim().length < 2) {
+      errors.razonSocial = 'Ingresá la razón social o nombre legal (mínimo 2 caracteres).';
+    }
+    if (nombreFantasia.trim().length < 2) {
+      errors.nombreFantasia = 'Ingresá el nombre de fantasía o local (mínimo 2 caracteres).';
+    }
     if (!validarCuit(cuitDigits)) {
-      setErrorMsg('El CUIT ingresado no es válido. Verificá los 11 dígitos.');
+      errors.cuit = 'Ingresá un CUIT válido de 11 dígitos.';
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errors.email = 'Ingresá un email comercial válido.';
+    }
+    if (password.length < 8) {
+      errors.password = 'La contraseña debe tener al menos 8 caracteres.';
+    }
+    if (confirmPassword !== password || confirmPassword.length === 0) {
+      errors.confirmPassword = 'Las contraseñas ingresadas no coinciden.';
+    }
+    if (whatsapp.replace(/\D/g, '').length < 8) {
+      errors.whatsapp = 'Ingresá un número de WhatsApp válido (mínimo 8 dígitos).';
+    }
+    if (domicilioEntrega.trim().length < 4) {
+      errors.domicilioEntrega = 'Ingresá el domicilio de entrega completo.';
+    }
+    if (localidad.trim().length < 2) {
+      errors.localidad = 'Ingresá tu localidad.';
+    }
+    if (provincia.trim().length < 2) {
+      errors.provincia = 'Ingresá tu provincia.';
+    }
+
+    const orderedFields: Array<{ key: string; inputId: string }> = [
+      { key: 'razonSocial', inputId: 'mibi-inv-razon' },
+      { key: 'nombreFantasia', inputId: 'mibi-inv-fantasia' },
+      { key: 'cuit', inputId: 'mibi-inv-cuit' },
+      { key: 'email', inputId: 'mibi-inv-email' },
+      { key: 'password', inputId: 'mibi-inv-pass' },
+      { key: 'confirmPassword', inputId: 'mibi-inv-pass-confirm' },
+      { key: 'whatsapp', inputId: 'mibi-inv-whatsapp' },
+      { key: 'domicilioEntrega', inputId: 'mibi-inv-dom-entrega' },
+      { key: 'localidad', inputId: 'mibi-inv-localidad' },
+      { key: 'provincia', inputId: 'mibi-inv-provincia' }
+    ];
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      const firstInvalid = orderedFields.find((f) => Boolean(errors[f.key]));
+      if (firstInvalid && typeof document !== 'undefined') {
+        const el = document.getElementById(firstInvalid.inputId);
+        if (el) {
+          el.focus();
+          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+      }
       return;
     }
 
-    if (password !== confirmPassword) {
-      setErrorMsg('Las contraseñas ingresadas no coinciden.');
-      return;
-    }
-
+    setFieldErrors({});
     setSubmitting(true);
-    const res = await postRegistroMayorista({
-      claveInvitacion,
-      razonSocial: razonSocial.trim(),
-      nombreFantasia: nombreFantasia.trim(),
-      cuit: cuitDigits,
-      condicionIva,
-      email: email.trim(),
-      password,
-      whatsapp: whatsapp.trim(),
-      domicilioFiscal: domicilioFiscal.trim() || domicilioEntrega.trim(),
-      domicilioEntrega: domicilioEntrega.trim(),
-      localidad: localidad.trim(),
-      provincia: provincia.trim(),
-      transporteHabitual: transporteHabitual.trim(),
-      website_url: honeypot
-    });
+    try {
+      const res = await postRegistroMayorista({
+        claveInvitacion,
+        razonSocial: razonSocial.trim(),
+        nombreFantasia: nombreFantasia.trim(),
+        cuit: cuitDigits,
+        condicionIva,
+        email: email.trim(),
+        password,
+        whatsapp: whatsapp.trim(),
+        domicilioFiscal: domicilioFiscal.trim() || domicilioEntrega.trim(),
+        domicilioEntrega: domicilioEntrega.trim(),
+        localidad: localidad.trim(),
+        provincia: provincia.trim(),
+        transporteHabitual: transporteHabitual.trim(),
+        website_url: honeypot
+      });
 
-    if (!res.ok) {
-      setErrorMsg(res.error ?? 'No pudimos completar el alta mayorista.');
+      if (!res.ok) {
+        setErrorMsg(res.error ?? 'No pudimos completar el alta mayorista.');
+        return;
+      }
+
+      if (res.data?.autoLogin) {
+        router.push(res.data.redirectTo || '/tienda');
+        router.refresh();
+        return;
+      }
+
+      setPendienteAprobacion(true);
+    } finally {
       setSubmitting(false);
-      return;
     }
-
-    if (res.data?.autoLogin) {
-      router.push(res.data.redirectTo || '/tienda');
-      router.refresh();
-      return;
-    }
-
-    setPendienteAprobacion(true);
-    setSubmitting(false);
   };
 
   return (
@@ -203,7 +265,7 @@ export function InvitacionForm({
                   fiscales y de despacho para ingresar.
                 </p>
 
-                <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+                <form noValidate onSubmit={handleSubmit} className="mt-5 space-y-4">
                   <div className="sr-only" aria-hidden="true">
                     <label htmlFor="mibi-website-field">Sitio web</label>
                     <input
@@ -218,60 +280,100 @@ export function InvitacionForm({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-razon"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Razón social *
                       </label>
                       <input
+                        id="mibi-inv-razon"
                         type="text"
+                        autoComplete="organization"
                         required
+                        aria-invalid={Boolean(fieldErrors.razonSocial)}
+                        aria-describedby={fieldErrors.razonSocial ? 'err-razonSocial' : undefined}
                         value={razonSocial}
-                        onChange={(e) => setRazonSocial(e.target.value)}
+                        onChange={(e) => {
+                          clearFieldError('razonSocial');
+                          setRazonSocial(e.target.value);
+                        }}
                         placeholder="Indumentaria Patagonia S.R.L."
                         className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
+                      {fieldErrors.razonSocial && (
+                        <p id="err-razonSocial" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.razonSocial}
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-fantasia"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Nombre de fantasía *
                       </label>
                       <input
+                        id="mibi-inv-fantasia"
                         type="text"
+                        autoComplete="organization"
                         required
+                        aria-invalid={Boolean(fieldErrors.nombreFantasia)}
+                        aria-describedby={fieldErrors.nombreFantasia ? 'err-nombreFantasia' : undefined}
                         value={nombreFantasia}
-                        onChange={(e) => setNombreFantasia(e.target.value)}
+                        onChange={(e) => {
+                          clearFieldError('nombreFantasia');
+                          setNombreFantasia(e.target.value);
+                        }}
                         placeholder="Pequeños Exploradores"
                         className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
+                      {fieldErrors.nombreFantasia && (
+                        <p id="err-nombreFantasia" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.nombreFantasia}
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-cuit"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         CUIT *
                       </label>
                       <input
+                        id="mibi-inv-cuit"
                         type="text"
                         inputMode="numeric"
                         required
+                        aria-invalid={Boolean(fieldErrors.cuit) || cuitValido === false}
+                        aria-describedby={fieldErrors.cuit ? 'err-cuit' : undefined}
                         value={cuitRaw}
                         onChange={(e) => handleCuitChange(e.target.value)}
                         placeholder="30-71234567-9"
                         className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] mibi-tabular focus:outline-none"
                       />
-                      {cuitValido === false && (
-                        <p className="mt-1 text-[11px] text-[#991B1B]">
+                      {fieldErrors.cuit ? (
+                        <p id="err-cuit" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.cuit}
+                        </p>
+                      ) : cuitValido === false ? (
+                        <p id="err-cuit" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
                           Dígito verificador inválido.
                         </p>
-                      )}
-                      {cuitValido === true && (
+                      ) : null}
+                      {cuitValido === true && !fieldErrors.cuit && (
                         <p className="mt-1 text-[11px] text-[#14532D]">CUIT válido.</p>
                       )}
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <span className="block text-[12px] font-semibold text-[#4E4348] mb-1">
                         Condición IVA *
-                      </label>
+                      </span>
                       <HoverDropdown
                         variant="field"
                         align="left"
@@ -284,32 +386,55 @@ export function InvitacionForm({
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-email"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Email *
                       </label>
                       <input
+                        id="mibi-inv-email"
                         type="email"
                         required
                         autoComplete="email"
+                        aria-invalid={Boolean(fieldErrors.email)}
+                        aria-describedby={fieldErrors.email ? 'err-email' : undefined}
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => {
+                          clearFieldError('email');
+                          setEmail(e.target.value);
+                        }}
                         placeholder="compras@tucomercio.com.ar"
                         className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
+                      {fieldErrors.email && (
+                        <p id="err-email" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.email}
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-pass"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Contraseña *
                       </label>
                       <div className="relative">
                         <input
+                          id="mibi-inv-pass"
                           type={showPassword ? 'text' : 'password'}
                           required
                           minLength={8}
                           autoComplete="new-password"
+                          aria-invalid={Boolean(fieldErrors.password)}
+                          aria-describedby={fieldErrors.password ? 'err-password' : undefined}
                           value={password}
-                          onChange={(e) => setPassword(e.target.value)}
+                          onChange={(e) => {
+                            clearFieldError('password');
+                            setPassword(e.target.value);
+                          }}
                           placeholder="Mínimo 8 caracteres"
                           className="w-full h-10 pl-3.5 pr-16 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                         />
@@ -321,49 +446,98 @@ export function InvitacionForm({
                           {showPassword ? 'Ocultar' : 'Mostrar'}
                         </button>
                       </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
-                        Confirmar contraseña *
-                      </label>
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={8}
-                        autoComplete="new-password"
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Repetí la contraseña"
-                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
-                      />
-                      {confirmPassword.length > 0 && confirmPassword !== password && (
-                        <p role="alert" className="mt-1 text-[11px] text-[#991B1B]">
-                          Las contraseñas no coinciden.
+                      {fieldErrors.password && (
+                        <p id="err-password" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.password}
                         </p>
                       )}
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
-                        WhatsApp *
+                      <label
+                        htmlFor="mibi-inv-pass-confirm"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
+                        Confirmar contraseña *
                       </label>
                       <input
-                        type="tel"
+                        id="mibi-inv-pass-confirm"
+                        type={showPassword ? 'text' : 'password'}
                         required
-                        value={whatsapp}
-                        onChange={(e) => setWhatsapp(e.target.value)}
-                        placeholder="11 5555-4444"
-                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] mibi-tabular focus:outline-none"
+                        minLength={8}
+                        autoComplete="new-password"
+                        aria-invalid={
+                          Boolean(fieldErrors.confirmPassword) ||
+                          (confirmPassword.length > 0 && confirmPassword !== password)
+                        }
+                        aria-describedby={
+                          fieldErrors.confirmPassword ||
+                          (confirmPassword.length > 0 && confirmPassword !== password)
+                            ? 'err-confirmPassword'
+                            : undefined
+                        }
+                        value={confirmPassword}
+                        onChange={(e) => {
+                          clearFieldError('confirmPassword');
+                          setConfirmPassword(e.target.value);
+                        }}
+                        placeholder="Repetí la contraseña"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
+                      {fieldErrors.confirmPassword ? (
+                        <p id="err-confirmPassword" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.confirmPassword}
+                        </p>
+                      ) : (
+                        confirmPassword.length > 0 &&
+                        confirmPassword !== password && (
+                          <p id="err-confirmPassword" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                            Las contraseñas no coinciden.
+                          </p>
+                        )
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-whatsapp"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
+                        WhatsApp *
+                      </label>
+                      <input
+                        id="mibi-inv-whatsapp"
+                        type="tel"
+                        autoComplete="tel"
+                        required
+                        aria-invalid={Boolean(fieldErrors.whatsapp)}
+                        aria-describedby={fieldErrors.whatsapp ? 'err-whatsapp' : undefined}
+                        value={whatsapp}
+                        onChange={(e) => {
+                          clearFieldError('whatsapp');
+                          setWhatsapp(e.target.value);
+                        }}
+                        placeholder="11 5555-4444"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] mibi-tabular focus:outline-none"
+                      />
+                      {fieldErrors.whatsapp && (
+                        <p id="err-whatsapp" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.whatsapp}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="mibi-inv-transporte"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Transporte habitual
                       </label>
                       <input
+                        id="mibi-inv-transporte"
                         type="text"
+                        autoComplete="off"
                         list="mibi-transportes-list"
                         value={transporteHabitual}
                         onChange={(e) => setTransporteHabitual(e.target.value)}
@@ -378,25 +552,51 @@ export function InvitacionForm({
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-dom-entrega"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Domicilio de entrega *
                       </label>
                       <input
+                        id="mibi-inv-dom-entrega"
                         type="text"
+                        autoComplete="street-address"
                         required
+                        aria-invalid={Boolean(fieldErrors.domicilioEntrega)}
+                        aria-describedby={
+                          fieldErrors.domicilioEntrega ? 'err-domicilioEntrega' : undefined
+                        }
                         value={domicilioEntrega}
-                        onChange={(e) => setDomicilioEntrega(e.target.value)}
+                        onChange={(e) => {
+                          clearFieldError('domicilioEntrega');
+                          setDomicilioEntrega(e.target.value);
+                        }}
                         placeholder="Calle, altura, piso / depósito"
                         className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
+                      {fieldErrors.domicilioEntrega && (
+                        <p
+                          id="err-domicilioEntrega"
+                          role="alert"
+                          className="mt-1 text-[11px] text-[#991B1B]"
+                        >
+                          {fieldErrors.domicilioEntrega}
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-dom-fiscal"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Domicilio fiscal (opcional)
                       </label>
                       <input
+                        id="mibi-inv-dom-fiscal"
                         type="text"
+                        autoComplete="street-address"
                         value={domicilioFiscal}
                         onChange={(e) => setDomicilioFiscal(e.target.value)}
                         placeholder="Si difiere del de entrega"
@@ -405,31 +605,61 @@ export function InvitacionForm({
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-localidad"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Localidad *
                       </label>
                       <input
+                        id="mibi-inv-localidad"
                         type="text"
+                        autoComplete="address-level2"
                         required
+                        aria-invalid={Boolean(fieldErrors.localidad)}
+                        aria-describedby={fieldErrors.localidad ? 'err-localidad' : undefined}
                         value={localidad}
-                        onChange={(e) => setLocalidad(e.target.value)}
+                        onChange={(e) => {
+                          clearFieldError('localidad');
+                          setLocalidad(e.target.value);
+                        }}
                         placeholder="Bariloche"
                         className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
+                      {fieldErrors.localidad && (
+                        <p id="err-localidad" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.localidad}
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                      <label
+                        htmlFor="mibi-inv-provincia"
+                        className="block text-[12px] font-semibold text-[#4E4348] mb-1"
+                      >
                         Provincia *
                       </label>
                       <input
+                        id="mibi-inv-provincia"
                         type="text"
+                        autoComplete="address-level1"
                         required
+                        aria-invalid={Boolean(fieldErrors.provincia)}
+                        aria-describedby={fieldErrors.provincia ? 'err-provincia' : undefined}
                         value={provincia}
-                        onChange={(e) => setProvincia(e.target.value)}
+                        onChange={(e) => {
+                          clearFieldError('provincia');
+                          setProvincia(e.target.value);
+                        }}
                         placeholder="Río Negro"
                         className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
                       />
+                      {fieldErrors.provincia && (
+                        <p id="err-provincia" role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          {fieldErrors.provincia}
+                        </p>
+                      )}
                     </div>
                   </div>
 

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { revalidateTag, unstable_cache } from 'next/cache';
+import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { CATALOGO_EXTENDIDO_MIBI } from '@/lib/catalogo-mibi';
 import { buildDefaultTiendaConfig, getDb, isLocalFallbackMode, readLocalStore, writeLocalStore } from '@/lib/db';
@@ -38,6 +38,8 @@ export const revalidateTiendaConfigSafely = (): void => {
   try {
     revalidateTag('tienda-config');
     revalidateTag('catalogo');
+    revalidatePath('/tienda/invitacion/[token]', 'page');
+    revalidatePath('/tienda', 'layout');
   } catch {
     // Ejecución fuera de contexto de request HTTP (ej. scripts CLI o Vitest)
   }

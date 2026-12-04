@@ -38,7 +38,7 @@ export async function listarClientesAdminAction(): Promise<
     await requireAdmin();
     const [clientes, config] = await Promise.all([
       listarClientesAdminDal(),
-      obtenerTiendaConfigDal()
+      obtenerTiendaConfigDal({ bypassCache: true })
     ]);
     return { ok: true, data: { clientes, config } };
   } catch (err) {
@@ -88,7 +88,7 @@ export async function listarCatalogoTiendaAdminAction(): Promise<
     await requireAdmin();
     const [productos, config] = await Promise.all([
       listarCatalogoAdminDal(),
-      obtenerTiendaConfigDal()
+      obtenerTiendaConfigDal({ bypassCache: true })
     ]);
     return { ok: true, data: { productos, config } };
   } catch (err) {

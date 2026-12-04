@@ -190,7 +190,7 @@ export function PedidosTable({
                       <input
                         type="checkbox"
                         checked={seleccionado}
-                        onChange={() => {}}
+                        readOnly
                         aria-label={`Seleccionar pedido #${p.numeroPedido}`}
                         className="w-4 h-4 rounded border-zinc-300 dark:border-zinc-600 text-zinc-900 accent-zinc-900 dark:accent-[#F4B6CE] cursor-pointer align-middle pointer-events-none"
                       />

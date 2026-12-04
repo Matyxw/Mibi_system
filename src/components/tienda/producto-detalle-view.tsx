@@ -93,10 +93,56 @@ export function ProductoDetalleView({
     return map;
   }, [variantes]);
 
-  const tieneStockGeneral = useMemo(
-    () => variantes.some((v) => (stockMap.get(v.codigo) ?? 0) > 0),
-    [variantes, stockMap]
+  const enBolsaPorCodigo = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of cart.items) {
+      const codeNorm = item.codigo.trim().toUpperCase();
+      if (!codeNorm) continue;
+      map.set(codeNorm, (map.get(codeNorm) ?? 0) + Math.max(0, Math.trunc(item.cantidad)));
+    }
+    return map;
+  }, [cart.items]);
+
+  const getMaxAgregable = (codigo: string): number => {
+    const disp = stockMap.get(codigo) ?? 0;
+    const enBolsa = enBolsaPorCodigo.get(codigo.trim().toUpperCase()) ?? 0;
+    return Math.max(0, disp - enBolsa);
+  };
+
+  const tieneStockAgregable = useMemo(
+    () =>
+      variantes.some((v) => {
+        const disp = stockMap.get(v.codigo) ?? 0;
+        const enBolsa = enBolsaPorCodigo.get(v.codigo.trim().toUpperCase()) ?? 0;
+        return disp - enBolsa > 0;
+      }),
+    [variantes, stockMap, enBolsaPorCodigo]
   );
+
+  useEffect(() => {
+    setCantidades({});
+    setLightboxOpen(false);
+    setLightboxIdx(0);
+    setMobileSlideIdx(1);
+    setAddedOk(false);
+    setCoordAddedId('');
+  }, [producto.idGrupo]);
+
+  useEffect(() => {
+    setCantidades((prev) => {
+      let changed = false;
+      const next: Record<string, number> = {};
+      for (const [code, q] of Object.entries(prev)) {
+        const disp = stockMap.get(code) ?? 0;
+        const enBolsa = enBolsaPorCodigo.get(code.trim().toUpperCase()) ?? 0;
+        const cap = Math.max(0, disp - enBolsa);
+        const clamped = Math.max(0, Math.min(cap, Math.trunc(q)));
+        if (clamped !== q) changed = true;
+        next[code] = clamped;
+      }
+      return changed ? next : prev;
+    });
+  }, [enBolsaPorCodigo, stockMap]);
 
   const openLightbox = (idx: number) => {
     lastActiveBeforeLightboxRef.current = document.activeElement as HTMLElement | null;
@@ -161,8 +207,8 @@ export function ProductoDetalleView({
   }, [lightboxOpen, imgs.length]);
 
   const setQtyVariante = (codigo: string, nextQty: number) => {
-    const maxStock = stockMap.get(codigo) ?? 0;
-    const clamped = Math.max(0, Math.min(maxStock, Math.trunc(nextQty)));
+    const maxAgregable = getMaxAgregable(codigo);
+    const clamped = Math.max(0, Math.min(maxAgregable, Math.trunc(nextQty)));
     setCantidades((prev) => ({ ...prev, [codigo]: clamped }));
     setAddedOk(false);
   };
@@ -171,9 +217,12 @@ export function ProductoDetalleView({
     setCantidades((prev) => {
       const next: Record<string, number> = { ...prev };
       for (const v of variantes) {
-        const maxStock = stockMap.get(v.codigo) ?? 0;
-        if (maxStock <= 0) continue;
-        next[v.codigo] = Math.min(maxStock, (next[v.codigo] ?? 0) + porTalle);
+        const maxAgregable = getMaxAgregable(v.codigo);
+        if (maxAgregable <= 0) {
+          next[v.codigo] = 0;
+          continue;
+        }
+        next[v.codigo] = Math.min(maxAgregable, (next[v.codigo] ?? 0) + porTalle);
       }
       return next;
     });
@@ -449,7 +498,7 @@ export function ProductoDetalleView({
                   <span className="text-[13px] font-semibold text-[#1B1718]">
                     Cantidad por talle
                   </span>
-                  {tieneStockGeneral && (
+                  {tieneStockAgregable && (
                     <div className="flex items-center gap-2 text-[12px] font-semibold text-[#1B1718] mibi-tabular">
                       {[2, 4, 6].map((n) => (
                         <button
@@ -468,7 +517,9 @@ export function ProductoDetalleView({
                 <div className="border-t border-[#F2DCE6] divide-y divide-[#F2DCE6]">
                   {variantes.map((v) => {
                     const disp = stockMap.get(v.codigo) ?? 0;
-                    const qty = cantidades[v.codigo] ?? 0;
+                    const enBolsa = enBolsaPorCodigo.get(v.codigo.trim().toUpperCase()) ?? 0;
+                    const maxAgregable = Math.max(0, disp - enBolsa);
+                    const qty = Math.min(maxAgregable, cantidades[v.codigo] ?? 0);
                     return (
                       <div
                         key={v.codigo}
@@ -483,22 +534,35 @@ export function ProductoDetalleView({
                           </span>
                         </div>
 
-                        <span
-                          className={`text-[12px] mibi-tabular ${
-                            disp <= 0 ? 'text-[#991B1B]' : 'text-[#76686F]'
-                          }`}
-                        >
-                          {disp <= 0
-                            ? 'Sin stock'
-                            : disp <= 6
-                              ? `Últimas ${disp} u.`
-                              : 'Disponible'}
-                        </span>
+                        <div className="text-right">
+                          <span
+                            className={`text-[12px] mibi-tabular block ${
+                              disp <= 0
+                                ? 'text-[#991B1B]'
+                                : maxAgregable === 0
+                                  ? 'text-[#14532D] font-medium'
+                                  : 'text-[#76686F]'
+                            }`}
+                          >
+                            {disp <= 0
+                              ? 'Sin stock'
+                              : maxAgregable === 0
+                                ? 'Ya cargaste todo el stock disponible en tu bolsa'
+                                : disp <= 6
+                                  ? `Últimas ${disp} u.`
+                                  : 'Disponible'}
+                          </span>
+                          {enBolsa > 0 && disp > 0 && maxAgregable > 0 && (
+                            <span className="text-[11px] text-[#4E4348] mibi-tabular block">
+                              Ya tenés {enBolsa} u. en bolsa
+                            </span>
+                          )}
+                        </div>
 
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            disabled={disp <= 0 || qty <= 0}
+                            disabled={maxAgregable <= 0 || qty <= 0}
                             onClick={() => setQtyVariante(v.codigo, qty - 1)}
                             aria-label={`Restar ${v.etiqueta}`}
                             className="w-8 h-8 rounded-full flex items-center justify-center text-[#1B1718] bg-[#FFF4F8] hover:bg-[#FCEBF2] disabled:text-[#9B8E94]"
@@ -508,8 +572,8 @@ export function ProductoDetalleView({
                           <input
                             type="number"
                             min={0}
-                            max={disp}
-                            disabled={disp <= 0}
+                            max={maxAgregable}
+                            disabled={maxAgregable <= 0}
                             value={qty}
                             onWheel={(e) => e.currentTarget.blur()}
                             onChange={(e) => setQtyVariante(v.codigo, Number(e.target.value || 0))}
@@ -518,7 +582,7 @@ export function ProductoDetalleView({
                           />
                           <button
                             type="button"
-                            disabled={disp <= 0 || qty >= disp}
+                            disabled={maxAgregable <= 0 || qty >= maxAgregable}
                             onClick={() => setQtyVariante(v.codigo, qty + 1)}
                             aria-label={`Sumar ${v.etiqueta}`}
                             className="w-8 h-8 rounded-full flex items-center justify-center text-[#1B1718] bg-[#FFF4F8] hover:bg-[#FCEBF2] disabled:text-[#9B8E94]"

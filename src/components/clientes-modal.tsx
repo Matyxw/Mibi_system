@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Check,
   Copy,
@@ -39,6 +40,7 @@ interface ClienteDraft {
 }
 
 export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.JSX.Element {
+  const router = useRouter();
   const [clientes, setClientes] = useState<ClienteAdminDTO[]>([]);
   const [config, setConfig] = useState<TiendaConfigRecord | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -75,7 +77,7 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
   }, [config]);
 
   const handleCopiarLink = async () => {
-    if (!linkInvitacion) return;
+    if (cargando || !linkInvitacion) return;
     try {
       await navigator.clipboard.writeText(linkInvitacion);
       setCopiadoLink(true);
@@ -89,31 +91,39 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
   const handleToggleActiva = async () => {
     if (!config || cambiandoActiva) return;
     setCambiandoActiva(true);
-    const res = await toggleInvitacionActivaAction(!config.invitacionActiva);
-    setCambiandoActiva(false);
-    if (!res.ok || res.data === undefined) {
-      onNotify(res.error ?? 'No se pudo cambiar el estado del link.', 'red');
-      return;
+    try {
+      const res = await toggleInvitacionActivaAction(!config.invitacionActiva);
+      if (!res.ok || res.data === undefined) {
+        onNotify(res.error ?? 'No se pudo cambiar el estado del link.', 'red');
+        return;
+      }
+      setConfig((prev) => (prev ? { ...prev, invitacionActiva: res.data! } : prev));
+      router.refresh();
+      onNotify(
+        res.data ? 'Invitaciones mayoristas activadas.' : 'Invitaciones mayoristas pausadas.',
+        res.data ? 'green' : 'amber'
+      );
+    } finally {
+      setCambiandoActiva(false);
     }
-    setConfig((prev) => (prev ? { ...prev, invitacionActiva: res.data! } : prev));
-    onNotify(
-      res.data ? 'Invitaciones mayoristas activadas.' : 'Invitaciones mayoristas pausadas.',
-      res.data ? 'green' : 'amber'
-    );
   };
 
   const handleRotarLink = async () => {
     if (rotando) return;
     setRotando(true);
-    const res = await rotarTokenInvitacionAction();
-    setRotando(false);
-    setConfirmRotar(false);
-    if (!res.ok || !res.data) {
-      onNotify(res.error ?? 'No se pudo rotar el link privado.', 'red');
-      return;
+    try {
+      const res = await rotarTokenInvitacionAction();
+      setConfirmRotar(false);
+      if (!res.ok || !res.data) {
+        onNotify(res.error ?? 'No se pudo rotar el link privado.', 'red');
+        return;
+      }
+      setConfig((prev) => (prev ? { ...prev, tokenInvitacionMayorista: res.data! } : prev));
+      router.refresh();
+      onNotify('Link privado rotado. El enlace anterior dejó de ser válido.', 'green');
+    } finally {
+      setRotando(false);
     }
-    setConfig((prev) => (prev ? { ...prev, tokenInvitacionMayorista: res.data! } : prev));
-    onNotify('Link privado rotado. El enlace anterior dejó de ser válido.', 'green');
   };
 
   const abrirEdicion = (c: ClienteAdminDTO) => {
@@ -226,8 +236,9 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={cargando || !linkInvitacion}
                   onClick={() => void handleCopiarLink()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white disabled:opacity-50"
                 >
                   {copiadoLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiadoLink ? 'Copiado' : 'Copiar link'}

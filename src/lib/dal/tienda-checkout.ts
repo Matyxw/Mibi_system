@@ -1487,7 +1487,7 @@ export const obtenerEstadoPagoClienteDal = async (
   pagoId: string,
   clienteId: string
 ): Promise<EstadoPagoClienteResult> => {
-  const cfg = await obtenerTiendaConfigDal();
+  const cfg = await obtenerTiendaConfigDal({ bypassCache: true });
 
   if (isLocalFallbackMode()) {
     await liberarReservasExpiradasDal();
@@ -1701,7 +1701,7 @@ export const regenerarPagoExpiradoDal = async (
   pagoId: string,
   clienteId: string
 ): Promise<PagoOnlineRecord> => {
-  const cfg = await obtenerTiendaConfigDal();
+  const cfg = await obtenerTiendaConfigDal({ bypassCache: true });
 
   if (isLocalFallbackMode()) {
     await liberarReservasExpiradasDal();

@@ -21,14 +21,31 @@ import { AuthError, requireAdmin } from './auth';
 import { mapDbRowsToPedidos, fetchRelacionesPedidosExported } from './pedidos';
 import { obtenerTiendaConfigDal, revalidateTiendaConfigSafely } from './tienda-catalogo';
 
+const UUID_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const normalizeInviteToken = (raw: string): string => {
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const cleaned = decoded
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/[.,;:!?)\]]+$/g, '')
+    .trim();
+  return UUID_TOKEN_RE.test(cleaned) ? cleaned.toLowerCase() : cleaned;
+};
+
 export const validarTokenInvitacionTimingSafe = (
   recibido: string,
   vigente: string,
   invitacionActiva: boolean
 ): boolean => {
   if (!invitacionActiva) return false;
-  const a = recibido.trim();
-  const b = vigente.trim();
+  const a = normalizeInviteToken(recibido);
+  const b = normalizeInviteToken(vigente);
   if (!a || !b) return false;
   const bufA = Buffer.from(a, 'utf8');
   const bufB = Buffer.from(b, 'utf8');
@@ -196,7 +213,7 @@ export const registrarClientePorInvitacionDal = async (
       permiteCheques: false,
       plazoMaxChequesDias: null,
       estadoCuenta: estadoInicial,
-      registradoConToken: input.inviteToken.trim(),
+      registradoConToken: normalizeInviteToken(input.inviteToken),
       passwordHash,
       tokenVersion: 1,
       notasInternas: '',
@@ -262,7 +279,7 @@ export const registrarClientePorInvitacionDal = async (
       permiteCheques: false,
       plazoMaxChequesDias: null,
       estadoCuenta: estadoInicial,
-      registradoConToken: input.inviteToken.trim(),
+      registradoConToken: normalizeInviteToken(input.inviteToken),
       passwordHash,
       tokenVersion: 1,
       notasInternas: ''
