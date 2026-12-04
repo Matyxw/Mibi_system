@@ -5,6 +5,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { StorageProviderComprobante } from '@/lib/types';
 
+const STORAGE_TIMEOUT_MS = 15_000;
+
 export interface ComprobanteStorageAdapter {
   readonly provider: StorageProviderComprobante;
   putObject(params: { key: string; body: Buffer; contentType: string }): Promise<void>;
@@ -156,7 +158,8 @@ export class R2StorageAdapter implements ComprobanteStorageAdapter {
     const res = await fetch(url, {
       method: 'PUT',
       headers,
-      body: new Uint8Array(params.body)
+      body: new Uint8Array(params.body),
+      signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS)
     });
     if (!res.ok) {
       throw new Error(`No se pudo almacenar el comprobante en R2 (${res.status}).`);
@@ -172,7 +175,12 @@ export class R2StorageAdapter implements ComprobanteStorageAdapter {
       secretAccessKey: this.cfg.secretAccessKey,
       payloadHashHex: 'UNSIGNED-PAYLOAD'
     });
-    const res = await fetch(url, { method: 'GET', headers, cache: 'no-store' });
+    const res = await fetch(url, {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS)
+    });
     if (res.status === 404) return null;
     if (!res.ok) {
       throw new Error(`No se pudo leer el comprobante desde R2 (${res.status}).`);
@@ -191,7 +199,11 @@ export class R2StorageAdapter implements ComprobanteStorageAdapter {
       secretAccessKey: this.cfg.secretAccessKey,
       payloadHashHex: 'UNSIGNED-PAYLOAD'
     });
-    const res = await fetch(url, { method: 'DELETE', headers });
+    const res = await fetch(url, {
+      method: 'DELETE',
+      headers,
+      signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS)
+    });
     if (!res.ok && res.status !== 404) {
       throw new Error(`No se pudo eliminar el comprobante en R2 (${res.status}).`);
     }
@@ -233,7 +245,8 @@ export class SupabaseStorageAdapter implements ComprobanteStorageAdapter {
         'Content-Type': params.contentType,
         'x-upsert': 'true'
       }),
-      body: new Uint8Array(params.body)
+      body: new Uint8Array(params.body),
+      signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS)
     });
     if (!res.ok) {
       throw new Error(`No se pudo almacenar el comprobante en Supabase Storage (${res.status}).`);
@@ -245,7 +258,8 @@ export class SupabaseStorageAdapter implements ComprobanteStorageAdapter {
     const res = await fetch(url, {
       method: 'GET',
       headers: this.authHeaders(),
-      cache: 'no-store'
+      cache: 'no-store',
+      signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS)
     });
     if (res.status === 404 || res.status === 400) return null;
     if (!res.ok) {
@@ -260,7 +274,8 @@ export class SupabaseStorageAdapter implements ComprobanteStorageAdapter {
     const url = `${this.baseUrl}/storage/v1/object/${encodeURIComponent(this.bucket)}/${this.encodeKey(key)}`;
     const res = await fetch(url, {
       method: 'DELETE',
-      headers: this.authHeaders()
+      headers: this.authHeaders(),
+      signal: AbortSignal.timeout(STORAGE_TIMEOUT_MS)
     });
     if (!res.ok && res.status !== 404) {
       throw new Error(`No se pudo eliminar el comprobante de Supabase Storage (${res.status}).`);

@@ -65,7 +65,13 @@ import {
   toggleInvitacionActivaDal,
   verificarInvitacionMayoristaDal
 } from '@/lib/dal/clientes';
-import { listarClientesAdminAction } from '@/app/actions/tienda-admin-actions';
+import {
+  actualizarClienteAdminAction,
+  actualizarTiendaConfigAction,
+  guardarProductoTiendaAdminAction,
+  listarClientesAdminAction
+} from '@/app/actions/tienda-admin-actions';
+import { pruneExpiredBuckets } from '@/lib/auth/rate-limit';
 import {
   actualizarEstadoChequeDal,
   confirmarChequesRecibidosPedidoDal,
@@ -2128,5 +2134,191 @@ describe('MIBI Tienda Online Mayorista B2B — Inventario Atómico, Pagos, Segur
     expect((await verificarInvitacionMayoristaDal(newToken)).valida).toBe(true);
     const trasReactivarAction = await listarClientesAdminAction();
     expect(trasReactivarAction.data!.config.invitacionActiva).toBe(true);
+  });
+
+  it('R13. Concurrencia idempotente al generar Tramo 2 en Split QR bajo Promise.all', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({
+      compraMinimaMontoNeto: 1000,
+      compraMinimaUnidades: 1,
+      topeQrTramo: 2500000
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6502'))!;
+    const qty = Math.max(2, Math.ceil(3_400_000 / (prod.precioNeto * 1.21)));
+    await guardarProductoTiendaAdminDal({
+      idGrupo: prod.idGrupo,
+      variantesStock: [{ codigo: '6502', stockActual: qty + 10 }]
+    });
+
+    await registrarMayoristaDePrueba({
+      email: 'r13.splitqr.conc@mibi.ar',
+      cuit: makeValidCuit(147)
+    });
+    const { cliente } = await requireClienteSession();
+
+    const creado = await crearPedidoDesdeTiendaDal({
+      cliente,
+      items: [{ codigo: '6502', cantidad: qty }],
+      metodo: 'QR_MODO',
+      idempotencyKey: 'chk-r13-concurrente'
+    });
+    expect(creado.pedido.totalFacturado).toBeGreaterThan(2500000);
+    const tramo1 = creado.pagos[0]!;
+    expect(tramo1.tramosTotales).toBeGreaterThanOrEqual(2);
+
+    const rawWebhook = JSON.stringify({
+      externalPaymentId: tramo1.externalPaymentId,
+      estado: 'APROBADO'
+    });
+    const webhookSig = signWebhookHmac(rawWebhook, getSimuladorWebhookSecret());
+    await procesarWebhookPagoDal({
+      proveedor: 'SIMULADOR',
+      externalPaymentId: tramo1.externalPaymentId!,
+      rawBody: rawWebhook,
+      headers: new Headers({ 'x-mibi-signature': webhookSig }),
+      estadoForzado: 'APROBADO'
+    });
+
+    const [resA, resB] = await Promise.all([
+      obtenerEstadoPagoClienteDal(tramo1.id, cliente.id),
+      obtenerEstadoPagoClienteDal(tramo1.id, cliente.id)
+    ]);
+
+    expect(resA.tramoSiguiente).toBeTruthy();
+    expect(resB.tramoSiguiente).toBeTruthy();
+    expect(resA.tramoSiguiente!.id).toBe(resB.tramoSiguiente!.id);
+    expect(resA.todosPagos.filter((p) => p.tramoNumero === 2)).toHaveLength(1);
+    expect(resB.todosPagos.filter((p) => p.tramoNumero === 2)).toHaveLength(1);
+
+    const pagosPedido = readLocalStore().pagosOnline.filter((p) => p.pedidoId === creado.pedido.id);
+    expect(pagosPedido).toHaveLength(2);
+    expect(pagosPedido.map((p) => p.tramoNumero).sort((a, b) => a - b)).toEqual([1, 2]);
+  });
+
+  it('R14. Validación Zod en Server Actions de Tienda Admin rechaza antes de tocar persistencia', async () => {
+    const reg = await registrarMayoristaDePrueba({
+      email: 'r14.zod@mibi.ar',
+      cuit: makeValidCuit(148)
+    });
+    const clienteId = reg.payload.data!.cliente.id;
+
+    await setAdminErpSession();
+    const resCli = await actualizarClienteAdminAction(clienteId, { descuentoPorc: 150 });
+    expect(resCli.ok).toBe(false);
+    expect(readLocalStore().clientes.find((c) => c.id === clienteId)?.descuentoPorc).toBe(0);
+
+    const prodAntes = readLocalStore().catalogoProductos.find((p) => p.idGrupo === CHALECO_SHARK_GRUPO)!;
+    const resProdNeg = await guardarProductoTiendaAdminAction({
+      idGrupo: CHALECO_SHARK_GRUPO,
+      precioNeto: -10
+    });
+    expect(resProdNeg.ok).toBe(false);
+
+    const resProdLista = await guardarProductoTiendaAdminAction({
+      idGrupo: CHALECO_SHARK_GRUPO,
+      precioNeto: 10000,
+      precioListaAnterior: 9000
+    });
+    expect(resProdLista.ok).toBe(false);
+    const prodDespues = readLocalStore().catalogoProductos.find((p) => p.idGrupo === CHALECO_SHARK_GRUPO)!;
+    expect(prodDespues.precioNeto).toBe(prodAntes.precioNeto);
+
+    const cfgAntes = await obtenerTiendaConfigDal({ bypassCache: true });
+    const resCfgMinutos = await actualizarTiendaConfigAction({ minutosReservaStock: 999 });
+    expect(resCfgMinutos.ok).toBe(false);
+    const resCfgTope = await actualizarTiendaConfigAction({ topeQrTramo: 100 });
+    expect(resCfgTope.ok).toBe(false);
+    const cfgDespues = await obtenerTiendaConfigDal({ bypassCache: true });
+    expect(cfgDespues.minutosReservaStock).toBe(cfgAntes.minutosReservaStock);
+    expect(cfgDespues.topeQrTramo).toBe(cfgAntes.topeQrTramo);
+  });
+
+  it('R15. Resolución multi-dominio tiendaPublicBaseUrl en listarClientesAdminAction', async () => {
+    await setAdminErpSession();
+    const prevTiendaHost = process.env.TIENDA_HOST;
+    try {
+      process.env.TIENDA_HOST = 'https://mayorista.mibi.com.ar/';
+      const resConHost = await listarClientesAdminAction();
+      expect(resConHost.ok).toBe(true);
+      expect(resConHost.data?.tiendaPublicBaseUrl).toEqual({
+        origin: 'https://mayorista.mibi.com.ar',
+        usesTiendaHost: true
+      });
+
+      delete process.env.TIENDA_HOST;
+      const resSinHost = await listarClientesAdminAction();
+      expect(resSinHost.ok).toBe(true);
+      expect(resSinHost.data?.tiendaPublicBaseUrl).toBeNull();
+    } finally {
+      if (prevTiendaHost === undefined) {
+        delete process.env.TIENDA_HOST;
+      } else {
+        process.env.TIENDA_HOST = prevTiendaHost;
+      }
+    }
+  });
+
+  it('R16. Poda anti-memory-leak en Rate Limiter elimina expirados y respeta tope maxEntries', () => {
+    const now = Date.now();
+    const map = new Map<string, { count: number; resetAt: number }>();
+    for (let i = 0; i < 600; i++) {
+      map.set(`exp:${i}`, { count: 1, resetAt: now - 1000 - i });
+    }
+    for (let i = 0; i < 10; i++) {
+      map.set(`live:${i}`, { count: 2, resetAt: now + 60_000 });
+    }
+
+    const removed = pruneExpiredBuckets(map, now, 2000);
+    expect(removed).toBe(600);
+    expect(map.size).toBe(10);
+
+    const mapCap = new Map<string, { count: number; resetAt: number }>();
+    for (let i = 0; i < 12; i++) {
+      mapCap.set(`k:${i}`, { count: 1, resetAt: now + 60_000 });
+    }
+    const removedCap = pruneExpiredBuckets(mapCap, now, 5);
+    expect(removedCap).toBe(7);
+    expect(mapCap.size).toBe(5);
+    expect(Array.from(mapCap.keys())).toEqual(['k:7', 'k:8', 'k:9', 'k:10', 'k:11']);
+  });
+
+  it('R17. Contrato numeroCheque en subirComprobanteChequeClienteDal devuelve número normalizado', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    const cliente = await registrarYHabilitarChequesMayorista({
+      email: 'r17.cheque.num@mibi.ar',
+      cuit: makeValidCuit(149)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const total = round2(prod.precioNeto * 1.21);
+    const hoy = getTodayISO();
+
+    const rCheckout = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 1 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-r17-num',
+        cheques: [
+          { tipo: 'ECHEQ', monto: total, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' }
+        ]
+      })
+    );
+    const pedidoId = ((await rCheckout.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+    const chequeId = readLocalStore().pedidos.find((p) => p.id === pedidoId)!.cheques![0]!.id;
+
+    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'utf8');
+    const result = await subirComprobanteChequeClienteDal({
+      chequeId,
+      clienteId: cliente.id,
+      fileName: 'cheque-00881122.pdf',
+      inputBuffer: pdfBytes,
+      numeroCheque: '   00881122   '
+    });
+
+    expect(result.numeroCheque).toBe('00881122');
   });
 });

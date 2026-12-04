@@ -60,6 +60,7 @@ export interface SubirComprobanteClienteResult {
   sha256: string;
   storageKey: string;
   storageProvider: StorageProviderComprobante;
+  numeroCheque?: string;
 }
 
 export const subirComprobanteChequeClienteDal = async (
@@ -221,7 +222,8 @@ export const subirComprobanteChequeClienteDal = async (
       tamanoBytes: finalBody.length,
       sha256,
       storageKey,
-      storageProvider: storage.provider
+      storageProvider: storage.provider,
+      ...(numClean !== undefined ? { numeroCheque: numClean } : {})
     };
   }
 
@@ -340,7 +342,8 @@ export const subirComprobanteChequeClienteDal = async (
     tamanoBytes: finalBody.length,
     sha256,
     storageKey,
-    storageProvider: storage.provider
+    storageProvider: storage.provider,
+    ...(numClean !== undefined ? { numeroCheque: numClean } : {})
   };
 };
 

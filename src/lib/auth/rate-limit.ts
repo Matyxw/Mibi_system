@@ -7,6 +7,30 @@ interface RateLimitBucket {
 
 const MAX_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000; // 15 minutos
+const RATE_LIMIT_PRUNE_THRESHOLD = 500;
+const RATE_LIMIT_MAX_ENTRIES = 2000;
+
+export const pruneExpiredBuckets = (
+  store: Map<string, RateLimitBucket>,
+  now: number,
+  maxEntries = RATE_LIMIT_MAX_ENTRIES
+): number => {
+  let removed = 0;
+  for (const [k, bucket] of store.entries()) {
+    if (now >= bucket.resetAt) {
+      store.delete(k);
+      removed += 1;
+    }
+  }
+  if (store.size > maxEntries) {
+    for (const k of store.keys()) {
+      if (store.size <= maxEntries) break;
+      store.delete(k);
+      removed += 1;
+    }
+  }
+  return removed;
+};
 
 const globalForRl = globalThis as unknown as {
   __mibiLoginRateLimit?: Map<string, RateLimitBucket>;
@@ -43,6 +67,9 @@ export const checkLoginRateLimit = (ip: string, username: string): { allowed: bo
 export const recordLoginFailure = (ip: string, username: string): void => {
   const now = Date.now();
   const store = getStore();
+  if (store.size >= RATE_LIMIT_PRUNE_THRESHOLD) {
+    pruneExpiredBuckets(store, now);
+  }
   const keys = [`ip:${ip}`, `user:${username.toLowerCase()}`];
 
   for (const key of keys) {
@@ -96,6 +123,9 @@ export const checkBucketRateLimit = (
 export const recordBucketAttempt = (keys: ReadonlyArray<string>, windowMs: number): void => {
   const now = Date.now();
   const store = getGenericRlStore();
+  if (store.size >= RATE_LIMIT_PRUNE_THRESHOLD) {
+    pruneExpiredBuckets(store, now);
+  }
   for (const key of keys) {
     const bucket = store.get(key);
     if (!bucket || now >= bucket.resetAt) {

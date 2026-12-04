@@ -2,10 +2,11 @@ import 'server-only';
 
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
-import { getDb, isLocalFallbackMode, readLocalStore, writeLocalStore } from '@/lib/db';
+import { getDb, isLocalFallbackMode, readLocalStore, writeLocalStore, type LocalDevStore } from '@/lib/db';
 import {
   catalogoProductos,
   catalogoVariantes,
+  clientes,
   pagosOnline,
   pedidoCheques,
   pedidoHistorial,
@@ -357,7 +358,10 @@ export const liberarReservasExpiradasEnTx = async (
     unidadesLiberadas += r.cantidad;
   }
 
-  for (const [codigo, qty] of qtyByCodigo.entries()) {
+  const entriesOrdenadas = Array.from(qtyByCodigo.entries()).sort(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  for (const [codigo, qty] of entriesOrdenadas) {
     await tx
       .update(catalogoVariantes)
       .set({
@@ -381,10 +385,10 @@ export const liberarReservasExpiradasEnTx = async (
   return { reservasLiberadas: transicionadas.length, unidadesLiberadas };
 };
 
-const liberarReservasExpiradasLocalSync = (
+const liberarReservasExpiradasEnLocalStoreDetallado = (
+  store: LocalDevStore,
   nowMs: number = Date.now()
-): { reservasLiberadas: number; unidadesLiberadas: number } => {
-  const store = readLocalStore();
+): { mutated: boolean; reservasLiberadas: number; unidadesLiberadas: number } => {
   const pedById = new Map(store.pedidos.map((p) => [p.id, p]));
   let reservasLiberadas = 0;
   let unidadesLiberadas = 0;
@@ -416,18 +420,36 @@ const liberarReservasExpiradasLocalSync = (
         po.updatedAt = nowMs;
       }
     }
-    writeLocalStore(store);
-    revalidateCatalogoSafely();
   }
 
-  return { reservasLiberadas, unidadesLiberadas };
+  return {
+    mutated: pedidosLiberados.size > 0,
+    reservasLiberadas,
+    unidadesLiberadas
+  };
 };
+
+const liberarReservasExpiradasEnLocalStore = (
+  store: LocalDevStore,
+  nowMs: number = Date.now()
+): boolean => liberarReservasExpiradasEnLocalStoreDetallado(store, nowMs).mutated;
 
 export const liberarReservasExpiradasDal = async (
   nowMs: number = Date.now()
 ): Promise<{ reservasLiberadas: number; unidadesLiberadas: number }> => {
   if (isLocalFallbackMode()) {
-    return withLocalCheckoutLock(async () => liberarReservasExpiradasLocalSync(nowMs));
+    return withLocalCheckoutLock(async () => {
+      const store = readLocalStore();
+      const res = liberarReservasExpiradasEnLocalStoreDetallado(store, nowMs);
+      if (res.mutated) {
+        writeLocalStore(store);
+        revalidateCatalogoSafely();
+      }
+      return {
+        reservasLiberadas: res.reservasLiberadas,
+        unidadesLiberadas: res.unidadesLiberadas
+      };
+    });
   }
 
   const db = getDb();
@@ -564,10 +586,12 @@ export const crearPedidoDesdeTiendaDal = async (
     return withLocalCheckoutLock(async () => {
       // Asegurar catálogo poblado antes de chequear stock
       await listarCatalogoTiendaDal({ incluirOcultos: true, bypassCache: true });
-      liberarReservasExpiradasLocalSync();
-
-    const store = readLocalStore();
-    const existente = store.pedidos.find(
+      const store = readLocalStore();
+      if (liberarReservasExpiradasEnLocalStore(store, Date.now())) {
+        writeLocalStore(store);
+        revalidateCatalogoSafely();
+      }
+      const existente = store.pedidos.find(
       (p) => !p.deletedAt && p.checkoutIdempotencyKey === key
     );
     if (existente) {
@@ -592,7 +616,18 @@ export const crearPedidoDesdeTiendaDal = async (
     const clienteActual =
       store.clientes.find((c) => c.id === input.cliente.id) ?? null;
     if (!clienteActual || clienteActual.estadoCuenta !== 'APROBADO') {
-      throw new AuthError('Tu cuenta mayorista no está habilitada para comprar.', 403);
+      throw new CheckoutError(
+        'CUENTA_NO_APROBADA',
+        'Tu cuenta comercial no está habilitada para operar.',
+        403
+      );
+    }
+    if (input.metodo === 'CUENTA_CORRIENTE' && !clienteActual.permiteCuentaCorriente) {
+      throw new CheckoutError(
+        'CUENTA_CORRIENTE_NO_HABILITADA',
+        'Tu cuenta no está habilitada para operar en cuenta corriente.',
+        403
+      );
     }
     if (input.metodo === 'CHEQUE_ECHEQ' && !clienteActual.permiteCheques) {
       throw new CheckoutError(
@@ -960,17 +995,37 @@ export const crearPedidoDesdeTiendaDal = async (
       };
     }
 
-    const clienteActual = await obtenerClientePorIdInternalDal(input.cliente.id);
-    if (!clienteActual || clienteActual.estadoCuenta !== 'APROBADO') {
-      throw new AuthError('Tu cuenta mayorista no está habilitada para comprar.', 403);
+    const clienteRows = await tx
+      .select()
+      .from(clientes)
+      .where(eq(clientes.id, input.cliente.id))
+      .limit(1);
+    const cliRow = clienteRows[0];
+    if (!cliRow || cliRow.estadoCuenta !== 'APROBADO') {
+      throw new CheckoutError(
+        'CUENTA_NO_APROBADA',
+        'Tu cuenta comercial no está habilitada para operar.',
+        403
+      );
     }
-    if (input.metodo === 'CHEQUE_ECHEQ' && !clienteActual.permiteCheques) {
+    if (input.metodo === 'CUENTA_CORRIENTE' && !cliRow.permiteCuentaCorriente) {
+      throw new CheckoutError(
+        'CUENTA_CORRIENTE_NO_HABILITADA',
+        'Tu cuenta no está habilitada para operar en cuenta corriente.',
+        403
+      );
+    }
+    if (input.metodo === 'CHEQUE_ECHEQ' && !cliRow.permiteCheques) {
       throw new CheckoutError(
         'CHEQUES_NO_HABILITADOS',
         'Tu cuenta no tiene habilitado el pago con Cheque / ECHEQ.',
         403
       );
     }
+    const clienteActual = {
+      ...cliRow,
+      descuentoPorc: Number(cliRow.descuentoPorc) || 0
+    };
 
     const nowDate = new Date();
     await liberarReservasExpiradasEnTx(tx, nowDate);
@@ -1490,97 +1545,102 @@ export const obtenerEstadoPagoClienteDal = async (
   const cfg = await obtenerTiendaConfigDal({ bypassCache: true });
 
   if (isLocalFallbackMode()) {
-    await liberarReservasExpiradasDal();
-    const store = readLocalStore();
-    const pago = store.pagosOnline.find((po) => po.id === pagoId);
-    if (!pago) throw new CheckoutError('PAGO_NO_ENCONTRADO', 'Pago no encontrado.', 404);
-    const ped = store.pedidos.find((p) => !p.deletedAt && p.id === pago.pedidoId);
-    if (!ped || ped.clienteId !== clienteId) {
-      throw new AuthError('No tenés acceso a este pago.', 403);
-    }
-
-    let todos = store.pagosOnline
-      .filter((po) => po.pedidoId === ped.id)
-      .sort((a, b) => a.tramoNumero - b.tramoNumero);
-    let tramoSiguiente: PagoOnlineRecord | null = null;
-
-    if (
-      pago.metodo === 'QR_MODO' &&
-      pago.estado === 'APROBADO' &&
-      pago.tramoNumero < pago.tramosTotales &&
-      ped.saldoPendiente > 0.01
-    ) {
-      const nextNum = pago.tramoNumero + 1;
-      const existenteSig = todos.find((po) => po.tramoNumero === nextNum);
-      if (existenteSig) {
-        tramoSiguiente = existenteSig;
-      } else {
-        const tramos = calcularTramosPagoQr(ped.totalFacturado, cfg.topeQrTramo);
-        const montoSig = tramos[nextNum - 1] ?? ped.saldoPendiente;
-        const adapter = getPaymentAdapter(
-          pago.proveedor === 'CUENTA_CORRIENTE' ? undefined : pago.proveedor
-        );
-        const newPagoId = randomUUID();
-        const cli = store.clientes.find((c) => c.id === clienteId);
-        const ordenRes = await adapter.crearOrdenQr({
-          pedidoId: ped.id,
-          numeroPedido: ped.numeroPedido,
-          pagoId: newPagoId,
-          tramoNumero: nextNum,
-          tramosTotales: pago.tramosTotales,
-          monto: montoSig,
-          expiraEnSegundos: cfg.minutosReservaStock * 60,
-          clienteEmail: cli?.email ?? '',
-          nombreFantasia: cli?.nombreFantasia ?? ped.cliente
-        });
-        const nowMs = Date.now();
-        tramoSiguiente = {
-          id: newPagoId,
-          pedidoId: ped.id,
-          proveedor: adapter.proveedor,
-          metodo: 'QR_MODO',
-          tramoNumero: nextNum,
-          tramosTotales: pago.tramosTotales,
-          externalPaymentId: ordenRes.externalPaymentId,
-          qrData: ordenRes.qrData,
-          deepLink: ordenRes.deepLink,
-          checkoutUrl: '',
-          monto: montoSig,
-          estado: 'PENDIENTE',
-          expiraAt: nowMs + cfg.minutosReservaStock * 60 * 1000,
-          acreditadoAt: null,
-          payloadJson: ordenRes.payload,
-          createdAt: nowMs,
-          updatedAt: nowMs
-        };
-        store.pagosOnline.push(tramoSiguiente);
+    return withLocalCheckoutLock(async () => {
+      const store = readLocalStore();
+      if (liberarReservasExpiradasEnLocalStore(store, Date.now())) {
         writeLocalStore(store);
-        todos = [...todos, tramoSiguiente];
+        revalidateCatalogoSafely();
       }
-    }
+      const pago = store.pagosOnline.find((po) => po.id === pagoId);
+      if (!pago) throw new CheckoutError('PAGO_NO_ENCONTRADO', 'Pago no encontrado.', 404);
+      const ped = store.pedidos.find((p) => !p.deletedAt && p.id === pago.pedidoId);
+      if (!ped || ped.clienteId !== clienteId) {
+        throw new AuthError('No tenés acceso a este pago.', 403);
+      }
 
-    const ahoraMs = Date.now();
-    const puedeRegenerar =
-      pago.estado === 'EXPIRADO' ||
-      (pago.estado === 'PENDIENTE' &&
-        pago.expiraAt !== null &&
-        pago.expiraAt < ahoraMs &&
-        ped.montoAbonado > 0);
+      let todos = store.pagosOnline
+        .filter((po) => po.pedidoId === ped.id)
+        .sort((a, b) => a.tramoNumero - b.tramoNumero);
+      let tramoSiguiente: PagoOnlineRecord | null = null;
 
-    return {
-      pago,
-      pedido: {
-        id: ped.id,
-        numeroPedido: ped.numeroPedido,
-        totalFacturado: ped.totalFacturado,
-        montoAbonado: ped.montoAbonado,
-        saldoPendiente: ped.saldoPendiente,
-        estadoPago: ped.estadoPago
-      },
-      todosPagos: todos,
-      tramoSiguiente,
-      puedeRegenerar
-    };
+      if (
+        pago.metodo === 'QR_MODO' &&
+        pago.estado === 'APROBADO' &&
+        pago.tramoNumero < pago.tramosTotales &&
+        ped.saldoPendiente > 0.01
+      ) {
+        const nextNum = pago.tramoNumero + 1;
+        const existenteSig = todos.find((po) => po.tramoNumero === nextNum);
+        if (existenteSig) {
+          tramoSiguiente = existenteSig;
+        } else {
+          const tramos = calcularTramosPagoQr(ped.totalFacturado, cfg.topeQrTramo);
+          const montoSig = tramos[nextNum - 1] ?? ped.saldoPendiente;
+          const adapter = getPaymentAdapter(
+            pago.proveedor === 'CUENTA_CORRIENTE' ? undefined : pago.proveedor
+          );
+          const newPagoId = randomUUID();
+          const cli = store.clientes.find((c) => c.id === clienteId);
+          const ordenRes = await adapter.crearOrdenQr({
+            pedidoId: ped.id,
+            numeroPedido: ped.numeroPedido,
+            pagoId: newPagoId,
+            tramoNumero: nextNum,
+            tramosTotales: pago.tramosTotales,
+            monto: montoSig,
+            expiraEnSegundos: cfg.minutosReservaStock * 60,
+            clienteEmail: cli?.email ?? '',
+            nombreFantasia: cli?.nombreFantasia ?? ped.cliente
+          });
+          const nowMs = Date.now();
+          tramoSiguiente = {
+            id: newPagoId,
+            pedidoId: ped.id,
+            proveedor: adapter.proveedor,
+            metodo: 'QR_MODO',
+            tramoNumero: nextNum,
+            tramosTotales: pago.tramosTotales,
+            externalPaymentId: ordenRes.externalPaymentId,
+            qrData: ordenRes.qrData,
+            deepLink: ordenRes.deepLink,
+            checkoutUrl: '',
+            monto: montoSig,
+            estado: 'PENDIENTE',
+            expiraAt: nowMs + cfg.minutosReservaStock * 60 * 1000,
+            acreditadoAt: null,
+            payloadJson: ordenRes.payload,
+            createdAt: nowMs,
+            updatedAt: nowMs
+          };
+          store.pagosOnline.push(tramoSiguiente);
+          writeLocalStore(store);
+          todos = [...todos, tramoSiguiente].sort((a, b) => a.tramoNumero - b.tramoNumero);
+        }
+      }
+
+      const ahoraMs = Date.now();
+      const puedeRegenerar =
+        pago.estado === 'EXPIRADO' ||
+        (pago.estado === 'PENDIENTE' &&
+          pago.expiraAt !== null &&
+          pago.expiraAt < ahoraMs &&
+          ped.montoAbonado > 0);
+
+      return {
+        pago,
+        pedido: {
+          id: ped.id,
+          numeroPedido: ped.numeroPedido,
+          totalFacturado: ped.totalFacturado,
+          montoAbonado: ped.montoAbonado,
+          saldoPendiente: ped.saldoPendiente,
+          estadoPago: ped.estadoPago
+        },
+        todosPagos: todos,
+        tramoSiguiente,
+        puedeRegenerar
+      };
+    });
   }
 
   const db = getDb();
@@ -1599,9 +1659,21 @@ export const obtenerEstadoPagoClienteDal = async (
       .from(pedidos)
       .where(and(eq(pedidos.id, pagoRow.pedidoId), isNull(pedidos.deletedAt)))
       .limit(1);
-    const pr = pedRows[0];
+    let pr = pedRows[0];
     if (!pr || pr.clienteId !== clienteId) {
       throw new AuthError('No tenés acceso a este pago.', 403);
+    }
+
+    if (pagoRow.estado === 'APROBADO' && pagoRow.tramoNumero < pagoRow.tramosTotales) {
+      const lockedPedidos = await tx
+        .select()
+        .from(pedidos)
+        .where(eq(pedidos.id, pagoRow.pedidoId))
+        .for('update')
+        .limit(1);
+      if (lockedPedidos[0]) {
+        pr = lockedPedidos[0];
+      }
     }
 
     let todosRows = await tx
@@ -1667,7 +1739,7 @@ export const obtenerEstadoPagoClienteDal = async (
           .returning();
         if (ins) {
           tramoSiguiente = mapPagoDbRow(ins);
-          todosRows = [...todosRows, ins];
+          todosRows = [...todosRows, ins].sort((a, b) => a.tramoNumero - b.tramoNumero);
         }
       }
     }
@@ -1704,78 +1776,83 @@ export const regenerarPagoExpiradoDal = async (
   const cfg = await obtenerTiendaConfigDal({ bypassCache: true });
 
   if (isLocalFallbackMode()) {
-    await liberarReservasExpiradasDal();
-    const store = readLocalStore();
-    const pago = store.pagosOnline.find((po) => po.id === pagoId);
-    if (!pago) throw new CheckoutError('PAGO_NO_ENCONTRADO', 'Pago no encontrado.', 404);
-    const ped = store.pedidos.find((p) => !p.deletedAt && p.id === pago.pedidoId);
-    if (!ped || ped.clienteId !== clienteId) {
-      throw new AuthError('No tenés acceso a este pago.', 403);
-    }
-    if (pago.estado === 'APROBADO' || ped.saldoPendiente <= 0) {
-      throw new CheckoutError('PAGO_YA_ACREDITADO', 'Este tramo ya fue acreditado.', 409);
-    }
+    return withLocalCheckoutLock(async () => {
+      const store = readLocalStore();
+      if (liberarReservasExpiradasEnLocalStore(store, Date.now())) {
+        writeLocalStore(store);
+        revalidateCatalogoSafely();
+      }
+      const pago = store.pagosOnline.find((po) => po.id === pagoId);
+      if (!pago) throw new CheckoutError('PAGO_NO_ENCONTRADO', 'Pago no encontrado.', 404);
+      const ped = store.pedidos.find((p) => !p.deletedAt && p.id === pago.pedidoId);
+      if (!ped || ped.clienteId !== clienteId) {
+        throw new AuthError('No tenés acceso a este pago.', 403);
+      }
+      if (pago.estado === 'APROBADO' || ped.saldoPendiente <= 0) {
+        throw new CheckoutError('PAGO_YA_ACREDITADO', 'Este tramo ya fue acreditado.', 409);
+      }
 
-    const nowMs = Date.now();
-    // Si la reserva estaba LIBERADA (sin cobros previos), intentar re-reservar atómicamente
-    const reservasPed = store.stockReservas.filter((r) => r.pedidoId === ped.id);
-    if (reservasPed.some((r) => r.estado === 'LIBERADA')) {
-      for (const r of reservasPed) {
-        if (r.estado !== 'LIBERADA') continue;
-        const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo);
-        const disp = vr ? Math.max(0, vr.stockActual - vr.stockReservado) : 0;
-        if (!vr || disp < r.cantidad) {
-          throw new CheckoutError(
-            'STOCK_INSUFICIENTE',
-            'El stock reservado venció y ya no alcanza para regenerar el QR.',
-            409
-          );
+      const nowMs = Date.now();
+      // Si la reserva estaba LIBERADA (sin cobros previos), intentar re-reservar atómicamente
+      const reservasPed = store.stockReservas.filter((r) => r.pedidoId === ped.id);
+      if (reservasPed.some((r) => r.estado === 'LIBERADA')) {
+        for (const r of reservasPed) {
+          if (r.estado !== 'LIBERADA') continue;
+          const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo);
+          const disp = vr ? Math.max(0, vr.stockActual - vr.stockReservado) : 0;
+          if (!vr || disp < r.cantidad) {
+            throw new CheckoutError(
+              'STOCK_INSUFICIENTE',
+              'El stock reservado venció y ya no alcanza para regenerar el QR.',
+              409
+            );
+          }
         }
-      }
-      for (const r of reservasPed) {
-        if (r.estado !== 'LIBERADA') continue;
-        const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo)!;
-        vr.stockReservado += r.cantidad;
-        vr.updatedAt = nowMs;
-        r.estado = 'ACTIVA';
-        r.expiraAt = nowMs + cfg.minutosReservaStock * 60 * 1000;
-        r.updatedAt = nowMs;
-      }
-    } else {
-      for (const r of reservasPed) {
-        if (r.estado === 'ACTIVA') {
+        for (const r of reservasPed) {
+          if (r.estado !== 'LIBERADA') continue;
+          const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo)!;
+          vr.stockReservado += r.cantidad;
+          vr.updatedAt = nowMs;
+          r.estado = 'ACTIVA';
           r.expiraAt = nowMs + cfg.minutosReservaStock * 60 * 1000;
           r.updatedAt = nowMs;
         }
+      } else {
+        for (const r of reservasPed) {
+          if (r.estado === 'ACTIVA') {
+            r.expiraAt = nowMs + cfg.minutosReservaStock * 60 * 1000;
+            r.updatedAt = nowMs;
+          }
+        }
       }
-    }
 
-    const cli = store.clientes.find((c) => c.id === clienteId);
-    const adapter = getPaymentAdapter(
-      pago.proveedor === 'CUENTA_CORRIENTE' ? undefined : pago.proveedor
-    );
-    const ordenRes = await adapter.crearOrdenQr({
-      pedidoId: ped.id,
-      numeroPedido: ped.numeroPedido,
-      pagoId: pago.id,
-      tramoNumero: pago.tramoNumero,
-      tramosTotales: pago.tramosTotales,
-      monto: pago.monto,
-      expiraEnSegundos: cfg.minutosReservaStock * 60,
-      clienteEmail: cli?.email ?? '',
-      nombreFantasia: cli?.nombreFantasia ?? ped.cliente
+      const cli = store.clientes.find((c) => c.id === clienteId);
+      const adapter = getPaymentAdapter(
+        pago.proveedor === 'CUENTA_CORRIENTE' ? undefined : pago.proveedor
+      );
+      const ordenRes = await adapter.crearOrdenQr({
+        pedidoId: ped.id,
+        numeroPedido: ped.numeroPedido,
+        pagoId: pago.id,
+        tramoNumero: pago.tramoNumero,
+        tramosTotales: pago.tramosTotales,
+        monto: pago.monto,
+        expiraEnSegundos: cfg.minutosReservaStock * 60,
+        clienteEmail: cli?.email ?? '',
+        nombreFantasia: cli?.nombreFantasia ?? ped.cliente
+      });
+
+      pago.externalPaymentId = ordenRes.externalPaymentId;
+      pago.qrData = ordenRes.qrData;
+      pago.deepLink = ordenRes.deepLink;
+      pago.estado = 'PENDIENTE';
+      pago.expiraAt = nowMs + cfg.minutosReservaStock * 60 * 1000;
+      pago.updatedAt = nowMs;
+      pago.payloadJson = ordenRes.payload;
+      writeLocalStore(store);
+      revalidateCatalogoSafely();
+      return pago;
     });
-
-    pago.externalPaymentId = ordenRes.externalPaymentId;
-    pago.qrData = ordenRes.qrData;
-    pago.deepLink = ordenRes.deepLink;
-    pago.estado = 'PENDIENTE';
-    pago.expiraAt = nowMs + cfg.minutosReservaStock * 60 * 1000;
-    pago.updatedAt = nowMs;
-    pago.payloadJson = ordenRes.payload;
-    writeLocalStore(store);
-    revalidateCatalogoSafely();
-    return pago;
   }
 
   const db = getDb();
@@ -1917,27 +1994,29 @@ export const procesarWebhookPagoDal = async (params: {
   const estadoEfectivo = params.estadoForzado ?? consulta.estado;
   if (estadoEfectivo !== 'APROBADO') {
     if (isLocalFallbackMode()) {
-      const store = readLocalStore();
-      const pago = store.pagosOnline.find(
-        (p) => p.externalPaymentId === params.externalPaymentId
-      );
-      if (!pago) throw new CheckoutError('PAGO_NO_ENCONTRADO', 'Pago externo no encontrado.', 404);
-      if (pago.estado !== 'APROBADO') {
-        pago.estado = estadoEfectivo;
-        pago.updatedAt = Date.now();
-        writeLocalStore(store);
-      }
-      const ped = store.pedidos.find((p) => p.id === pago.pedidoId)!;
-      return {
-        ok: true,
-        idempotentReplay: false,
-        pedidoId: ped.id,
-        pagoId: pago.id,
-        estadoPago: ped.estadoPago,
-        montoAbonado: ped.montoAbonado,
-        saldoPendiente: ped.saldoPendiente,
-        alertaStockTardio: false
-      };
+      return withLocalCheckoutLock(async () => {
+        const store = readLocalStore();
+        const pago = store.pagosOnline.find(
+          (p) => p.externalPaymentId === params.externalPaymentId
+        );
+        if (!pago) throw new CheckoutError('PAGO_NO_ENCONTRADO', 'Pago externo no encontrado.', 404);
+        if (pago.estado !== 'APROBADO') {
+          pago.estado = estadoEfectivo;
+          pago.updatedAt = Date.now();
+          writeLocalStore(store);
+        }
+        const ped = store.pedidos.find((p) => p.id === pago.pedidoId)!;
+        return {
+          ok: true,
+          idempotentReplay: false,
+          pedidoId: ped.id,
+          pagoId: pago.id,
+          estadoPago: ped.estadoPago,
+          montoAbonado: ped.montoAbonado,
+          saldoPendiente: ped.saldoPendiente,
+          alertaStockTardio: false
+        };
+      });
     }
     const db = getDb();
     const [row] = await db
@@ -1966,133 +2045,135 @@ export const procesarWebhookPagoDal = async (params: {
   }
 
   if (isLocalFallbackMode()) {
-    const store = readLocalStore();
-    const pago = store.pagosOnline.find((p) => p.externalPaymentId === params.externalPaymentId);
-    if (!pago) throw new CheckoutError('PAGO_NO_ENCONTRADO', 'Pago externo no encontrado.', 404);
-    const pedIdx = store.pedidos.findIndex((p) => p.id === pago.pedidoId && !p.deletedAt);
-    if (pedIdx === -1) throw new CheckoutError('PEDIDO_NO_ENCONTRADO', 'Pedido no encontrado.', 404);
-    const actual = store.pedidos[pedIdx]!;
+    return withLocalCheckoutLock(async () => {
+      const store = readLocalStore();
+      const pago = store.pagosOnline.find((p) => p.externalPaymentId === params.externalPaymentId);
+      if (!pago) throw new CheckoutError('PAGO_NO_ENCONTRADO', 'Pago externo no encontrado.', 404);
+      const pedIdx = store.pedidos.findIndex((p) => p.id === pago.pedidoId && !p.deletedAt);
+      if (pedIdx === -1) throw new CheckoutError('PEDIDO_NO_ENCONTRADO', 'Pedido no encontrado.', 404);
+      const actual = store.pedidos[pedIdx]!;
 
-    if (pago.estado === 'APROBADO') {
+      if (pago.estado === 'APROBADO') {
+        return {
+          ok: true,
+          idempotentReplay: true,
+          pedidoId: actual.id,
+          pagoId: pago.id,
+          estadoPago: actual.estadoPago,
+          montoAbonado: actual.montoAbonado,
+          saldoPendiente: actual.saldoPendiente,
+          alertaStockTardio: false
+        };
+      }
+
+      const nowMs = Date.now();
+      pago.estado = 'APROBADO';
+      pago.acreditadoAt = nowMs;
+      pago.updatedAt = nowMs;
+
+      const nuevoDirectoCents =
+        toCents(actual.montoAbonadoDirecto ?? actual.montoAbonado) + toCents(pago.monto);
+      const actualizadoBase = recalcularPedido({
+        ...actual,
+        medioPago: 'Transferencia / Efectivo',
+        montoAbonadoDirecto: fromCents(nuevoDirectoCents),
+        montoAbonado: fromCents(nuevoDirectoCents),
+        version: actual.version + 1,
+        updatedAt: nowMs
+      });
+
+      // Conciliación idempotente de stock_reservas
+      let alertaStockTardio = false;
+      const faltantesTardios: string[] = [];
+      for (const r of store.stockReservas) {
+        if (r.pedidoId !== actual.id) continue;
+        if (r.estado === 'ACTIVA') {
+          const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo);
+          if (vr) {
+            vr.stockActual = Math.max(0, vr.stockActual - r.cantidad);
+            vr.stockReservado = Math.max(0, vr.stockReservado - r.cantidad);
+            vr.updatedAt = nowMs;
+          }
+          r.estado = 'CONFIRMADA';
+          r.updatedAt = nowMs;
+        } else if (r.estado === 'LIBERADA') {
+          const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo);
+          if (vr) {
+            const dispLibre = Math.max(0, vr.stockActual - vr.stockReservado);
+            if (dispLibre < r.cantidad) {
+              alertaStockTardio = true;
+              faltantesTardios.push(
+                `${r.codigo} (solicitó ${r.cantidad}, disponible libre ${dispLibre})`
+              );
+            }
+            vr.stockActual = Math.max(vr.stockReservado, vr.stockActual - r.cantidad);
+            vr.updatedAt = nowMs;
+          }
+          r.estado = 'CONFIRMADA';
+          r.updatedAt = nowMs;
+        }
+      }
+
+      const notaHist = `Pago online acreditado (${pago.metodo} · tramo ${pago.tramoNumero}/${pago.tramosTotales} · ${formatARS(pago.monto)})`;
+      const eventosExtra = [
+        {
+          fechaHora: formatNowDateTime(),
+          usuario: params.proveedor,
+          rol: 'Administración' as const,
+          accion: notaHist
+        },
+        ...(alertaStockTardio
+          ? [
+              {
+                fechaHora: formatNowDateTime(),
+                usuario: params.proveedor,
+                rol: 'Administración' as const,
+                accion: `Pago tardío acreditado con faltante físico: ${faltantesTardios.join(', ')}`
+              }
+            ]
+          : [])
+      ];
+
+      const pedidoFinal: Pedido = {
+        ...actualizadoBase,
+        ...(alertaStockTardio
+          ? {
+              incidenciaDeposito: `Pago tardío tras vencer reserva — verificar stock en: ${faltantesTardios.join(', ')}`,
+              incidenciaAt: nowMs,
+              incidenciaPor: params.proveedor
+            }
+          : {}),
+        historial: [...eventosExtra, ...actual.historial]
+      };
+
+      store.pedidos[pedIdx] = pedidoFinal;
+      writeLocalStore(store);
+      revalidateCatalogoSafely();
+
+      if (pedidoFinal.clienteId) {
+        const cli = store.clientes.find((c) => c.id === pedidoFinal.clienteId);
+        if (cli) {
+          void notificarPagoAprobadoEmail({
+            email: cli.email,
+            nombreFantasia: cli.nombreFantasia,
+            numeroPedido: pedidoFinal.numeroPedido,
+            montoAcreditado: pago.monto,
+            saldoPendiente: pedidoFinal.saldoPendiente
+          });
+        }
+      }
+
       return {
         ok: true,
-        idempotentReplay: true,
-        pedidoId: actual.id,
+        idempotentReplay: false,
+        pedidoId: pedidoFinal.id,
         pagoId: pago.id,
-        estadoPago: actual.estadoPago,
-        montoAbonado: actual.montoAbonado,
-        saldoPendiente: actual.saldoPendiente,
-        alertaStockTardio: false
+        estadoPago: pedidoFinal.estadoPago,
+        montoAbonado: pedidoFinal.montoAbonado,
+        saldoPendiente: pedidoFinal.saldoPendiente,
+        alertaStockTardio
       };
-    }
-
-    const nowMs = Date.now();
-    pago.estado = 'APROBADO';
-    pago.acreditadoAt = nowMs;
-    pago.updatedAt = nowMs;
-
-    const nuevoDirectoCents =
-      toCents(actual.montoAbonadoDirecto ?? actual.montoAbonado) + toCents(pago.monto);
-    const actualizadoBase = recalcularPedido({
-      ...actual,
-      medioPago: 'Transferencia / Efectivo',
-      montoAbonadoDirecto: fromCents(nuevoDirectoCents),
-      montoAbonado: fromCents(nuevoDirectoCents),
-      version: actual.version + 1,
-      updatedAt: nowMs
     });
-
-    // Conciliación idempotente de stock_reservas
-    let alertaStockTardio = false;
-    const faltantesTardios: string[] = [];
-    for (const r of store.stockReservas) {
-      if (r.pedidoId !== actual.id) continue;
-      if (r.estado === 'ACTIVA') {
-        const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo);
-        if (vr) {
-          vr.stockActual = Math.max(0, vr.stockActual - r.cantidad);
-          vr.stockReservado = Math.max(0, vr.stockReservado - r.cantidad);
-          vr.updatedAt = nowMs;
-        }
-        r.estado = 'CONFIRMADA';
-        r.updatedAt = nowMs;
-      } else if (r.estado === 'LIBERADA') {
-        const vr = store.catalogoVariantes.find((v) => v.codigo === r.codigo);
-        if (vr) {
-          const dispLibre = Math.max(0, vr.stockActual - vr.stockReservado);
-          if (dispLibre < r.cantidad) {
-            alertaStockTardio = true;
-            faltantesTardios.push(
-              `${r.codigo} (solicitó ${r.cantidad}, disponible libre ${dispLibre})`
-            );
-          }
-          vr.stockActual = Math.max(vr.stockReservado, vr.stockActual - r.cantidad);
-          vr.updatedAt = nowMs;
-        }
-        r.estado = 'CONFIRMADA';
-        r.updatedAt = nowMs;
-      }
-    }
-
-    const notaHist = `Pago online acreditado (${pago.metodo} · tramo ${pago.tramoNumero}/${pago.tramosTotales} · ${formatARS(pago.monto)})`;
-    const eventosExtra = [
-      {
-        fechaHora: formatNowDateTime(),
-        usuario: params.proveedor,
-        rol: 'Administración' as const,
-        accion: notaHist
-      },
-      ...(alertaStockTardio
-        ? [
-            {
-              fechaHora: formatNowDateTime(),
-              usuario: params.proveedor,
-              rol: 'Administración' as const,
-              accion: `Pago tardío acreditado con faltante físico: ${faltantesTardios.join(', ')}`
-            }
-          ]
-        : [])
-    ];
-
-    const pedidoFinal: Pedido = {
-      ...actualizadoBase,
-      ...(alertaStockTardio
-        ? {
-            incidenciaDeposito: `Pago tardío tras vencer reserva — verificar stock en: ${faltantesTardios.join(', ')}`,
-            incidenciaAt: nowMs,
-            incidenciaPor: params.proveedor
-          }
-        : {}),
-      historial: [...eventosExtra, ...actual.historial]
-    };
-
-    store.pedidos[pedIdx] = pedidoFinal;
-    writeLocalStore(store);
-    revalidateCatalogoSafely();
-
-    if (pedidoFinal.clienteId) {
-      const cli = store.clientes.find((c) => c.id === pedidoFinal.clienteId);
-      if (cli) {
-        void notificarPagoAprobadoEmail({
-          email: cli.email,
-          nombreFantasia: cli.nombreFantasia,
-          numeroPedido: pedidoFinal.numeroPedido,
-          montoAcreditado: pago.monto,
-          saldoPendiente: pedidoFinal.saldoPendiente
-        });
-      }
-    }
-
-    return {
-      ok: true,
-      idempotentReplay: false,
-      pedidoId: pedidoFinal.id,
-      pagoId: pago.id,
-      estadoPago: pedidoFinal.estadoPago,
-      montoAbonado: pedidoFinal.montoAbonado,
-      saldoPendiente: pedidoFinal.saldoPendiente,
-      alertaStockTardio
-    };
   }
 
   const db = getDb();
