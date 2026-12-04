@@ -47,6 +47,17 @@ export function ProductoDetalleView({
   const lightboxCloseBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastActiveBeforeLightboxRef = useRef<HTMLElement | null>(null);
   const wasLightboxOpenRef = useRef(false);
+  const mobileGalleryRef = useRef<HTMLDivElement | null>(null);
+  const addedOkTimerRef = useRef<number | null>(null);
+  const coordAddedTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (addedOkTimerRef.current !== null) window.clearTimeout(addedOkTimerRef.current);
+      if (coordAddedTimerRef.current !== null) window.clearTimeout(coordAddedTimerRef.current);
+    },
+    []
+  );
 
   const [acordeonDesc, setAcordeonDesc] = useState(true);
   const [acordeonTalles, setAcordeonTalles] = useState(false);
@@ -278,25 +289,36 @@ export function ProductoDetalleView({
     if (openDrawerAfter) {
       cart.openDrawer();
     } else {
-      window.setTimeout(() => setAddedOk(false), 1500);
+      if (addedOkTimerRef.current !== null) window.clearTimeout(addedOkTimerRef.current);
+      addedOkTimerRef.current = window.setTimeout(() => {
+        setAddedOk(false);
+        addedOkTimerRef.current = null;
+      }, 1500);
     }
   };
 
   const handleAddPiezaCoordinada = (coord: ProductoTiendaDTO) => {
     if (!cliente) return;
-    const entries: CarritoItemEntrada[] = [];
     const activas = coord.variantes.filter((v) => v.activo);
-    const porVariante = activas.length === 1 ? 2 : 1;
-    for (const v of activas) {
+    const firstAvail = activas.find((v) => {
       const disp = Math.max(0, v.stockActual - v.stockReservado);
-      if (disp <= 0) continue;
-      entries.push({ codigo: v.codigo, cantidad: Math.min(porVariante, disp) });
-    }
-    if (entries.length === 0) return;
-    cart.addMany(entries, coord.nombre);
+      const enBolsa = enBolsaPorCodigo.get(v.codigo.trim().toUpperCase()) ?? 0;
+      return disp - enBolsa > 0;
+    });
+    if (!firstAvail) return;
+    const disp = Math.max(0, firstAvail.stockActual - firstAvail.stockReservado);
+    const enBolsa = enBolsaPorCodigo.get(firstAvail.codigo.trim().toUpperCase()) ?? 0;
+    const restante = Math.max(0, disp - enBolsa);
+    const porVariante = activas.length === 1 ? 2 : 1;
+    const cantidad = Math.min(porVariante, restante);
+    if (cantidad <= 0) return;
+
+    cart.addMany([{ codigo: firstAvail.codigo, cantidad }], coord.nombre);
     setCoordAddedId(coord.idGrupo);
-    window.setTimeout(() => {
+    if (coordAddedTimerRef.current !== null) window.clearTimeout(coordAddedTimerRef.current);
+    coordAddedTimerRef.current = window.setTimeout(() => {
       setCoordAddedId((prev) => (prev === coord.idGrupo ? '' : prev));
+      coordAddedTimerRef.current = null;
     }, 1300);
   };
 
@@ -306,6 +328,16 @@ export function ProductoDetalleView({
     if (width <= 0) return;
     const idx = Math.min(imgs.length, Math.max(1, Math.round(el.scrollLeft / width) + 1));
     setMobileSlideIdx(idx);
+  };
+
+  const stepMobileSlide = (delta: -1 | 1) => {
+    if (imgs.length <= 1) return;
+    const nextIdx = (mobileSlideIdx - 1 + delta + imgs.length) % imgs.length;
+    const el = mobileGalleryRef.current;
+    if (el && el.clientWidth > 0) {
+      el.scrollTo({ left: nextIdx * el.clientWidth, behavior: 'smooth' });
+    }
+    setMobileSlideIdx(nextIdx + 1);
   };
 
   const tieneDescuentoLista =
@@ -379,25 +411,48 @@ export function ProductoDetalleView({
 
               {/* Mobile / Tablet Carrusel */}
               <div className="lg:hidden">
-                <div
-                  onScroll={handleMobileCarouselScroll}
-                  className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar"
-                >
-                  {imgs.map((img, i) => (
-                    <button
-                      key={`${img.url}_m_${i}`}
-                      type="button"
-                      onClick={() => openLightbox(i)}
-                      className="w-full shrink-0 snap-center aspect-[4/5] rounded-[12px] bg-[#FFF4F8] border border-[#F2DCE6] overflow-hidden"
-                    >
-                      <img
-                        src={img.url}
-                        alt={`${producto.nombre} ${i + 1}`}
-                        loading={i === 0 ? 'eager' : 'lazy'}
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  ))}
+                <div className="relative">
+                  <div
+                    ref={mobileGalleryRef}
+                    onScroll={handleMobileCarouselScroll}
+                    className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar"
+                  >
+                    {imgs.map((img, i) => (
+                      <button
+                        key={`${img.url}_m_${i}`}
+                        type="button"
+                        onClick={() => openLightbox(i)}
+                        className="w-full shrink-0 snap-center aspect-[4/5] rounded-[12px] bg-[#FFF4F8] border border-[#F2DCE6] overflow-hidden"
+                      >
+                        <img
+                          src={img.url}
+                          alt={`${producto.nombre} ${i + 1}`}
+                          loading={i === 0 ? 'eager' : 'lazy'}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  {imgs.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Foto anterior"
+                        onClick={() => stepMobileSlide(-1)}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#FFFDFE]/90 border border-[#E5C8D6] text-[#1B1718] hover:bg-[#F4B6CE] flex items-center justify-center transition-colors"
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Foto siguiente"
+                        onClick={() => stepMobileSlide(1)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#FFFDFE]/90 border border-[#E5C8D6] text-[#1B1718] hover:bg-[#F4B6CE] flex items-center justify-center transition-colors"
+                      >
+                        ›
+                      </button>
+                    </>
+                  )}
                 </div>
                 {imgs.length > 1 && (
                   <p className="mt-2 text-right text-[12px] text-[#76686F] mibi-tabular">
@@ -825,9 +880,16 @@ export function ProductoDetalleView({
             {piezasCoordinadas.map((coord) => {
               const coordPrecio = calcularPrecioNetoCliente(coord.precioNeto, descuentoCliente);
               const imgUrl = filtrarImagenesValidas(coord.imagenes)[0]?.url;
-              const coordStock = coord.variantes
-                .filter((v) => v.activo)
-                .reduce((acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado), 0);
+              const coordActivas = coord.variantes.filter((v) => v.activo);
+              const coordStock = coordActivas.reduce(
+                (acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado),
+                0
+              );
+              const coordCupoRestante = coordActivas.some((v) => {
+                const disp = Math.max(0, v.stockActual - v.stockReservado);
+                const enBolsa = enBolsaPorCodigo.get(v.codigo.trim().toUpperCase()) ?? 0;
+                return disp - enBolsa > 0;
+              });
               const justSummed = coordAddedId === coord.idGrupo;
 
               return (
@@ -876,9 +938,15 @@ export function ProductoDetalleView({
                   {cliente && coordStock > 0 && (
                     <button
                       type="button"
+                      disabled={!coordCupoRestante}
+                      title={
+                        !coordCupoRestante
+                          ? 'Ya cargaste el stock disponible en tu bolsa'
+                          : undefined
+                      }
                       onClick={() => handleAddPiezaCoordinada(coord)}
                       aria-label={`Sumar ${coord.nombre}`}
-                      className={`h-8 px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors ${
+                      className={`h-8 px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors disabled:bg-[#F2DCE6] disabled:text-[#76686F] disabled:cursor-not-allowed ${
                         justSummed
                           ? 'bg-[#F4B6CE] text-[#1B1718]'
                           : 'bg-[#FCEBF2] hover:bg-[#F4B6CE] text-[#1B1718]'

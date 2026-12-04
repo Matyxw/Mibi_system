@@ -53,6 +53,7 @@ export function FilterBar({
   const desktopTrayScrollRef = useRef<HTMLDivElement | null>(null);
   const openedModeRef = useRef<'hover' | 'click' | null>(null);
   const openedAtRef = useRef<number>(0);
+  const escSuppressedRef = useRef<boolean>(false);
 
   const SCROLL_EPSILON = 2;
 
@@ -72,6 +73,8 @@ export function FilterBar({
   };
 
   const openDesktopRubros = (mode: 'hover' | 'click') => {
+    if (mode === 'hover' && escSuppressedRef.current) return;
+    escSuppressedRef.current = false;
     clearGrace();
     if (!desktopRubrosOpen) {
       openedAtRef.current = Date.now();
@@ -81,6 +84,7 @@ export function FilterBar({
   };
 
   const closeDesktopRubrosDelayed = () => {
+    escSuppressedRef.current = false;
     if (openedModeRef.current !== 'hover') return;
     clearGrace();
     closeTimerRef.current = window.setTimeout(() => {
@@ -90,6 +94,7 @@ export function FilterBar({
   };
 
   const handleDesktopTriggerClick = () => {
+    escSuppressedRef.current = false;
     if (!desktopRubrosOpen) {
       openDesktopRubros('click');
       return;
@@ -140,6 +145,7 @@ export function FilterBar({
     const onEsc = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         clearGrace();
+        escSuppressedRef.current = true;
         openedModeRef.current = null;
         setDesktopRubrosOpen(false);
         window.requestAnimationFrame(() => desktopTriggerRef.current?.focus());
@@ -192,6 +198,13 @@ export function FilterBar({
           ref={desktopContainerRef}
           onMouseEnter={() => openDesktopRubros('hover')}
           onMouseLeave={closeDesktopRubrosDelayed}
+          onBlur={(ev) => {
+            if (desktopRubrosOpen && !desktopContainerRef.current?.contains(ev.relatedTarget as Node)) {
+              clearGrace();
+              openedModeRef.current = null;
+              setDesktopRubrosOpen(false);
+            }
+          }}
           className="flex items-center gap-2 min-w-0 flex-1"
         >
           {/* Botón disparador compacto */}
@@ -526,6 +539,22 @@ export function FilterBar({
                 {labelRubro(rub)}
               </button>
             ))}
+          </div>
+        )}
+
+        {busqueda.trim().length > 0 && (
+          <div className="px-3 py-2 border-t border-[#F2DCE6] bg-[#FFF4F8]/40 flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-[#1B1718] truncate">
+              Buscando: {busqueda.trim()}
+            </span>
+            <button
+              type="button"
+              onClick={onClearBusqueda}
+              aria-label="Limpiar búsqueda"
+              className="min-h-[32px] px-2.5 rounded-full hover:bg-[#FCEBF2] text-[#1B1718] text-[13px] font-semibold inline-flex items-center justify-center shrink-0"
+            >
+              ×
+            </button>
           </div>
         )}
       </div>

@@ -92,19 +92,20 @@ export function ChequesDeclaradosPanel({
 
       const res = await fetch(`/api/tienda/cheques/${encodeURIComponent(cheque.id)}/comprobante`, {
         method: 'POST',
+        credentials: 'same-origin',
         body: formData
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
         error?: string;
         data?: { numeroCheque?: string };
-      };
+      } | null;
 
       if (!mountedRef.current) return;
-      if (!res.ok || !json.ok) {
+      if (!res.ok || !json?.ok) {
         setErrorById((prev) => ({
           ...prev,
-          [cheque.id]: json.error ?? 'No pudimos adjuntar el comprobante.'
+          [cheque.id]: json?.error ?? 'No pudimos adjuntar el comprobante. Intentá nuevamente.'
         }));
       } else {
         const finalNum = json.data?.numeroCheque ?? numero;

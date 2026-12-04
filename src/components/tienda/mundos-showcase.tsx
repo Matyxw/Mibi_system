@@ -42,6 +42,7 @@ export function MundosShowcase({
   const reveal = useReveal(40);
   const tabsNavRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [tabsFade, setTabsFade] = useState<{ left: boolean; right: boolean }>({
     left: false,
     right: false
@@ -111,7 +112,10 @@ export function MundosShowcase({
 
   if (!activeMundo || mundos.length === 0) return null;
 
-  const activeIdx = mundos.findIndex((m) => m.id === activeMundo.id);
+  const activeIdx = Math.max(
+    0,
+    mundos.findIndex((m) => m.id === activeMundo.id)
+  );
   const selectByIndex = (nextIdx: number, focusTab = false) => {
     if (mundos.length === 0) return;
     const wrapped = ((nextIdx % mundos.length) + mundos.length) % mundos.length;
@@ -141,7 +145,25 @@ export function MundosShowcase({
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 rounded-[18px] overflow-hidden border border-[#F2DCE6] bg-[#FFFDFE] lg:h-[calc(100svh-116px)] lg:min-h-[580px] lg:max-h-[776px]">
         {/* Columna Izquierda: Fotografía hero a sangre completa sin cajas internas */}
-        <div className="lg:col-span-6 relative h-[360px] sm:h-[440px] lg:h-full w-full bg-[#FCEBF2] overflow-hidden group">
+        <div
+          onTouchStart={(ev) => {
+            const touch = ev.touches[0];
+            if (touch) touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+          }}
+          onTouchEnd={(ev) => {
+            const start = touchStartRef.current;
+            touchStartRef.current = null;
+            const touch = ev.changedTouches[0];
+            if (!start || !touch) return;
+            const dx = touch.clientX - start.x;
+            const dy = touch.clientY - start.y;
+            if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+              if (dx < 0) handleStep(1);
+              else handleStep(-1);
+            }
+          }}
+          className="lg:col-span-6 relative h-[360px] sm:h-[440px] lg:h-full w-full bg-[#FCEBF2] overflow-hidden group"
+        >
           {heroSrc ? (
             <img
               key={heroSrc}
@@ -225,65 +247,87 @@ export function MundosShowcase({
             </div>
 
             {/* Navegador tipográfico horizontal limpio sin cajas ni conteos */}
-            <div
-              ref={tabsNavRef}
-              role="tablist"
-              aria-label="Seleccionar mundo coordinado"
-              data-fade-left={tabsFade.left ? 'true' : 'false'}
-              data-fade-right={tabsFade.right ? 'true' : 'false'}
-              className="mibi-edge-mask relative mt-3.5 flex items-center gap-3.5 xl:gap-4 overflow-x-auto no-scrollbar pb-2.5 border-b border-[#F2DCE6]"
-            >
-              {mundos.map((mundo, mIdx) => {
-                const isSelected = mundo.id === activeMundo.id;
-                return (
-                  <button
-                    key={mundo.id}
-                    id={`mundo-tab-${mundo.id}`}
-                    ref={(el) => {
-                      if (el) tabRefs.current.set(mundo.id, el);
-                      else tabRefs.current.delete(mundo.id);
-                    }}
-                    type="button"
-                    role="tab"
-                    tabIndex={isSelected ? 0 : -1}
-                    aria-selected={isSelected}
-                    aria-controls={`mundo-panel-${mundo.id}`}
-                    onClick={() => onSelectMundoId(mundo.id)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'ArrowRight') {
-                        ev.preventDefault();
-                        selectByIndex(mIdx + 1, true);
-                      } else if (ev.key === 'ArrowLeft') {
-                        ev.preventDefault();
-                        selectByIndex(mIdx - 1, true);
-                      } else if (ev.key === 'Home') {
-                        ev.preventDefault();
-                        selectByIndex(0, true);
-                      } else if (ev.key === 'End') {
-                        ev.preventDefault();
-                        selectByIndex(mundos.length - 1, true);
-                      }
-                    }}
-                    className={`shrink-0 whitespace-nowrap text-[13.5px] transition-colors focus-visible:outline-none ${
-                      isSelected
-                        ? 'font-semibold text-[#1B1718]'
-                        : 'font-medium text-[#76686F] hover:text-[#1B1718]'
-                    }`}
-                  >
-                    {mundo.nombre}
-                  </button>
-                );
-              })}
+            <div className="mt-3.5 flex items-center gap-1.5 border-b border-[#F2DCE6]">
+              {tabsFade.left && (
+                <button
+                  type="button"
+                  aria-label="Ver mundos anteriores en la barra"
+                  onClick={() => tabsNavRef.current?.scrollBy({ left: -180, behavior: 'smooth' })}
+                  className="shrink-0 mb-2 w-6 h-6 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FCEBF2] text-[#1B1718] flex items-center justify-center text-[12px]"
+                >
+                  ‹
+                </button>
+              )}
+              <div
+                ref={tabsNavRef}
+                role="tablist"
+                aria-label="Seleccionar mundo coordinado"
+                data-fade-left={tabsFade.left ? 'true' : 'false'}
+                data-fade-right={tabsFade.right ? 'true' : 'false'}
+                className="mibi-edge-mask relative flex-1 min-w-0 flex items-center gap-3.5 xl:gap-4 overflow-x-auto no-scrollbar pb-2.5"
+              >
+                {mundos.map((mundo, mIdx) => {
+                  const isSelected = mundo.id === activeMundo.id;
+                  return (
+                    <button
+                      key={mundo.id}
+                      id={`mundo-tab-${mundo.id}`}
+                      ref={(el) => {
+                        if (el) tabRefs.current.set(mundo.id, el);
+                        else tabRefs.current.delete(mundo.id);
+                      }}
+                      type="button"
+                      role="tab"
+                      tabIndex={isSelected ? 0 : -1}
+                      aria-selected={isSelected}
+                      aria-controls={`mundo-panel-${mundo.id}`}
+                      onClick={() => onSelectMundoId(mundo.id)}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'ArrowRight') {
+                          ev.preventDefault();
+                          selectByIndex(mIdx + 1, true);
+                        } else if (ev.key === 'ArrowLeft') {
+                          ev.preventDefault();
+                          selectByIndex(mIdx - 1, true);
+                        } else if (ev.key === 'Home') {
+                          ev.preventDefault();
+                          selectByIndex(0, true);
+                        } else if (ev.key === 'End') {
+                          ev.preventDefault();
+                          selectByIndex(mundos.length - 1, true);
+                        }
+                      }}
+                      className={`shrink-0 whitespace-nowrap text-[13.5px] transition-colors focus-visible:outline-none ${
+                        isSelected
+                          ? 'font-semibold text-[#1B1718]'
+                          : 'font-medium text-[#76686F] hover:text-[#1B1718]'
+                      }`}
+                    >
+                      {mundo.nombre}
+                    </button>
+                  );
+                })}
 
-              {underline.width > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute bottom-0 left-0 h-[2.5px] rounded-full bg-[#F4B6CE] transition-[transform,width] duration-300 ease-[var(--ease-editorial)]"
-                  style={{
-                    transform: `translate3d(${underline.left}px, 0, 0)`,
-                    width: `${underline.width}px`
-                  }}
-                />
+                {underline.width > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-0 left-0 h-[2.5px] rounded-full bg-[#F4B6CE] transition-[transform,width] duration-300 ease-[var(--ease-editorial)]"
+                    style={{
+                      transform: `translate3d(${underline.left}px, 0, 0)`,
+                      width: `${underline.width}px`
+                    }}
+                  />
+                )}
+              </div>
+              {tabsFade.right && (
+                <button
+                  type="button"
+                  aria-label="Ver más mundos en la barra"
+                  onClick={() => tabsNavRef.current?.scrollBy({ left: 180, behavior: 'smooth' })}
+                  className="shrink-0 mb-2 w-6 h-6 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FCEBF2] text-[#1B1718] flex items-center justify-center text-[12px]"
+                >
+                  ›
+                </button>
               )}
             </div>
 

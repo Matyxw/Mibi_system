@@ -23,7 +23,6 @@ import { useReveal } from './use-reveal';
 interface CatalogoGridProps {
   catalogo: ProductoTiendaDTO[];
   cliente: ClientePublicoDTO | null;
-  compraMinimaMontoNeto: number;
 }
 
 const HERO_DIPTYCH = {
@@ -87,7 +86,19 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
 
   const catalogAnchorRef = useRef<HTMLElement | null>(null);
   const resultsAnchorRef = useRef<HTMLElement | null>(null);
+  const curvaTimerRef = useRef<number | null>(null);
+  const setMundoTimerRef = useRef<number | null>(null);
+  const scrollTimerRef = useRef<number | null>(null);
   const videoReveal = useReveal(40);
+
+  useEffect(
+    () => () => {
+      if (curvaTimerRef.current !== null) window.clearTimeout(curvaTimerRef.current);
+      if (setMundoTimerRef.current !== null) window.clearTimeout(setMundoTimerRef.current);
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+    },
+    []
+  );
 
   useEffect(() => {
     const urlRubro = (searchParams.get('rubro') ?? '').toUpperCase();
@@ -186,11 +197,10 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
     const q = busqueda.trim().toLowerCase();
     const list = catalogo.filter((prod) => {
       if (rubroActivo && prod.rubro.toUpperCase() !== rubroActivo) return false;
-      const stockTotal = prod.variantes.reduce(
-        (acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado),
-        0
+      const tieneStockActivo = prod.variantes.some(
+        (v) => v.activo && Math.max(0, v.stockActual - v.stockReservado) > 0
       );
-      if (soloDisponibles && stockTotal <= 0) return false;
+      if (soloDisponibles && !tieneStockActivo) return false;
       if (q) {
         const hitBase =
           prod.nombre.toLowerCase().includes(q) ||
@@ -230,6 +240,13 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
     filtrados.length > 8;
 
   const handleQuickAddSingle = (prod: ProductoTiendaDTO, codigo: string, etiqueta: string) => {
+    const codeNorm = codigo.trim().toUpperCase();
+    const variante = prod.variantes.find(
+      (v) => v.activo && v.codigo.trim().toUpperCase() === codeNorm
+    );
+    const disp = variante ? Math.max(0, variante.stockActual - variante.stockReservado) : 0;
+    const enBolsa = cartQtyMap.get(codeNorm) ?? 0;
+    if (disp - enBolsa <= 0) return;
     cart.addItem(codigo, 1, `${prod.nombre} (${etiqueta})`);
   };
 
@@ -248,8 +265,10 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
     if (entries.length > 0) {
       cart.addMany(entries, `Curva ${prod.nombre}`);
       setCurvaFeedbackId(prod.idGrupo);
-      window.setTimeout(() => {
+      if (curvaTimerRef.current !== null) window.clearTimeout(curvaTimerRef.current);
+      curvaTimerRef.current = window.setTimeout(() => {
         setCurvaFeedbackId((prev) => (prev === prod.idGrupo ? '' : prev));
+        curvaTimerRef.current = null;
       }, 1200);
     }
   };
@@ -276,7 +295,11 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
     setBusqueda(nombreMundo);
     setVistaModo('catalogo');
     syncUrlParams({ rubro: '', q: nombreMundo });
-    window.setTimeout(() => scrollToCatalogo(), 40);
+    if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = window.setTimeout(() => {
+      scrollTimerRef.current = null;
+      scrollToCatalogo();
+    }, 40);
   };
 
   const gridItemsTop = mostrarBandaMundos ? filtrados.slice(0, 8) : filtrados;
@@ -295,22 +318,27 @@ export function CatalogoGrid({ catalogo, cliente }: CatalogoGridProps) {
     if (!activeMundo) return [];
     const entries: CarritoItemEntrada[] = [];
     for (const pieza of activeMundo.piezasMuestra) {
-      const firstAvail = pieza.variantes.find(
-        (v) => v.activo && v.stockActual - v.stockReservado > 0
-      );
+      const firstAvail = pieza.variantes.find((v) => {
+        if (!v.activo) return false;
+        const disp = Math.max(0, v.stockActual - v.stockReservado);
+        const enBolsa = cartQtyMap.get(v.codigo.trim().toUpperCase()) ?? 0;
+        return disp - enBolsa > 0;
+      });
       if (firstAvail) {
         entries.push({ codigo: firstAvail.codigo, cantidad: 1 });
       }
     }
     return entries;
-  }, [activeMundo]);
+  }, [activeMundo, cartQtyMap]);
 
   const handleSumarSetMundo = (mundo: MundoCatalogoResumen) => {
     if (!cliente || activeMundoSetEntries.length === 0) return;
     cart.addMany(activeMundoSetEntries, `Set muestra ${mundo.nombre}`);
     setSetFeedbackMundoId(mundo.id);
-    window.setTimeout(() => {
+    if (setMundoTimerRef.current !== null) window.clearTimeout(setMundoTimerRef.current);
+    setMundoTimerRef.current = window.setTimeout(() => {
       setSetFeedbackMundoId((prev) => (prev === mundo.id ? '' : prev));
+      setMundoTimerRef.current = null;
     }, 1800);
   };
 

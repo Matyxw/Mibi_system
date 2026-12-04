@@ -66,6 +66,7 @@ export function HoverDropdown({
   const closeTimerRef = useRef<number | null>(null);
   const openedModeRef = useRef<'hover' | 'click' | null>(null);
   const openedAtRef = useRef<number>(0);
+  const pendingFocusIdxRef = useRef<number | null>(null);
   const menuId = useId();
   const hoverEnabled = variant !== 'field';
 
@@ -153,6 +154,19 @@ export function HoverDropdown({
 
   useEffect(() => () => clearTimer(), []);
 
+  useEffect(() => {
+    if (!open || pendingFocusIdxRef.current === null) return;
+    const rawIdx = pendingFocusIdxRef.current;
+    pendingFocusIdxRef.current = null;
+    if (interactiveItemsCount <= 0) return;
+    const bounded = ((rawIdx % interactiveItemsCount) + interactiveItemsCount) % interactiveItemsCount;
+    setFocusedIdx(bounded);
+    const raf = window.requestAnimationFrame(() => {
+      itemRefs.current[bounded]?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, interactiveItemsCount]);
+
   const selectedOption = options?.find((o) => o.value === value);
   const resolvedLabel = triggerLabel ?? selectedOption?.label ?? '';
 
@@ -177,8 +191,8 @@ export function HoverDropdown({
     if (ev.key === 'Enter' || ev.key === ' ') {
       ev.preventDefault();
       if (!open) {
+        pendingFocusIdxRef.current = 0;
         openMenu('click');
-        focusMenuItemAt(0);
       } else {
         closeMenu(true);
       }
@@ -187,8 +201,8 @@ export function HoverDropdown({
     if (ev.key === 'ArrowDown' && interactiveItemsCount > 0) {
       ev.preventDefault();
       if (!open) {
+        pendingFocusIdxRef.current = 0;
         openMenu('click');
-        focusMenuItemAt(0);
       } else {
         focusMenuItemAt(focusedIdx + 1);
       }
@@ -197,8 +211,8 @@ export function HoverDropdown({
     if (ev.key === 'ArrowUp' && interactiveItemsCount > 0) {
       ev.preventDefault();
       if (!open) {
+        pendingFocusIdxRef.current = interactiveItemsCount - 1;
         openMenu('click');
-        focusMenuItemAt(interactiveItemsCount - 1);
       } else {
         focusMenuItemAt(focusedIdx - 1);
       }
@@ -242,6 +256,11 @@ export function HoverDropdown({
       ref={rootRef}
       onMouseEnter={hoverEnabled ? () => openMenu('hover') : undefined}
       onMouseLeave={hoverEnabled ? scheduleClose : undefined}
+      onBlur={(ev) => {
+        if (open && !rootRef.current?.contains(ev.relatedTarget as Node)) {
+          closeMenu(false);
+        }
+      }}
       className={`relative ${variant === 'field' ? 'w-full' : 'inline-block'}`}
     >
       <button
@@ -307,6 +326,7 @@ export function HoverDropdown({
                   type="button"
                   role="menuitemradio"
                   aria-checked={selected}
+                  tabIndex={isFocused ? 0 : -1}
                   onMouseEnter={() => setFocusedIdx(itemIdx)}
                   onClick={() => {
                     onSelect?.(opt.value);
@@ -348,6 +368,7 @@ export function HoverDropdown({
                 );
               }
               const itemIdx = nextInteractiveRefIdx++;
+              const isItemFocused = itemIdx === focusedIdx;
               if (item.type === 'link') {
                 return (
                   <Link
@@ -357,6 +378,7 @@ export function HoverDropdown({
                     }}
                     href={item.href}
                     role="menuitem"
+                    tabIndex={isItemFocused ? 0 : -1}
                     prefetch={true}
                     onMouseEnter={() => setFocusedIdx(itemIdx)}
                     onClick={() => {
@@ -377,6 +399,7 @@ export function HoverDropdown({
                   }}
                   type="button"
                   role="menuitem"
+                  tabIndex={isItemFocused ? 0 : -1}
                   disabled={item.disabled}
                   onMouseEnter={() => setFocusedIdx(itemIdx)}
                   onClick={() => {

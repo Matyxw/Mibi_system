@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { formatARS, fromCents, toCents } from '@/lib/finanzas';
@@ -9,8 +9,7 @@ import {
   calcularPrecioNetoCliente,
   computeCartSummary,
   filtrarImagenesValidas,
-  indexCatalogoByCodigo,
-  requestTiendaData
+  indexCatalogoByCodigo
 } from '@/lib/tienda-client';
 import type { ClientePublicoDTO, ProductoTiendaDTO, TiendaConfigRecord } from '@/lib/types';
 import { useCart } from './cart-context';
@@ -47,9 +46,12 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
   const [bagPulseKey, setBagPulseKey] = useState(0);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchFocusTimerRef = useRef<number | null>(null);
   const lastActiveBeforeSearchRef = useRef<HTMLElement | null>(null);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
+  const mobileMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuCloseRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMenuFocusTimerRef = useRef<number | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null);
   const prevUnitsRef = useRef<number | null>(null);
@@ -57,14 +59,32 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
   const navDoneTimerRef = useRef<number | null>(null);
   const navSafetyTimerRef = useRef<number | null>(null);
   const navPendingRef = useRef(false);
+  const navVisibleRef = useRef(false);
 
   const catalogoIndex = useMemo(() => indexCatalogoByCodigo(catalogo), [catalogo]);
   const descuentoCliente = cliente?.descuentoPorc ?? 0;
+
+  const cartQtyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const it of cart.items) {
+      const codeNorm = it.codigo.trim().toUpperCase();
+      if (!codeNorm) continue;
+      map.set(codeNorm, (map.get(codeNorm) ?? 0) + Math.max(0, Math.trunc(it.cantidad)));
+    }
+    return map;
+  }, [cart.items]);
 
   const summary = useMemo(
     () => computeCartSummary(cart.items, catalogoIndex, descuentoCliente),
     [cart.items, catalogoIndex, descuentoCliente]
   );
+
+  const closeMobileMenu = useCallback((restoreFocus = true) => {
+    setMobileMenuOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => mobileMenuTriggerRef.current?.focus());
+    }
+  }, []);
 
   useEffect(() => {
     if (!cart.hydrated) return;
@@ -109,6 +129,20 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
     }
   };
 
+  useEffect(
+    () => () => {
+      if (searchFocusTimerRef.current !== null) {
+        window.clearTimeout(searchFocusTimerRef.current);
+        searchFocusTimerRef.current = null;
+      }
+      if (mobileMenuFocusTimerRef.current !== null) {
+        window.clearTimeout(mobileMenuFocusTimerRef.current);
+        mobileMenuFocusTimerRef.current = null;
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     const onDocClick = (ev: MouseEvent) => {
       if (
@@ -134,9 +168,11 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
       setNavProgressDone(false);
       navTimerRef.current = window.setTimeout(() => {
         if (!navPendingRef.current) return;
+        navVisibleRef.current = true;
         setNavProgressVisible(true);
         navSafetyTimerRef.current = window.setTimeout(() => {
           navPendingRef.current = false;
+          navVisibleRef.current = false;
           setNavProgressVisible(false);
           setNavProgressDone(false);
         }, 4000);
@@ -151,6 +187,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
   }, [pathname]);
 
   useEffect(() => {
+    if (!navPendingRef.current && !navVisibleRef.current) return;
     navPendingRef.current = false;
     if (navTimerRef.current !== null) {
       window.clearTimeout(navTimerRef.current);
@@ -165,6 +202,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
       window.clearTimeout(navDoneTimerRef.current);
     }
     navDoneTimerRef.current = window.setTimeout(() => {
+      navVisibleRef.current = false;
       setNavProgressVisible(false);
       setNavProgressDone(false);
       navDoneTimerRef.current = null;
@@ -174,7 +212,13 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
   const openSearchOverlay = () => {
     lastActiveBeforeSearchRef.current = document.activeElement as HTMLElement | null;
     setSearchOpen(true);
-    window.setTimeout(() => searchInputRef.current?.focus(), 20);
+    if (searchFocusTimerRef.current !== null) {
+      window.clearTimeout(searchFocusTimerRef.current);
+    }
+    searchFocusTimerRef.current = window.setTimeout(() => {
+      searchFocusTimerRef.current = null;
+      searchInputRef.current?.focus();
+    }, 20);
   };
 
   const closeSearchOverlay = (restoreFocus = true) => {
@@ -268,7 +312,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
         if (searchOpen) {
           closeSearchOverlay(true);
         } else if (mobileMenuOpen) {
-          setMobileMenuOpen(false);
+          closeMobileMenu(true);
         } else if (cart.drawerOpen) {
           cart.closeDrawer();
         }
@@ -299,19 +343,38 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cliente, searchOpen, cart, mobileMenuOpen]);
+  }, [cliente, searchOpen, cart, mobileMenuOpen, closeMobileMenu]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
-    window.setTimeout(() => mobileMenuCloseRef.current?.focus(), 20);
+    if (mobileMenuFocusTimerRef.current !== null) {
+      window.clearTimeout(mobileMenuFocusTimerRef.current);
+    }
+    mobileMenuFocusTimerRef.current = window.setTimeout(() => {
+      mobileMenuFocusTimerRef.current = null;
+      mobileMenuCloseRef.current?.focus();
+    }, 20);
+    return () => {
+      if (mobileMenuFocusTimerRef.current !== null) {
+        window.clearTimeout(mobileMenuFocusTimerRef.current);
+        mobileMenuFocusTimerRef.current = null;
+      }
+    };
   }, [mobileMenuOpen]);
 
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
-    await requestTiendaData('/api/tienda/auth/logout', { method: 'POST', body: {} });
-    router.push('/tienda/ingresar');
-    router.refresh();
+    try {
+      await fetch('/api/tienda/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch {
+      // Incluso ante error de red local, limpiar bolsa y salir a login
+    } finally {
+      cart.clearCart();
+      setSigningOut(false);
+      router.push('/tienda/ingresar');
+      router.refresh();
+    }
   };
 
   const navLinks = [
@@ -387,6 +450,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
                 </nav>
 
                 <button
+                  ref={mobileMenuTriggerRef}
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
                   aria-label="Abrir menú"
@@ -523,7 +587,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
       {mobileMenuOpen && cliente && (
         <div
           className="mibi-no-print mibi-backdrop-fade fixed inset-0 z-50 lg:hidden flex bg-[#1B1718]/25"
-          onClick={() => setMobileMenuOpen(false)}
+          onClick={() => closeMobileMenu(true)}
         >
           <div
             ref={mobileMenuRef}
@@ -539,7 +603,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
                 <button
                   ref={mobileMenuCloseRef}
                   type="button"
-                  onClick={() => setMobileMenuOpen(false)}
+                  onClick={() => closeMobileMenu(true)}
                   className="text-[13px] font-medium text-[#4E4348] hover:text-[#1B1718]"
                 >
                   Cerrar
@@ -550,7 +614,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
                 <Link
                   href="/tienda"
                   prefetch={true}
-                  onClick={() => setMobileMenuOpen(false)}
+                  onClick={() => closeMobileMenu(false)}
                   className="py-4 text-[15px] font-medium text-[#1B1718] block"
                 >
                   Colección
@@ -558,7 +622,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
                 <Link
                   href="/tienda/pedido-rapido"
                   prefetch={true}
-                  onClick={() => setMobileMenuOpen(false)}
+                  onClick={() => closeMobileMenu(false)}
                   className="py-4 text-[15px] font-medium text-[#1B1718] block"
                 >
                   Pedido rápido
@@ -566,14 +630,14 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
                 <Link
                   href="/tienda/mi-cuenta"
                   prefetch={true}
-                  onClick={() => setMobileMenuOpen(false)}
+                  onClick={() => closeMobileMenu(false)}
                   className="py-4 text-[15px] font-medium text-[#1B1718] block"
                 >
                   Mis pedidos
                 </Link>
                 <Link
                   href="/tienda/mi-cuenta?tab=datos"
-                  onClick={() => setMobileMenuOpen(false)}
+                  onClick={() => closeMobileMenu(false)}
                   className="py-4 text-[15px] font-medium text-[#1B1718] block"
                 >
                   Datos comerciales
@@ -614,6 +678,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
           open={searchOpen}
           catalogo={catalogo}
           descuentoCliente={descuentoCliente}
+          cartQtyMap={cartQtyMap}
           inputRef={searchInputRef}
           onClose={() => closeSearchOverlay(true)}
           onAddMany={cart.addMany}

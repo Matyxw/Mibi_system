@@ -22,7 +22,6 @@ export default async function TiendaCatalogoPage() {
         <CatalogoGrid
           catalogo={catalogo}
           cliente={cliente}
-          compraMinimaMontoNeto={config.compraMinimaMontoNeto}
         />
       </Suspense>
     </TiendaShell>

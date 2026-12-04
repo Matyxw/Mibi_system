@@ -17,6 +17,7 @@ interface SearchOverlayProps {
   open: boolean;
   catalogo: ReadonlyArray<ProductoTiendaDTO>;
   descuentoCliente: number;
+  cartQtyMap: ReadonlyMap<string, number>;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onClose: () => void;
   onAddMany: (entries: ReadonlyArray<CarritoItemEntrada>, label: string) => void;
@@ -37,6 +38,7 @@ export function SearchOverlay({
   open,
   catalogo,
   descuentoCliente,
+  cartQtyMap,
   inputRef,
   onClose,
   onAddMany
@@ -114,8 +116,12 @@ export function SearchOverlay({
     for (const v of prod.variantes) {
       if (!v.activo) continue;
       const disp = Math.max(0, v.stockActual - v.stockReservado);
-      if (disp <= 0) continue;
-      entries.push({ codigo: v.codigo, cantidad: Math.min(2, disp) });
+      const enBolsa = cartQtyMap.get(v.codigo.trim().toUpperCase()) ?? 0;
+      const restante = Math.max(0, disp - enBolsa);
+      const toAdd = Math.min(2, restante);
+      if (toAdd > 0) {
+        entries.push({ codigo: v.codigo, cantidad: toAdd });
+      }
     }
     if (entries.length > 0) {
       onAddMany(entries, prod.nombre);
@@ -208,6 +214,11 @@ export function SearchOverlay({
                   (acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado),
                   0
                 );
+                const tieneCupoRestante = variantesActivas.some((v) => {
+                  const disp = Math.max(0, v.stockActual - v.stockReservado);
+                  const enBolsa = cartQtyMap.get(v.codigo.trim().toUpperCase()) ?? 0;
+                  return disp - enBolsa > 0;
+                });
                 const active = idx === searchActiveIdx;
                 const netCliente = calcularPrecioNetoCliente(prod.precioNeto, descuentoCliente);
                 const codigos = variantesActivas.map((v) => v.codigo).join('/') || prod.idGrupo;
@@ -264,11 +275,16 @@ export function SearchOverlay({
                       </span>
                       <button
                         type="button"
-                        disabled={stockTotal <= 0}
+                        disabled={!tieneCupoRestante}
+                        title={
+                          stockTotal > 0 && !tieneCupoRestante
+                            ? 'Ya cargaste el stock disponible en tu bolsa'
+                            : undefined
+                        }
                         onClick={() => handleAddQuickCurveFromSearch(prod)}
                         className="rounded-full bg-[#F4B6CE] hover:bg-[#EC9FBD] px-3 py-1 text-[11px] font-semibold text-[#1B1718] disabled:bg-[#F2DCE6] disabled:text-[#76686F] disabled:cursor-not-allowed transition-colors"
                       >
-                        + Curva
+                        {stockTotal > 0 && !tieneCupoRestante ? 'En bolsa' : '+ Curva'}
                       </button>
                     </div>
                   </div>

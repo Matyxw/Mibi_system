@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatARS, fromCents, toCents } from '@/lib/finanzas';
@@ -37,32 +37,156 @@ export function PedidoRapidoView({
   const [soloCargados, setSoloCargados] = useState(false);
   const [saltoAviso, setSaltoAviso] = useState('');
   const [catsOpen, setCatsOpen] = useState(false);
-  const catsTimerRef = useRef<number | null>(null);
+  const [catsCanLeft, setCatsCanLeft] = useState(false);
+  const [catsCanRight, setCatsCanRight] = useState(false);
+  const [highlightedGrupoId, setHighlightedGrupoId] = useState('');
 
-  const openCats = () => {
-    if (catsTimerRef.current) window.clearTimeout(catsTimerRef.current);
+  const SCROLL_EPSILON = 2;
+  const catsContainerRef = useRef<HTMLDivElement | null>(null);
+  const catsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const catsScrollRef = useRef<HTMLDivElement | null>(null);
+  const catsTimerRef = useRef<number | null>(null);
+  const catsOpenedModeRef = useRef<'hover' | 'click' | null>(null);
+  const catsOpenedAtRef = useRef<number>(0);
+  const catsEscSuppressedRef = useRef<boolean>(false);
+
+  const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
+  const mobileRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const mobileFirstActionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const highlightTimerRef = useRef<number | null>(null);
+  const saltoTimerRef = useRef<number | null>(null);
+  const printTimerRef = useRef<number | null>(null);
+
+  const clearCatsTimer = () => {
+    if (catsTimerRef.current !== null) {
+      window.clearTimeout(catsTimerRef.current);
+      catsTimerRef.current = null;
+    }
+  };
+
+  const openCats = (mode: 'hover' | 'click') => {
+    if (mode === 'hover' && catsEscSuppressedRef.current) return;
+    catsEscSuppressedRef.current = false;
+    clearCatsTimer();
+    if (!catsOpen) {
+      catsOpenedAtRef.current = Date.now();
+    }
+    catsOpenedModeRef.current = mode;
     setCatsOpen(true);
   };
-  const closeCats = () => {
-    if (catsTimerRef.current) window.clearTimeout(catsTimerRef.current);
-    catsTimerRef.current = window.setTimeout(() => setCatsOpen(false), 180);
+
+  const closeCatsImmediate = (restoreFocus = false) => {
+    clearCatsTimer();
+    if (restoreFocus) {
+      catsEscSuppressedRef.current = true;
+    }
+    catsOpenedModeRef.current = null;
+    setCatsOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => catsTriggerRef.current?.focus());
+    }
+  };
+
+  const scheduleCatsClose = () => {
+    catsEscSuppressedRef.current = false;
+    if (catsOpenedModeRef.current !== 'hover') return;
+    clearCatsTimer();
+    catsTimerRef.current = window.setTimeout(() => {
+      catsOpenedModeRef.current = null;
+      setCatsOpen(false);
+    }, 180);
+  };
+
+  const handleCatsTriggerClick = () => {
+    catsEscSuppressedRef.current = false;
+    if (!catsOpen) {
+      openCats('click');
+      return;
+    }
+    if (
+      catsOpenedModeRef.current === 'hover' &&
+      Date.now() - catsOpenedAtRef.current < 450
+    ) {
+      clearCatsTimer();
+      catsOpenedModeRef.current = 'click';
+      return;
+    }
+    closeCatsImmediate(false);
+  };
+
+  const updateCatsBounds = useCallback(() => {
+    const el = catsScrollRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setCatsCanLeft(el.scrollLeft > SCROLL_EPSILON);
+    setCatsCanRight(maxScroll - el.scrollLeft > SCROLL_EPSILON);
+  }, []);
+
+  const scrollCats = (dir: -1 | 1) => {
+    const el = catsScrollRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const delta = Math.max(180, Math.round(el.clientWidth * 0.65));
+    const rawTarget = el.scrollLeft + dir * delta;
+    const target =
+      rawTarget <= SCROLL_EPSILON
+        ? 0
+        : maxScroll - rawTarget <= SCROLL_EPSILON
+          ? maxScroll
+          : rawTarget;
+    el.scrollTo({ left: target, behavior: 'smooth' });
   };
 
   useEffect(
     () => () => {
-      if (catsTimerRef.current) window.clearTimeout(catsTimerRef.current);
+      clearCatsTimer();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+      if (saltoTimerRef.current !== null) {
+        window.clearTimeout(saltoTimerRef.current);
+        saltoTimerRef.current = null;
+      }
+      if (printTimerRef.current !== null) {
+        window.clearTimeout(printTimerRef.current);
+        printTimerRef.current = null;
+      }
     },
     []
   );
 
-  const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
-  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
+  useEffect(() => {
+    if (!catsOpen) return;
+    const onDocDown = (ev: MouseEvent) => {
+      if (catsContainerRef.current && !catsContainerRef.current.contains(ev.target as Node)) {
+        closeCatsImmediate(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeCatsImmediate(true);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [catsOpen]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('print') === '1') {
-      window.setTimeout(() => window.print(), 250);
+      if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
+      printTimerRef.current = window.setTimeout(() => {
+        window.print();
+        printTimerRef.current = null;
+      }, 250);
     }
   }, []);
 
@@ -86,15 +210,39 @@ export function PedidoRapidoView({
     return Array.from(set).sort();
   }, [catalogo]);
 
+  useEffect(() => {
+    if (!catsOpen) {
+      setCatsCanLeft(false);
+      setCatsCanRight(false);
+      return;
+    }
+    const el = catsScrollRef.current;
+    if (!el) return;
+    const onBounds = () => updateCatsBounds();
+    el.addEventListener('scroll', onBounds, { passive: true });
+    window.addEventListener('resize', onBounds, { passive: true });
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onBounds);
+      ro.observe(el);
+    }
+    const raf = window.requestAnimationFrame(updateCatsBounds);
+    return () => {
+      el.removeEventListener('scroll', onBounds);
+      window.removeEventListener('resize', onBounds);
+      ro?.disconnect();
+      window.cancelAnimationFrame(raf);
+    };
+  }, [catsOpen, rubros.length, updateCatsBounds]);
+
   const productosFiltrados = useMemo(() => {
     const q = filtroTexto.trim().toLowerCase();
     return catalogo.filter((prod) => {
       if (rubroFiltro && prod.rubro.toUpperCase() !== rubroFiltro) return false;
-      const stockTotal = prod.variantes.reduce(
-        (acc, v) => acc + Math.max(0, v.stockActual - v.stockReservado),
-        0
+      const tieneStockActivo = prod.variantes.some(
+        (v) => v.activo && Math.max(0, v.stockActual - v.stockReservado) > 0
       );
-      if (soloConStock && stockTotal <= 0) return false;
+      if (soloConStock && !tieneStockActivo) return false;
       const tieneCargado = prod.variantes.some(
         (v) => (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0) > 0
       );
@@ -132,7 +280,25 @@ export function PedidoRapidoView({
     setSoloConStock(false);
     setSoloCargados(false);
 
-    window.setTimeout(() => {
+    if (saltoTimerRef.current !== null) window.clearTimeout(saltoTimerRef.current);
+    saltoTimerRef.current = window.setTimeout(() => {
+      saltoTimerRef.current = null;
+      const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+
+      setHighlightedGrupoId(matchProd.idGrupo);
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedGrupoId((prev) => (prev === matchProd.idGrupo ? '' : prev));
+        highlightTimerRef.current = null;
+      }, 2000);
+
+      if (isMobile) {
+        const card = mobileRowRefs.current.get(matchProd.idGrupo);
+        card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        mobileFirstActionRefs.current.get(matchProd.idGrupo)?.focus({ preventScroll: true });
+        return;
+      }
+
       const firstActiveVar =
         matchProd.variantes.find(
           (v) =>
@@ -265,15 +431,22 @@ export function PedidoRapidoView({
 
               {/* Categoría compacta que se despliega en horizontal al pasar el cursor */}
               <div
-                onMouseEnter={openCats}
-                onMouseLeave={closeCats}
+                ref={catsContainerRef}
+                onMouseEnter={() => openCats('hover')}
+                onMouseLeave={scheduleCatsClose}
+                onBlur={(ev) => {
+                  if (catsOpen && !catsContainerRef.current?.contains(ev.relatedTarget as Node)) {
+                    closeCatsImmediate(false);
+                  }
+                }}
                 className="hidden lg:flex items-center gap-2 min-w-0 flex-1"
               >
                 <div className="inline-flex items-center shrink-0">
                   <button
+                    ref={catsTriggerRef}
                     type="button"
                     aria-expanded={catsOpen}
-                    onClick={() => setCatsOpen((v) => !v)}
+                    onClick={handleCatsTriggerClick}
                     className={`rounded-full px-3.5 h-9 text-[12.5px] font-semibold inline-flex items-center gap-1.5 border transition-colors ${
                       rubroFiltro
                         ? 'bg-[#F4B6CE] border-[#F4B6CE] text-[#1B1718]'
@@ -311,38 +484,65 @@ export function PedidoRapidoView({
                 </div>
 
                 {catsOpen && (
-                  <div className="mibi-menu-unfold mibi-edge-mask flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap px-2 min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRubroFiltro('');
-                        setCatsOpen(false);
-                      }}
-                      className={`rounded-full px-3 py-1 text-[12px] shrink-0 transition-colors ${
-                        rubroFiltro === ''
-                          ? 'bg-[#F4B6CE] text-[#1B1718] font-semibold'
-                          : 'text-[#6E6067] hover:bg-[#FCEBF2] hover:text-[#1B1718]'
-                      }`}
-                    >
-                      Todos
-                    </button>
-                    {rubros.map((r) => (
+                  <div className="flex items-center min-w-0 flex-1">
+                    {catsCanLeft && (
                       <button
-                        key={r}
+                        type="button"
+                        aria-label="Desplazar categorías hacia la izquierda"
+                        onClick={() => scrollCats(-1)}
+                        className="shrink-0 w-7 h-7 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FCEBF2] text-[#1B1718] flex items-center justify-center text-[13px] mr-1"
+                      >
+                        ‹
+                      </button>
+                    )}
+                    <div
+                      ref={catsScrollRef}
+                      data-fade-left={catsCanLeft ? 'true' : 'false'}
+                      data-fade-right={catsCanRight ? 'true' : 'false'}
+                      className="mibi-menu-unfold mibi-edge-mask flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap px-2 min-w-0 flex-1"
+                    >
+                      <button
                         type="button"
                         onClick={() => {
-                          setRubroFiltro(r);
-                          setCatsOpen(false);
+                          setRubroFiltro('');
+                          closeCatsImmediate(false);
                         }}
                         className={`rounded-full px-3 py-1 text-[12px] shrink-0 transition-colors ${
-                          rubroFiltro === r
+                          rubroFiltro === ''
                             ? 'bg-[#F4B6CE] text-[#1B1718] font-semibold'
                             : 'text-[#6E6067] hover:bg-[#FCEBF2] hover:text-[#1B1718]'
                         }`}
                       >
-                        {labelRubro(r)}
+                        Todos
                       </button>
-                    ))}
+                      {rubros.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => {
+                            setRubroFiltro(r);
+                            closeCatsImmediate(false);
+                          }}
+                          className={`rounded-full px-3 py-1 text-[12px] shrink-0 transition-colors ${
+                            rubroFiltro === r
+                              ? 'bg-[#F4B6CE] text-[#1B1718] font-semibold'
+                              : 'text-[#6E6067] hover:bg-[#FCEBF2] hover:text-[#1B1718]'
+                          }`}
+                        >
+                          {labelRubro(r)}
+                        </button>
+                      ))}
+                    </div>
+                    {catsCanRight && (
+                      <button
+                        type="button"
+                        aria-label="Desplazar categorías hacia la derecha"
+                        onClick={() => scrollCats(1)}
+                        className="shrink-0 w-7 h-7 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FCEBF2] text-[#1B1718] flex items-center justify-center text-[13px] ml-1"
+                      >
+                        ›
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -445,7 +645,11 @@ export function PedidoRapidoView({
                         else rowRefs.current.delete(prod.idGrupo);
                       }}
                       className={`border-b border-[#F2DCE6] transition-colors ${
-                        unidadesProd > 0 ? 'bg-[#FCEBF2]/65' : 'bg-[#FFFDFE]'
+                        highlightedGrupoId === prod.idGrupo
+                          ? 'bg-[#FCEBF2] ring-1 ring-inset ring-[#F4B6CE]'
+                          : unidadesProd > 0
+                            ? 'bg-[#FCEBF2]/65'
+                            : 'bg-[#FFFDFE]'
                       }`}
                     >
                       <td className="py-3.5 pr-4 align-middle text-[12px] text-[#76686F] mibi-tabular">
@@ -470,7 +674,11 @@ export function PedidoRapidoView({
                             <Link
                               href={`/tienda/producto/${prod.slug}`}
                               onMouseEnter={() =>
-                                prewarmProduct(prod.slug, prod.imagenes[0]?.url, router.prefetch)
+                                prewarmProduct(
+                                  prod.slug,
+                                  filtrarImagenesValidas(prod.imagenes)[0]?.url,
+                                  router.prefetch
+                                )
                               }
                               className="text-[14px] font-semibold text-[#1B1718] hover:underline underline-offset-4"
                             >
@@ -561,10 +769,23 @@ export function PedidoRapidoView({
               (acc, v) => acc + (cartQtyMap.get(v.codigo.toUpperCase()) ?? 0),
               0
             );
+            const primerIdxFocus = variantesActivas.findIndex(
+              (v) => Math.max(0, v.stockActual - v.stockReservado) > 0
+            );
             return (
               <div
                 key={`m_${prod.idGrupo}`}
-                className={`py-4 px-2 ${unidadesProd > 0 ? 'bg-[#FCEBF2]/65' : 'bg-[#FFFDFE]'}`}
+                ref={(el) => {
+                  if (el) mobileRowRefs.current.set(prod.idGrupo, el);
+                  else mobileRowRefs.current.delete(prod.idGrupo);
+                }}
+                className={`py-4 px-2 transition-colors ${
+                  highlightedGrupoId === prod.idGrupo
+                    ? 'bg-[#FCEBF2] ring-1 ring-inset ring-[#F4B6CE]'
+                    : unidadesProd > 0
+                      ? 'bg-[#FCEBF2]/65'
+                      : 'bg-[#FFFDFE]'
+                }`}
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <Link
@@ -581,10 +802,12 @@ export function PedidoRapidoView({
                   {prod.idGrupo} · {labelRubro(prod.rubro)}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
-                  {variantesActivas.map((v) => {
+                  {variantesActivas.map((v, vIdx) => {
                     const code = v.codigo.toUpperCase();
                     const disp = Math.max(0, v.stockActual - v.stockReservado);
                     const qty = cartQtyMap.get(code) ?? 0;
+                    const attachMobileActionRef =
+                      primerIdxFocus === vIdx || (primerIdxFocus === -1 && vIdx === 0);
                     return (
                       <div
                         key={v.codigo}
@@ -604,6 +827,14 @@ export function PedidoRapidoView({
                         </button>
                         <span className="w-6 text-center font-semibold text-[#1B1718]">{qty}</span>
                         <button
+                          ref={
+                            attachMobileActionRef
+                              ? (el) => {
+                                  if (el) mobileFirstActionRefs.current.set(prod.idGrupo, el);
+                                  else mobileFirstActionRefs.current.delete(prod.idGrupo);
+                                }
+                              : undefined
+                          }
                           type="button"
                           disabled={disp <= 0 || qty >= disp}
                           onClick={() => cart.setQty(code, Math.min(disp, qty + 1))}

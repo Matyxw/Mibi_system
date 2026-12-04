@@ -123,7 +123,9 @@ export function CheckoutView({
         if (res.data.qrSvg) setQrSvg(res.data.qrSvg);
       }
     } finally {
-      inFlightPollRef.current = false;
+      if (seq === pollSeqRef.current) {
+        inFlightPollRef.current = false;
+      }
     }
   }, []);
 
@@ -497,7 +499,7 @@ export function CheckoutView({
               <div className="pt-4 border-t border-[#F2DCE6] flex flex-wrap items-center justify-between gap-4 text-[13px]">
                 <button
                   type="button"
-                  onClick={() => void consultarEstado(pagoActivo.id)}
+                  onClick={() => void consultarEstado(pagoActivo.id, { force: true })}
                   className="font-semibold text-[#1B1718] underline underline-offset-4 hover:text-[#4E4348]"
                 >
                   Actualizar estado
@@ -505,7 +507,8 @@ export function CheckoutView({
 
                 {simuladorDisponible &&
                   pagoActivo.proveedor === 'SIMULADOR' &&
-                  pagoActivo.estado === 'PENDIENTE' && (
+                  pagoActivo.estado === 'PENDIENTE' &&
+                  !qrVencido && (
                     <button
                       type="button"
                       disabled={actionBusy}
