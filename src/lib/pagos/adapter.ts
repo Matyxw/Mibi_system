@@ -4,6 +4,8 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { AuthError } from '@/lib/dal/auth';
 import type { EstadoPagoOnline, ProveedorPagoOnline } from '@/lib/types';
 
+const GATEWAY_TIMEOUT_MS = 10_000;
+
 export interface CrearOrdenPagoParams {
   pedidoId: string;
   numeroPedido: string;
@@ -105,6 +107,7 @@ class GatewayEmvAdapter implements PaymentProviderAdapter {
       try {
         const res = await fetch(`${this.apiBaseUrl}/qr-orders`, {
           method: 'POST',
+          signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${process.env[this.apiKeyEnv]}`
@@ -170,6 +173,7 @@ class GatewayEmvAdapter implements PaymentProviderAdapter {
     if (this.isLiveApiConfigured() && this.apiBaseUrl.startsWith('https://')) {
       try {
         const res = await fetch(`${this.apiBaseUrl}/payments/${encodeURIComponent(externalPaymentId)}`, {
+          signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
           headers: { Authorization: `Bearer ${process.env[this.apiKeyEnv]}` },
           cache: 'no-store'
         });

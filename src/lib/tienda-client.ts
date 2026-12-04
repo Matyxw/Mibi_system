@@ -125,7 +125,7 @@ export const writeBrowserStorage = (key: string, value: unknown): void => {
 
 export const requestTiendaData = async <T>(
   url: string,
-  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}
+  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {}
 ): Promise<TiendaApiEnvelope<T>> => {
   try {
     const res = await fetch(url, {
@@ -136,14 +136,18 @@ export const requestTiendaData = async <T>(
           ? { 'Content-Type': 'application/json' }
           : undefined,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      cache: 'no-store'
+      cache: 'no-store',
+      signal: options.signal
     });
     const parsed = (await res.json().catch(() => null)) as TiendaApiEnvelope<T> | null;
     if (!parsed || typeof parsed !== 'object') {
       return { ok: false, error: 'No pudimos completar la solicitud. Intentá nuevamente.' };
     }
     return parsed;
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: false, code: 'ABORTED', error: '' };
+    }
     return { ok: false, error: 'Error de conexión. Verificá tu internet e intentá otra vez.' };
   }
 };

@@ -44,10 +44,18 @@ import {
   requireClienteSession,
   setClienteSessionCookie
 } from '@/lib/auth/cliente-session';
-import { getClienteSessionCookieName, getSessionCookieName } from '@/lib/auth/jwt';
+import {
+  getClienteSessionCookieName,
+  getSessionCookieName,
+  signClienteSessionToken
+} from '@/lib/auth/jwt';
 import { clearSessionCookie, getSessionFromCookies, setSessionCookie } from '@/lib/auth/session';
 import { AuthError, requireSession } from '@/lib/dal/auth';
-import { crearProductoCatalogoDal } from '@/lib/dal/catalogo';
+import { crearProductoCatalogoDal, editarProductoCatalogoDal } from '@/lib/dal/catalogo';
+import {
+  obtenerComprobanteChequeParaDescargaDal,
+  subirComprobanteChequeClienteDal
+} from '@/lib/dal/cheques-comprobantes';
 import {
   actualizarClienteAdminDal,
   autenticarClienteDal,
@@ -81,7 +89,8 @@ import {
   procesarWebhookPagoDal,
   regenerarPagoExpiradoDal
 } from '@/lib/dal/tienda-checkout';
-import { readLocalStore, writeLocalStore } from '@/lib/db';
+import { buildDefaultTiendaConfig, readLocalStore, writeLocalStore } from '@/lib/db';
+import { escapeHtml } from '@/lib/notificaciones/email';
 import { generarBufferHojaDeposito } from '@/lib/excel-exporter';
 import {
   addDaysISO,
@@ -1706,5 +1715,338 @@ describe('MIBI Tienda Online Mayorista B2B — Inventario Atómico, Pagos, Segur
         accion: 'ACREDITAR'
       })
     ).rejects.toThrowError(/recepción/i);
+  });
+
+  it('R1. Middleware exige sesión válida en /api/cheques/* y admite token cliente sin ERP', async () => {
+    const reqAnon = new NextRequest('http://localhost:3000/api/cheques/ch-1/comprobante');
+    const resAnon = await middleware(reqAnon);
+    expect(resAnon.status).toBe(401);
+    const bodyAnon = (await resAnon.json()) as { ok: boolean; code: string };
+    expect(bodyAnon).toMatchObject({ ok: false, code: 'NO_AUTORIZADO' });
+
+    const cuit = makeValidCuit(141);
+    const reg = await registrarMayoristaDePrueba({
+      email: 'r1.cliente@mibi.ar',
+      cuit
+    });
+    const clienteId = reg.payload.data!.cliente.id;
+    const clienteToken = await signClienteSessionToken({
+      scope: 'CLIENTE',
+      clienteId,
+      email: 'r1.cliente@mibi.ar',
+      razonSocial: 'Comercio Test S.R.L.',
+      nombreFantasia: 'Comercio Test',
+      cuit,
+      descuentoPorc: 0,
+      permiteCuentaCorriente: false,
+      tokenVersion: 1
+    });
+    const reqValid = new NextRequest('http://localhost:3000/api/cheques/ch-1/comprobante', {
+      headers: {
+        cookie: `${getSessionCookieName()}=invalid.erp.jwt; ${getClienteSessionCookieName()}=${clienteToken}`
+      }
+    });
+    const resValid = await middleware(reqValid);
+    expect(resValid.status).not.toBe(401);
+    expect(resValid.status).not.toBe(307);
+    expect(resValid.status).not.toBe(403);
+    expect(resValid.headers.get('Cache-Control')).toContain('no-store');
+  });
+
+  it('R2. Rotación e inactivación de invitación mayorista invalida tokens anteriores inmediatamente', async () => {
+    await setAdminErpSession();
+    const nuevoToken = await rotarTokenInvitacionDal();
+    const resViejo = await verificarInvitacionMayoristaDal(DEFAULT_INVITE_TOKEN);
+    expect(resViejo.valida).toBe(false);
+
+    const resNuevo = await verificarInvitacionMayoristaDal(nuevoToken);
+    expect(resNuevo.valida).toBe(true);
+
+    await toggleInvitacionActivaDal(false);
+    const resDesactivado = await verificarInvitacionMayoristaDal(nuevoToken);
+    expect(resDesactivado.valida).toBe(false);
+  });
+
+  it('R3. Descarga dual-auth permite cliente dueño con cookie ERP revocada y bloquea DEPOSITO', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    const cliente = await registrarYHabilitarChequesMayorista({
+      email: 'r3.dual@mibi.ar',
+      cuit: makeValidCuit(142)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const total = round2(prod.precioNeto * 1.21);
+    const hoy = getTodayISO();
+
+    const rCheckout = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 1 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-r3-dual',
+        cheques: [
+          { tipo: 'ECHEQ', monto: total, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' }
+        ]
+      })
+    );
+    const pedidoId = ((await rCheckout.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+    const chequeId = readLocalStore().pedidos.find((p) => p.id === pedidoId)!.cheques![0]!.id;
+
+    const pngBuffer = await sharp({
+      create: { width: 80, height: 40, channels: 3, background: { r: 244, g: 182, b: 206 } }
+    })
+      .png()
+      .toBuffer();
+    await subirComprobanteChequeClienteDal({
+      chequeId,
+      clienteId: cliente.id,
+      inputBuffer: pngBuffer,
+      fileName: 'r3.png'
+    });
+
+    // Cliente válido + cookie ERP revocada (tokenVersion: 999) -> cliente sigue autorizado
+    await setSessionCookie({
+      userId: ADMIN_ID,
+      username: 'admin',
+      nombre: 'Administración',
+      rol: 'ADMIN',
+      tokenVersion: 999
+    });
+    const resDual = await obtenerComprobanteChequeParaDescargaDal(chequeId);
+    expect(resDual.body.byteLength).toBeGreaterThan(0);
+
+    // DEPOSITO válido sin permisos -> bloqueado 403 incluso si intenta acceder
+    mockCookieJar.delete(getClienteSessionCookieName());
+    await setDepositoErpSession();
+    await expect(obtenerComprobanteChequeParaDescargaDal(chequeId)).rejects.toThrowError(/Administración/i);
+  });
+
+  it('R4. /tienda/ingresar?revoked=1 expira cookie cliente obsoleta sin loop de redirección', async () => {
+    const req = new NextRequest('http://localhost:3000/tienda/ingresar?revoked=1', {
+      headers: {
+        cookie: `${getClienteSessionCookieName()}=stale-revoked-cookie`
+      }
+    });
+    const res = await middleware(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
+    const setCookie = res.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain(getClienteSessionCookieName());
+    expect(setCookie).toMatch(/Max-Age=0/i);
+    expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+  });
+
+  it('R5. Subdominio TIENDA_HOST aplica Referrer-Policy correcto y habilita /api/cheques/*', async () => {
+    const prevHost = process.env.TIENDA_HOST;
+    process.env.TIENDA_HOST = 'mayorista.mibi.com.ar';
+    try {
+      const reqIngresar = new NextRequest('https://mayorista.mibi.com.ar/ingresar', {
+        headers: { host: 'mayorista.mibi.com.ar' }
+      });
+      const resIngresar = await middleware(reqIngresar);
+      expect(resIngresar.status).toBe(200);
+      expect(resIngresar.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+
+      const cuit = makeValidCuit(145);
+      const reg = await registrarMayoristaDePrueba({
+        email: 'r5.host@mibi.ar',
+        cuit
+      });
+      const clienteToken = await signClienteSessionToken({
+        scope: 'CLIENTE',
+        clienteId: reg.payload.data!.cliente.id,
+        email: 'r5.host@mibi.ar',
+        razonSocial: 'Comercio Test S.R.L.',
+        nombreFantasia: 'Comercio Test',
+        cuit,
+        descuentoPorc: 0,
+        permiteCuentaCorriente: false,
+        tokenVersion: 1
+      });
+      const reqRootAuth = new NextRequest('https://mayorista.mibi.com.ar/', {
+        headers: {
+          host: 'mayorista.mibi.com.ar',
+          cookie: `${getClienteSessionCookieName()}=${clienteToken}`
+        }
+      });
+      const resRootAuth = await middleware(reqRootAuth);
+      expect(resRootAuth.status).toBe(200);
+      expect(resRootAuth.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+
+      const reqApiCheque = new NextRequest('https://mayorista.mibi.com.ar/api/cheques/ch-1/comprobante', {
+        headers: { host: 'mayorista.mibi.com.ar' }
+      });
+      const resApiCheque = await middleware(reqApiCheque);
+      expect(resApiCheque.status).toBe(401);
+    } finally {
+      if (prevHost === undefined) {
+        delete process.env.TIENDA_HOST;
+      } else {
+        process.env.TIENDA_HOST = prevHost;
+      }
+    }
+  });
+
+  it('R6. escapeHtml neutraliza vectores XSS en emails HTML', () => {
+    const escaped = escapeHtml('<script>alert("xss")</script> & \'comillas\'');
+    expect(escaped).not.toContain('<script>');
+    expect(escaped).toBe('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; &#39;comillas&#39;');
+  });
+
+  it('R7. editarProductoCatalogoDal sincroniza variantes en catálogo preserving stock y desactivando eliminadas', async () => {
+    await setAdminErpSession();
+    const created = await crearProductoCatalogoDal({
+      nombre: 'Producto Sync R7',
+      rubro: 'chalecos',
+      precioNeto: 25000,
+      variantes: [
+        { codigo: 'R7-A', etiqueta: 'Talle 1' },
+        { codigo: 'R7-B', etiqueta: 'Talle 2' }
+      ]
+    });
+
+    await editarProductoCatalogoDal(created.id, {
+      nombre: 'Producto Sync R7 Editado',
+      rubro: 'chalecos',
+      precioNeto: 28000,
+      variantes: [
+        { codigo: 'R7-A', etiqueta: 'Talle 1 Renombrado' },
+        { codigo: 'R7-C', etiqueta: 'Talle 3' }
+      ]
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: true });
+    const prod = cat.find((p) => p.idGrupo === created.idGrupo);
+    expect(prod).toBeTruthy();
+    const vA = prod!.variantes.find((v) => v.codigo === 'R7-A');
+    const vB = prod!.variantes.find((v) => v.codigo === 'R7-B');
+    const vC = prod!.variantes.find((v) => v.codigo === 'R7-C');
+    expect(vA?.activo).toBe(true);
+    expect(vA?.etiqueta).toBe('Talle 1 Renombrado');
+    expect(vB?.activo).toBe(false);
+    expect(vC?.activo).toBe(true);
+    expect(vC?.stockActual).toBe(0);
+  });
+
+  it('R8. Split QR Tramo 2 EXPIRADO con Tramo 1 APROBADO expone puedeRegenerar=true y regenera sin perder Tramo 1', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({
+      compraMinimaMontoNeto: 1000,
+      compraMinimaUnidades: 1,
+      topeQrTramo: 50000
+    });
+    await registrarMayoristaDePrueba({
+      email: 'r8.splitqr@mibi.ar',
+      cuit: makeValidCuit(143)
+    });
+    const { cliente } = await requireClienteSession();
+
+    const creado = await crearPedidoDesdeTiendaDal({
+      cliente,
+      items: [{ codigo: '6502', cantidad: 3 }],
+      metodo: 'QR_MODO',
+      idempotencyKey: 'chk-r8-split'
+    });
+    const tramo1 = creado.pagos[0]!;
+    expect(tramo1.tramosTotales).toBeGreaterThanOrEqual(2);
+
+    const rawWebhook = JSON.stringify({
+      externalPaymentId: tramo1.externalPaymentId,
+      estado: 'APROBADO'
+    });
+    const webhookSig = signWebhookHmac(rawWebhook, getSimuladorWebhookSecret());
+    await procesarWebhookPagoDal({
+      proveedor: 'SIMULADOR',
+      externalPaymentId: tramo1.externalPaymentId!,
+      rawBody: rawWebhook,
+      headers: new Headers({ 'x-mibi-signature': webhookSig }),
+      estadoForzado: 'APROBADO'
+    });
+
+    const consulta1 = await obtenerEstadoPagoClienteDal(tramo1.id, cliente.id);
+    const tramo2 = consulta1.tramoSiguiente!;
+    expect(tramo2).toBeTruthy();
+    expect(tramo2.tramoNumero).toBe(2);
+
+    // Tramo 2 vencido por tiempo mientras Tramo 1 ya acreditó (montoAbonado > 0)
+    const store = readLocalStore();
+    const idx2 = store.pagosOnline.findIndex((p) => p.id === tramo2.id);
+    store.pagosOnline[idx2]!.expiraAt = Date.now() - 60_000;
+    writeLocalStore(store);
+
+    const estadoVencidoTiempo = await obtenerEstadoPagoClienteDal(tramo2.id, cliente.id);
+    expect(estadoVencidoTiempo.puedeRegenerar).toBe(true);
+    expect(estadoVencidoTiempo.pedido.montoAbonado).toBeGreaterThan(0);
+
+    // Con estado explícito EXPIRADO también habilita puedeRegenerar=true y conserva stock/Tramo 1
+    const storeExp = readLocalStore();
+    const idxExp = storeExp.pagosOnline.findIndex((p) => p.id === tramo2.id);
+    storeExp.pagosOnline[idxExp]!.estado = 'EXPIRADO';
+    writeLocalStore(storeExp);
+
+    const estado2 = await obtenerEstadoPagoClienteDal(tramo2.id, cliente.id);
+    expect(estado2.pago.estado).toBe('EXPIRADO');
+    expect(estado2.puedeRegenerar).toBe(true);
+    expect(estado2.pedido.montoAbonado).toBeGreaterThan(0);
+
+    const regPago = await regenerarPagoExpiradoDal(tramo2.id, cliente.id);
+    expect(regPago.estado).toBe('PENDIENTE');
+    expect(regPago.tramoNumero).toBe(2);
+    expect(
+      readLocalStore().pagosOnline.find((p) => p.id === tramo1.id)?.estado
+    ).toBe('APROBADO');
+  });
+
+  it('R9. subirComprobanteChequeClienteDal bloquea subida con 422 cuando el cheque ya pasó a PENDIENTE', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    const cliente = await registrarYHabilitarChequesMayorista({
+      email: 'r9.cheque@mibi.ar',
+      cuit: makeValidCuit(144)
+    });
+
+    const cat = await listarCatalogoTiendaDal({ incluirOcultos: false });
+    const prod = cat.find((p) => p.variantes.some((v) => v.codigo === '6504'))!;
+    const total = round2(prod.precioNeto * 1.21);
+    const hoy = getTodayISO();
+
+    const rCheckout = await checkoutPost(
+      makeJsonPostRequest('http://localhost:3000/api/tienda/checkout', {
+        items: [{ codigo: '6504', cantidad: 1 }],
+        metodo: 'CHEQUE_ECHEQ',
+        idempotencyKey: 'chk-r9-recibido',
+        cheques: [
+          { tipo: 'ECHEQ', monto: total, fechaAcreditacion: addDaysISO(hoy, 30), banco: 'Galicia' }
+        ]
+      })
+    );
+    const pedidoId = ((await rCheckout.json()) as { data: { pedido: { id: string } } }).data.pedido.id;
+    const chequeId = readLocalStore().pedidos.find((p) => p.id === pedidoId)!.cheques![0]!.id;
+
+    await setAdminErpSession();
+    await confirmarChequesRecibidosPedidoDal({ pedidoId, expectedVersion: 1 });
+
+    const pngBuffer = await sharp({
+      create: { width: 80, height: 40, channels: 3, background: { r: 244, g: 182, b: 206 } }
+    })
+      .png()
+      .toBuffer();
+
+    await expect(
+      subirComprobanteChequeClienteDal({
+        chequeId,
+        clienteId: cliente.id,
+        inputBuffer: pngBuffer,
+        fileName: 'tarde.png'
+      })
+    ).rejects.toMatchObject({ status: 422, code: 'CHEQUE_YA_RECIBIDO' });
+  });
+
+  it('R10. buildDefaultTiendaConfig mantiene coherencia canónica (mínimo $300.000, reserva 20 min)', () => {
+    const def = buildDefaultTiendaConfig();
+    expect(def.compraMinimaMontoNeto).toBe(300000);
+    expect(def.minutosReservaStock).toBe(20);
+    expect(def.modoAcceso).toBe('CERRADO_LINK_PRIVADO');
   });
 });

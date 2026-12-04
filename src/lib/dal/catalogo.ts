@@ -505,11 +505,15 @@ export const editarProductoCatalogoDal = async (
         precioNeto: updated.precioNeto,
         updatedAt: updated.updatedAt
       });
+      const nextCodes = new Set(updated.variantes.map((v) => v.codigo.toUpperCase()));
       updated.variantes.forEach((v, vIdx) => {
-        const exV = store.catalogoVariantes.find((cv) => cv.codigo === v.codigo);
+        const exV = store.catalogoVariantes.find(
+          (cv) => cv.codigo.toUpperCase() === v.codigo.toUpperCase()
+        );
         if (exV) {
           exV.etiqueta = v.etiqueta;
           exV.aliases = v.aliases;
+          exV.activo = true;
           exV.orden = vIdx + 1;
           exV.updatedAt = updated.updatedAt;
         } else {
@@ -518,7 +522,7 @@ export const editarProductoCatalogoDal = async (
             productoIdGrupo: updated.idGrupo,
             etiqueta: v.etiqueta,
             aliases: v.aliases,
-            stockActual: 40,
+            stockActual: 0,
             stockReservado: 0,
             activo: true,
             orden: vIdx + 1,
@@ -526,6 +530,12 @@ export const editarProductoCatalogoDal = async (
           });
         }
       });
+      for (const cv of store.catalogoVariantes) {
+        if (cv.productoIdGrupo === updated.idGrupo && !nextCodes.has(cv.codigo.toUpperCase())) {
+          cv.activo = false;
+          cv.updatedAt = updated.updatedAt;
+        }
+      }
     }
     writeLocalStore(store);
     revalidateCatalogoSafely();
@@ -541,28 +551,83 @@ export const editarProductoCatalogoDal = async (
   const usedCodes = collectUsedCodes(existingRecords, id);
   const variantes = prepareVariantes(input.variantes, usedCodes);
 
-  const [updated] = await db
-    .update(productosCustom)
-    .set({
-      nombre,
-      rubro,
-      precioNeto: precioNeto.toFixed(2),
-      variantesJson: variantes,
-      updatedAt: new Date()
-    })
-    .where(eq(productosCustom.id, id))
-    .returning();
+  const updated = await db.transaction(async (tx) => {
+    const nowDate = new Date();
+    const [updRow] = await tx
+      .update(productosCustom)
+      .set({
+        nombre,
+        rubro,
+        precioNeto: precioNeto.toFixed(2),
+        variantesJson: variantes,
+        updatedAt: nowDate
+      })
+      .where(eq(productosCustom.id, id))
+      .returning();
 
-  if (!updated) throw new Error('No se pudo actualizar el producto.');
-  await db
-    .update(catalogoProductos)
-    .set({
-      nombre,
-      rubro,
-      precioNeto: precioNeto.toFixed(2),
-      updatedAt: new Date()
-    })
-    .where(eq(catalogoProductos.idGrupo, target.idGrupo));
+    if (!updRow) throw new Error('No se pudo actualizar el producto.');
+
+    await tx
+      .update(catalogoProductos)
+      .set({
+        nombre,
+        rubro,
+        precioNeto: precioNeto.toFixed(2),
+        updatedAt: nowDate
+      })
+      .where(eq(catalogoProductos.idGrupo, target.idGrupo));
+
+    const prevVars = await tx
+      .select()
+      .from(catalogoVariantes)
+      .where(eq(catalogoVariantes.productoIdGrupo, target.idGrupo));
+    const prevByCode = new Map(prevVars.map((cv) => [cv.codigo.toUpperCase(), cv]));
+    const nextCodes = new Set(variantes.map((v) => v.codigo.toUpperCase()));
+
+    for (let idx = 0; idx < variantes.length; idx++) {
+      const v = variantes[idx]!;
+      const existingVar = prevByCode.get(v.codigo.toUpperCase());
+      if (existingVar) {
+        await tx
+          .update(catalogoVariantes)
+          .set({
+            etiqueta: v.etiqueta,
+            aliasesJson: v.aliases,
+            activo: true,
+            orden: idx + 1,
+            updatedAt: nowDate
+          })
+          .where(eq(catalogoVariantes.codigo, existingVar.codigo));
+      } else {
+        await tx.insert(catalogoVariantes).values({
+          codigo: v.codigo,
+          productoIdGrupo: target.idGrupo,
+          etiqueta: v.etiqueta,
+          aliasesJson: v.aliases,
+          stockActual: 0,
+          stockReservado: 0,
+          activo: true,
+          orden: idx + 1,
+          updatedAt: nowDate
+        });
+      }
+    }
+
+    for (const prev of prevVars) {
+      if (!nextCodes.has(prev.codigo.toUpperCase())) {
+        await tx
+          .update(catalogoVariantes)
+          .set({
+            activo: false,
+            updatedAt: nowDate
+          })
+          .where(eq(catalogoVariantes.codigo, prev.codigo));
+      }
+    }
+
+    return updRow;
+  });
+
   revalidateCatalogoSafely();
   return mapRowToCustomRecord(updated);
 };

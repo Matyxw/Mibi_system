@@ -43,6 +43,7 @@ export function InvitacionForm({
   const [condicionIva, setCondicionIva] = useState<CondicionIvaCliente>('RI');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [whatsapp, setWhatsapp] = useState('');
   const [domicilioFiscal, setDomicilioFiscal] = useState('');
@@ -79,6 +80,11 @@ export function InvitacionForm({
 
     if (!validarCuit(cuitDigits)) {
       setErrorMsg('El CUIT ingresado no es válido. Verificá los 11 dígitos.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setErrorMsg('Las contraseñas ingresadas no coinciden.');
       return;
     }
 
@@ -315,6 +321,27 @@ export function InvitacionForm({
                           {showPassword ? 'Ocultar' : 'Mostrar'}
                         </button>
                       </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[12px] font-semibold text-[#4E4348] mb-1">
+                        Confirmar contraseña *
+                      </label>
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Repetí la contraseña"
+                        className="w-full h-10 px-3.5 rounded-[10px] bg-[#FFFDFE] border border-[#E5C8D6] focus:border-[#1B1718] text-[13px] text-[#1B1718] placeholder:text-[#76686F] focus:outline-none"
+                      />
+                      {confirmPassword.length > 0 && confirmPassword !== password && (
+                        <p role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                          Las contraseñas no coinciden.
+                        </p>
+                      )}
                     </div>
 
                     <div>

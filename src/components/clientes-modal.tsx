@@ -408,6 +408,7 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                           max={100}
                           step={0.5}
                           value={draft.descuentoPorc}
+                          onWheel={(e) => e.currentTarget.blur()}
                           onChange={(e) => setDraft({ ...draft, descuentoPorc: e.target.value })}
                           className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
                         />

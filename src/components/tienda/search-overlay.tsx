@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatARS } from '@/lib/finanzas';
@@ -44,6 +44,7 @@ export function SearchOverlay({
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchActiveIdx, setSearchActiveIdx] = useState(0);
+  const resultRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -74,9 +75,19 @@ export function SearchOverlay({
     }
   }, [open]);
 
+  useEffect(() => {
+    if (!open || searchResults.length === 0) return;
+    resultRefs.current[searchActiveIdx]?.scrollIntoView({ block: 'nearest' });
+  }, [open, searchActiveIdx, searchResults.length]);
+
   if (!open) return null;
 
   const handleSearchKeyDown = (ev: React.KeyboardEvent<HTMLInputElement>) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      onClose();
+      return;
+    }
     if (ev.key === 'ArrowDown') {
       ev.preventDefault();
       setSearchActiveIdx((prev) =>
@@ -178,7 +189,11 @@ export function SearchOverlay({
               rubro.
             </p>
           ) : (
-            <div className="max-h-[60vh] overflow-y-auto mt-4 divide-y divide-[#F2DCE6]">
+            <div
+              role="listbox"
+              aria-label="Resultados de búsqueda"
+              className="max-h-[60vh] overflow-y-auto mt-4 divide-y divide-[#F2DCE6]"
+            >
               {searchResults.map((prod, idx) => {
                 const variantesActivas = prod.variantes.filter((v) => v.activo);
                 const stockTotal = variantesActivas.reduce(
@@ -193,6 +208,11 @@ export function SearchOverlay({
                 return (
                   <div
                     key={prod.idGrupo}
+                    ref={(el) => {
+                      resultRefs.current[idx] = el;
+                    }}
+                    role="option"
+                    aria-selected={active}
                     onMouseEnter={() => prewarmProduct(prod.slug, thumbUrl, router.prefetch)}
                     className={`py-3 px-3 rounded-[12px] flex items-center justify-between gap-4 transition-colors duration-150 ${
                       active ? 'bg-[#FCEBF2]' : 'hover:bg-[#FFF4F8]'

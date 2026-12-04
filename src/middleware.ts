@@ -36,6 +36,9 @@ const isErpRestrictedPathOnTiendaHost = (pathname: string): boolean =>
   pathname.startsWith('/api/export') ||
   pathname.startsWith('/api/import');
 
+const isDualAuthComprobantePath = (pathname: string): boolean =>
+  pathname.startsWith('/api/cheques/');
+
 const isPublicTiendaPage = (pathname: string): boolean =>
   pathname === '/tienda/ingresar' ||
   pathname.startsWith('/tienda/invitacion/');
@@ -92,6 +95,52 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: false, code: 'NOT_FOUND', error: 'No encontrado.' }, { status: 404 });
   }
 
+  // ZONA COMPARTIDA: Descarga segura de comprobantes de cheques (ADMIN del ERP o CLIENTE dueño)
+  if (isDualAuthComprobantePath(pathname)) {
+    const erpCookieName = getSessionCookieName();
+    const clienteCookieName = getClienteSessionCookieName();
+    const erpToken = request.cookies.get(erpCookieName)?.value ?? '';
+    const clienteToken = request.cookies.get(clienteCookieName)?.value ?? '';
+
+    const [erpSession, clienteSession] = await Promise.all([
+      verifySessionToken(erpToken),
+      verifyClienteSessionToken(clienteToken)
+    ]);
+
+    if (!erpSession && !clienteSession) {
+      return NextResponse.json(
+        { ok: false, code: 'NO_AUTORIZADO', error: 'No autorizado' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const res = NextResponse.next();
+    res.headers.set('Cache-Control', 'private, no-store');
+
+    const secureCookie = process.env.NODE_ENV === 'production';
+    if (erpSession) {
+      const refreshedErp = await signSessionToken(erpSession);
+      res.cookies.set(erpCookieName, refreshedErp, {
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: SESSION_DURATION_SECONDS
+      });
+    }
+    if (clienteSession) {
+      const refreshedCli = await signClienteSessionToken(clienteSession);
+      res.cookies.set(clienteCookieName, refreshedCli, {
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: CLIENTE_SESSION_DURATION_SECONDS
+      });
+    }
+    return res;
+  }
+
   const rewriteTarget = isTiendaHost ? resolveRewriteForTiendaHost(pathname) : null;
   const effectivePath = rewriteTarget ?? pathname;
 
@@ -102,15 +151,29 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     const clienteSession = await verifyClienteSessionToken(clienteToken);
 
     if (isPublicTiendaApi(effectivePath) || isPublicTiendaPage(effectivePath)) {
-      if (rewriteTarget) {
-        const url = request.nextUrl.clone();
-        url.pathname = rewriteTarget;
-        const res = NextResponse.rewrite(url);
-        res.headers.set('Cache-Control', 'no-store');
-        return res;
-      }
-      const res = NextResponse.next();
+      const res = rewriteTarget
+        ? (() => {
+            const url = request.nextUrl.clone();
+            url.pathname = rewriteTarget;
+            return NextResponse.rewrite(url);
+          })()
+        : NextResponse.next();
       res.headers.set('Cache-Control', 'no-store');
+      if (effectivePath.startsWith('/tienda')) {
+        res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      }
+      if (
+        effectivePath === '/tienda/ingresar' &&
+        request.nextUrl.searchParams.get('revoked') === '1'
+      ) {
+        res.cookies.set(clienteCookieName, '', {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          path: '/',
+          maxAge: 0
+        });
+      }
       return res;
     }
 
@@ -135,6 +198,9 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
       : NextResponse.next();
 
     res.headers.set('Cache-Control', 'no-store');
+    if (effectivePath.startsWith('/tienda')) {
+      res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    }
     res.cookies.set(clienteCookieName, refreshed, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

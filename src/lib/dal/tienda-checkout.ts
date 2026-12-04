@@ -324,7 +324,7 @@ export const liberarReservasExpiradasEnTx = async (
         eq(stockReservas.estado, 'ACTIVA'),
         eq(stockReservas.tipoReserva, 'PAGO_ONLINE'),
         lt(stockReservas.expiraAt, nowDate),
-        eq(pedidos.montoAbonado, '0.00')
+        sql`${pedidos.montoAbonado} = 0`
       )
     );
 

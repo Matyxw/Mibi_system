@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -113,20 +113,23 @@ export function CheckoutChequesView({ cliente, config, catalogo }: CheckoutChequ
   const [modalidadPreferida, setModalidadPreferida] = useState<TipoCheque>(defaultTipo);
   const [copiadoCuit, setCopiadoCuit] = useState(false);
 
-  const buildRowsFromDays = (days: ReadonlyArray<number>, tipo: TipoCheque): ChequeFormRow[] => {
-    const safeDays = days.slice(0, maxCheques);
-    const montosCents = splitCentsInAmounts(totalCents, safeDays.length);
-    return safeDays.map((d, idx) => ({
-      uid: createRowUid(),
-      tipo,
-      montoStr: totalCents > 0 ? fromCents(montosCents[idx] ?? 0).toFixed(2) : '',
-      fechaAcreditacion: addDaysISO(hoy, Math.min(d, plazoMaxEfectivo)),
-      bancoSelect: 'Banco Galicia',
-      bancoOtro: '',
-      numeroCheque: '',
-      emisor: defaultEmisor
-    }));
-  };
+  const buildRowsFromDays = useCallback(
+    (days: ReadonlyArray<number>, tipo: TipoCheque): ChequeFormRow[] => {
+      const safeDays = days.slice(0, maxCheques);
+      const montosCents = splitCentsInAmounts(totalCents, safeDays.length);
+      return safeDays.map((d, idx) => ({
+        uid: createRowUid(),
+        tipo,
+        montoStr: totalCents > 0 ? fromCents(montosCents[idx] ?? 0).toFixed(2) : '',
+        fechaAcreditacion: addDaysISO(hoy, Math.min(d, plazoMaxEfectivo)),
+        bancoSelect: 'Banco Galicia',
+        bancoOtro: '',
+        numeroCheque: '',
+        emisor: defaultEmisor
+      }));
+    },
+    [maxCheques, totalCents, hoy, plazoMaxEfectivo, defaultEmisor]
+  );
 
   const presets = useMemo(() => {
     const candidatos = [
@@ -158,8 +161,7 @@ export function CheckoutChequesView({ cliente, config, catalogo }: CheckoutChequ
       setRows(buildRowsFromDays([Math.min(30, plazoMaxEfectivo)], defaultTipo));
       setInitializedTotal(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totalCents, initializedTotal]);
+  }, [totalCents, initializedTotal, buildRowsFromDays, plazoMaxEfectivo, defaultTipo]);
 
   const [domicilioEntrega, setDomicilioEntrega] = useState(cliente.domicilioEntrega);
   const [localidad, setLocalidad] = useState(cliente.localidad);
@@ -480,7 +482,7 @@ export function CheckoutChequesView({ cliente, config, catalogo }: CheckoutChequ
                   </span>{' '}
                   y acercalos a{' '}
                   <span className="font-semibold text-[#1B1718]">
-                    Av. Cabildo 2230, Local 61, Belgrano
+                    Ciudad de la Paz 2467, Belgrano, CABA (Lunes a viernes de 9 a 18 hs)
                   </span>{' '}
                   o envianos foto del frente/dorso al confirmar para acelerar la verificación.
                 </p>

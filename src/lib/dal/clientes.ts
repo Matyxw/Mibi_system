@@ -19,7 +19,7 @@ import type {
 } from '@/lib/types';
 import { AuthError, requireAdmin } from './auth';
 import { mapDbRowsToPedidos, fetchRelacionesPedidosExported } from './pedidos';
-import { obtenerTiendaConfigDal } from './tienda-catalogo';
+import { obtenerTiendaConfigDal, revalidateTiendaConfigSafely } from './tienda-catalogo';
 
 export const validarTokenInvitacionTimingSafe = (
   recibido: string,
@@ -104,7 +104,7 @@ export const verificarInvitacionMayoristaDal = async (
   whatsappComercial: string;
   emailComercial: string;
 }> => {
-  const cfg = await obtenerTiendaConfigDal();
+  const cfg = await obtenerTiendaConfigDal({ bypassCache: true });
   const valida = validarTokenInvitacionTimingSafe(
     token,
     cfg.tokenInvitacionMayorista,
@@ -140,7 +140,7 @@ export const registrarClientePorInvitacionDal = async (
   session: SessionCliente | null;
   autoApproved: boolean;
 }> => {
-  const cfg = await obtenerTiendaConfigDal();
+  const cfg = await obtenerTiendaConfigDal({ bypassCache: true });
   if (
     !validarTokenInvitacionTimingSafe(
       input.inviteToken,
@@ -781,15 +781,17 @@ export const rotarTokenInvitacionDal = async (): Promise<string> => {
     store.tiendaConfig.tokenInvitacionMayorista = nuevoToken;
     store.tiendaConfig.updatedAt = Date.now();
     writeLocalStore(store);
+    revalidateTiendaConfigSafely();
     return nuevoToken;
   }
 
-  await obtenerTiendaConfigDal();
+  await obtenerTiendaConfigDal({ bypassCache: true });
   const db = getDb();
   await db
     .update(tiendaConfig)
     .set({ tokenInvitacionMayorista: nuevoToken, updatedAt: new Date() })
     .where(eq(tiendaConfig.id, 1));
+  revalidateTiendaConfigSafely();
   return nuevoToken;
 };
 
@@ -800,14 +802,16 @@ export const toggleInvitacionActivaDal = async (activa: boolean): Promise<boolea
     store.tiendaConfig.invitacionActiva = activa;
     store.tiendaConfig.updatedAt = Date.now();
     writeLocalStore(store);
+    revalidateTiendaConfigSafely();
     return activa;
   }
 
-  await obtenerTiendaConfigDal();
+  await obtenerTiendaConfigDal({ bypassCache: true });
   const db = getDb();
   await db
     .update(tiendaConfig)
     .set({ invitacionActiva: activa, updatedAt: new Date() })
     .where(eq(tiendaConfig.id, 1));
+  revalidateTiendaConfigSafely();
   return activa;
 };

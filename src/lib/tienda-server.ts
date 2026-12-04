@@ -10,6 +10,7 @@ import type { ClientePublicoDTO, TiendaConfigRecord } from '@/lib/types';
 export interface TiendaViewerContext {
   cliente: ClientePublicoDTO | null;
   config: TiendaConfigRecord;
+  hadStaleCookie: boolean;
 }
 
 export const getTiendaViewerContext = cache(async (): Promise<TiendaViewerContext> => {
@@ -19,17 +20,18 @@ export const getTiendaViewerContext = cache(async (): Promise<TiendaViewerContex
   ]);
 
   if (!sessionToken) {
-    return { cliente: null, config };
+    return { cliente: null, config, hadStaleCookie: false };
   }
 
   const verified = await verifyActiveClienteSession(sessionToken);
   if (!verified) {
-    return { cliente: null, config };
+    return { cliente: null, config, hadStaleCookie: true };
   }
 
   return {
     cliente: verified.cliente,
-    config
+    config,
+    hadStaleCookie: false
   };
 });
 
@@ -39,7 +41,7 @@ export const requireTiendaPortalCliente = async (): Promise<{
 }> => {
   const ctx = await getTiendaViewerContext();
   if (!ctx.cliente) {
-    redirect('/tienda/ingresar');
+    redirect(ctx.hadStaleCookie ? '/tienda/ingresar?revoked=1' : '/tienda/ingresar');
   }
   return {
     cliente: ctx.cliente,

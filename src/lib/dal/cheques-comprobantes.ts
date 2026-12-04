@@ -14,7 +14,8 @@ import {
   getComprobanteStorageForProvider
 } from '@/lib/storage/comprobantes-storage';
 import type { ComprobanteChequeRecord, StorageProviderComprobante } from '@/lib/types';
-import { AuthError } from './auth';
+import { AuthError, verifyActiveSessionUser } from './auth';
+import { verifyActiveClienteSession } from './clientes';
 
 const MAX_INPUT_BYTES = 6 * 1024 * 1024;
 const MAX_STORED_BYTES = 2 * 1024 * 1024;
@@ -352,15 +353,24 @@ export interface ComprobanteDescargaResult {
 export const obtenerComprobanteChequeParaDescargaDal = async (
   chequeId: string
 ): Promise<ComprobanteDescargaResult> => {
-  const erpSession = await getSessionFromCookies();
-  const clienteSession = erpSession ? null : await getClienteSessionFromCookies();
+  const rawErpSession = await getSessionFromCookies();
+  const activeErpSession = rawErpSession ? await verifyActiveSessionUser(rawErpSession) : null;
 
-  if (!erpSession && !clienteSession) {
-    throw new AuthError('No autorizado.', 401);
-  }
-
-  if (erpSession && erpSession.rol !== 'ADMIN') {
-    throw new AuthError('Solo Administración puede acceder a comprobantes de cheques.', 403);
+  let verifiedClienteId: string | null = null;
+  if (activeErpSession) {
+    if (activeErpSession.rol !== 'ADMIN') {
+      throw new AuthError('Solo Administración puede acceder a comprobantes de cheques.', 403);
+    }
+  } else {
+    const rawClienteSession = await getClienteSessionFromCookies();
+    if (!rawClienteSession) {
+      throw new AuthError('No autorizado.', 401);
+    }
+    const verifiedCliente = await verifyActiveClienteSession(rawClienteSession);
+    if (!verifiedCliente) {
+      throw new AuthError('Tu sesión comercial expiró o fue suspendida.', 401);
+    }
+    verifiedClienteId = verifiedCliente.cliente.id;
   }
 
   if (isLocalFallbackMode()) {
@@ -375,13 +385,8 @@ export const obtenerComprobanteChequeParaDescargaDal = async (
       throw new ComprobanteError('PEDIDO_NO_ENCONTRADO', 'Pedido no encontrado.', 404);
     }
 
-    if (clienteSession) {
-      const cli = store.clientes.find(
-        (c) => c.id === clienteSession.clienteId && c.estadoCuenta === 'APROBADO'
-      );
-      if (!cli || ped.clienteId !== cli.id) {
-        throw new AuthError('No tenés permiso para ver este comprobante.', 403);
-      }
+    if (verifiedClienteId !== null && ped.clienteId !== verifiedClienteId) {
+      throw new AuthError('No tenés permiso para ver este comprobante.', 403);
     }
 
     const loaded = await getComprobanteStorageForProvider(comp.storageProvider).getObject(
@@ -417,12 +422,8 @@ export const obtenerComprobanteChequeParaDescargaDal = async (
     throw new ComprobanteError('COMPROBANTE_NO_ENCONTRADO', 'Este cheque no tiene comprobante.', 404);
   }
 
-  if (clienteSession) {
-    const { verifyActiveClienteSession } = await import('./clientes');
-    const verified = await verifyActiveClienteSession(clienteSession);
-    if (!verified || found.clienteId !== verified.cliente.id) {
-      throw new AuthError('No tenés permiso para ver este comprobante.', 403);
-    }
+  if (verifiedClienteId !== null && found.clienteId !== verifiedClienteId) {
+    throw new AuthError('No tenés permiso para ver este comprobante.', 403);
   }
 
   const loaded = await getComprobanteStorageForProvider(found.comp.storageProvider).getObject(

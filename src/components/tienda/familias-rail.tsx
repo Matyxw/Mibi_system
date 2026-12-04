@@ -33,22 +33,27 @@ export function FamiliasRail({
     startScrollLeft: number;
     moved: boolean;
   }>({ active: false, startX: 0, startScrollLeft: 0, moved: false });
+  const suppressNextClickRef = useRef(false);
+
+  const SCROLL_EPSILON = 2;
 
   const updateScrollBounds = useCallback(() => {
     const el = railRef.current;
     if (!el) return;
     const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-    setCanScrollLeft(el.scrollLeft > 8);
-    setCanScrollRight(maxScroll - el.scrollLeft > 8);
+    setCanScrollLeft(el.scrollLeft > SCROLL_EPSILON);
+    setCanScrollRight(maxScroll - el.scrollLeft > SCROLL_EPSILON);
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     updateScrollBounds();
     const el = railRef.current;
     if (!el) return;
 
     const onScroll = () => updateScrollBounds();
     el.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
@@ -56,8 +61,16 @@ export function FamiliasRail({
       ro.observe(el);
     }
 
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) updateScrollBounds();
+      });
+    }
+
     return () => {
+      cancelled = true;
       el.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
       ro?.disconnect();
     };
   }, [familias.length, updateScrollBounds]);
@@ -78,11 +91,11 @@ export function FamiliasRail({
 
     const onWindowMouseUp = () => {
       if (!dragStateRef.current.active) return;
+      suppressNextClickRef.current = dragStateRef.current.moved;
       dragStateRef.current.active = false;
+      dragStateRef.current.moved = false;
       setIsDragging(false);
-      window.setTimeout(() => {
-        dragStateRef.current.moved = false;
-      }, 40);
+      updateScrollBounds();
     };
 
     window.addEventListener('mousemove', onWindowMouseMove);
@@ -91,13 +104,40 @@ export function FamiliasRail({
       window.removeEventListener('mousemove', onWindowMouseMove);
       window.removeEventListener('mouseup', onWindowMouseUp);
     };
-  }, []);
+  }, [updateScrollBounds]);
 
   const scrollByFraction = (dir: -1 | 1) => {
     const el = railRef.current;
     if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
     const delta = Math.max(220, Math.round(el.clientWidth * 0.72));
-    el.scrollBy({ left: dir * delta, behavior: 'smooth' });
+    const rawTarget = el.scrollLeft + dir * delta;
+    const target =
+      rawTarget <= SCROLL_EPSILON
+        ? 0
+        : maxScroll - rawTarget <= SCROLL_EPSILON
+          ? maxScroll
+          : rawTarget;
+    el.scrollTo({ left: target, behavior: 'smooth' });
+  };
+
+  const handleRailKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+    const el = railRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      scrollByFraction(1);
+    } else if (ev.key === 'ArrowLeft') {
+      ev.preventDefault();
+      scrollByFraction(-1);
+    } else if (ev.key === 'Home') {
+      ev.preventDefault();
+      el.scrollTo({ left: 0, behavior: 'smooth' });
+    } else if (ev.key === 'End') {
+      ev.preventDefault();
+      el.scrollTo({ left: maxScroll, behavior: 'smooth' });
+    }
   };
 
   if (familias.length === 0) return null;
@@ -159,10 +199,22 @@ export function FamiliasRail({
           {/* Pista horizontal con edge mask pura y drag con mouse */}
           <div
             ref={railRef}
+            tabIndex={0}
+            role="region"
+            aria-label="Carrusel de familias de temporada"
             data-fade-left={canScrollLeft ? 'true' : 'false'}
             data-fade-right={canScrollRight ? 'true' : 'false'}
+            onKeyDown={handleRailKeyDown}
+            onClickCapture={(ev) => {
+              if (suppressNextClickRef.current) {
+                suppressNextClickRef.current = false;
+                ev.preventDefault();
+                ev.stopPropagation();
+              }
+            }}
             onMouseDown={(ev) => {
               if (ev.button !== 0 || !railRef.current) return;
+              suppressNextClickRef.current = false;
               dragStateRef.current = {
                 active: true,
                 startX: ev.clientX,
@@ -177,18 +229,15 @@ export function FamiliasRail({
                 railRef.current.scrollLeft += ev.deltaY;
               }
             }}
-            className={`mibi-edge-mask flex items-start gap-3.5 md:gap-5 overflow-x-auto no-scrollbar snap-x select-none ${
-              isDragging ? 'cursor-grabbing' : 'cursor-grab'
+            className={`mibi-edge-mask flex items-start gap-3.5 md:gap-5 overflow-x-auto no-scrollbar select-none focus:outline-none ${
+              isDragging ? 'cursor-grabbing' : 'snap-x cursor-grab'
             }`}
           >
             {familias.map((fam) => (
               <button
                 key={fam.rubro}
                 type="button"
-                onClick={() => {
-                  if (dragStateRef.current.moved) return;
-                  onSelectRubro(fam.rubro);
-                }}
+                onClick={() => onSelectRubro(fam.rubro)}
                 className="group snap-start shrink-0 w-[120px] sm:w-[138px] text-left focus:outline-none"
               >
                 <div className="aspect-[4/5] w-full rounded-[10px] bg-[#FFF4F8] overflow-hidden">
@@ -197,6 +246,7 @@ export function FamiliasRail({
                     alt={fam.label}
                     draggable={false}
                     loading="eager"
+                    onLoad={updateScrollBounds}
                     className="w-full h-full object-cover transition-transform duration-500 ease-[var(--ease-editorial)] group-hover:scale-[1.04]"
                   />
                 </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { formatARS } from '@/lib/finanzas';
 import { buildWhatsappCommercialUrl, requestTiendaData } from '@/lib/tienda-client';
@@ -48,89 +48,162 @@ export function CheckoutView({
   });
   const [todosPagos, setTodosPagos] = useState<PagoOnlineRecord[]>(pagosIniciales);
   const [pagoActivo, setPagoActivo] = useState<PagoOnlineRecord | null>(tramoActivoInicial);
+  const [puedeRegenerar, setPuedeRegenerar] = useState<boolean>(
+    tramoActivoInicial?.estado === 'EXPIRADO'
+  );
   const [qrSvg, setQrSvg] = useState<string>(qrSvgInicial);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [actionBusy, setActionBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const mountedRef = useRef(true);
+  const inFlightPollRef = useRef(false);
+  const pollSeqRef = useRef(0);
+  const expiryTriggeredPagoIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const consultarEstado = useCallback(async (pagoId: string) => {
-    const res = await requestTiendaData<{
-      pago: PagoOnlineRecord;
-      pedido: {
-        estadoPago: Pedido['estadoPago'];
-        montoAbonado: number;
-        saldoPendiente: number;
-        totalFacturado: number;
-      };
-      todosPagos: PagoOnlineRecord[];
-      tramoSiguiente: PagoOnlineRecord | null;
-      qrSvg: string;
-    }>(`/api/tienda/pagos/${pagoId}/estado`, { method: 'GET' });
+  const consultarEstado = useCallback(async (pagoId: string, opts?: { force?: boolean }) => {
+    if (!opts?.force && inFlightPollRef.current) return;
+    inFlightPollRef.current = true;
+    const seq = ++pollSeqRef.current;
 
-    if (!res.ok || !res.data) return;
-
-    setPedidoEstado({
-      estadoPago: res.data.pedido.estadoPago,
-      montoAbonado: res.data.pedido.montoAbonado,
-      saldoPendiente: res.data.pedido.saldoPendiente,
-      totalFacturado: res.data.pedido.totalFacturado
-    });
-    setTodosPagos(res.data.todosPagos);
-
-    if (res.data.pago.estado === 'APROBADO' && res.data.tramoSiguiente) {
-      setPagoActivo(res.data.tramoSiguiente);
-      const nextRes = await requestTiendaData<{
+    try {
+      const res = await requestTiendaData<{
         pago: PagoOnlineRecord;
+        pedido: {
+          estadoPago: Pedido['estadoPago'];
+          montoAbonado: number;
+          saldoPendiente: number;
+          totalFacturado: number;
+        };
+        todosPagos: PagoOnlineRecord[];
+        tramoSiguiente: PagoOnlineRecord | null;
+        puedeRegenerar?: boolean;
         qrSvg: string;
-      }>(`/api/tienda/pagos/${res.data.tramoSiguiente.id}/estado`, { method: 'GET' });
-      if (nextRes.ok && nextRes.data) {
-        setPagoActivo(nextRes.data.pago);
-        setQrSvg(nextRes.data.qrSvg);
+      }>(`/api/tienda/pagos/${pagoId}/estado`, { method: 'GET' });
+
+      if (!mountedRef.current || seq !== pollSeqRef.current) return;
+      if (!res.ok || !res.data) return;
+
+      setPedidoEstado({
+        estadoPago: res.data.pedido.estadoPago,
+        montoAbonado: res.data.pedido.montoAbonado,
+        saldoPendiente: res.data.pedido.saldoPendiente,
+        totalFacturado: res.data.pedido.totalFacturado
+      });
+      setTodosPagos(res.data.todosPagos);
+      setPuedeRegenerar(Boolean(res.data.puedeRegenerar));
+
+      if (res.data.pago.estado === 'APROBADO' && res.data.tramoSiguiente) {
+        setPagoActivo(res.data.tramoSiguiente);
+        const nextRes = await requestTiendaData<{
+          pago: PagoOnlineRecord;
+          puedeRegenerar?: boolean;
+          qrSvg: string;
+        }>(`/api/tienda/pagos/${res.data.tramoSiguiente.id}/estado`, { method: 'GET' });
+        if (!mountedRef.current || seq !== pollSeqRef.current) return;
+        if (nextRes.ok && nextRes.data) {
+          setPagoActivo(nextRes.data.pago);
+          setPuedeRegenerar(Boolean(nextRes.data.puedeRegenerar));
+          setQrSvg(nextRes.data.qrSvg);
+        }
+      } else {
+        setPagoActivo(res.data.pago);
+        if (res.data.qrSvg) setQrSvg(res.data.qrSvg);
       }
-    } else {
-      setPagoActivo(res.data.pago);
-      if (res.data.qrSvg) setQrSvg(res.data.qrSvg);
+    } finally {
+      inFlightPollRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     if (pedidoEstado.estadoPago === 'Pagado') return;
-    if (!pagoActivo || pagoActivo.estado !== 'PENDIENTE') return;
+    if (!pagoActivo || (pagoActivo.estado !== 'PENDIENTE' && pagoActivo.estado !== 'EXPIRADO')) {
+      return;
+    }
 
-    const timer = window.setInterval(() => {
-      void consultarEstado(pagoActivo.id);
-    }, 3000);
+    if (pagoActivo.estado === 'EXPIRADO') {
+      void consultarEstado(pagoActivo.id, { force: true });
+      return;
+    }
 
-    return () => window.clearInterval(timer);
-  }, [pedidoEstado.estadoPago, pagoActivo, consultarEstado]);
+    const startOrStopPolling = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return null;
+      }
+      return window.setInterval(() => {
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+        void consultarEstado(pagoActivo.id);
+      }, 3000);
+    };
+
+    let timer = startOrStopPolling();
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void consultarEstado(pagoActivo.id, { force: true });
+        if (!timer) {
+          timer = startOrStopPolling();
+        }
+      } else if (timer) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      if (timer) window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [pedidoEstado.estadoPago, pagoActivo?.id, pagoActivo?.estado, consultarEstado]);
+
+  useEffect(() => {
+    if (!pagoActivo || pagoActivo.estado !== 'PENDIENTE' || !pagoActivo.expiraAt) return;
+    if (nowMs >= pagoActivo.expiraAt && expiryTriggeredPagoIdRef.current !== pagoActivo.id) {
+      expiryTriggeredPagoIdRef.current = pagoActivo.id;
+      void consultarEstado(pagoActivo.id, { force: true });
+    }
+  }, [pagoActivo, nowMs, consultarEstado]);
 
   const handleRegenerarQr = async () => {
     if (!pagoActivo || actionBusy) return;
     setActionBusy(true);
     setErrorMsg('');
 
-    const res = await requestTiendaData<{
-      pago: PagoOnlineRecord;
-      qrSvg: string;
-    }>(`/api/tienda/pagos/${pagoActivo.id}/regenerar`, {
-      method: 'POST',
-      body: {}
-    });
+    try {
+      const res = await requestTiendaData<{
+        pago: PagoOnlineRecord;
+        qrSvg: string;
+      }>(`/api/tienda/pagos/${pagoActivo.id}/regenerar`, {
+        method: 'POST',
+        body: {}
+      });
 
-    setActionBusy(false);
-    if (!res.ok || !res.data) {
-      setErrorMsg(res.error ?? 'No pudimos generar un nuevo QR en este momento.');
-      return;
+      if (!mountedRef.current) return;
+      if (!res.ok || !res.data) {
+        setErrorMsg(res.error ?? 'No pudimos generar un nuevo QR en este momento.');
+        return;
+      }
+
+      expiryTriggeredPagoIdRef.current = null;
+      setPagoActivo(res.data.pago);
+      setPuedeRegenerar(false);
+      setQrSvg(res.data.qrSvg);
+      await consultarEstado(res.data.pago.id, { force: true });
+    } finally {
+      if (mountedRef.current) setActionBusy(false);
     }
-
-    setPagoActivo(res.data.pago);
-    setQrSvg(res.data.qrSvg);
-    void consultarEstado(res.data.pago.id);
   };
 
   const handleSimularPago = async () => {
@@ -138,19 +211,22 @@ export function CheckoutView({
     setActionBusy(true);
     setErrorMsg('');
 
-    const res = await requestTiendaData(`/api/tienda/pagos/${pagoActivo.id}/simular`, {
-      method: 'POST',
-      body: { estado: 'APROBADO' }
-    });
+    try {
+      const res = await requestTiendaData(`/api/tienda/pagos/${pagoActivo.id}/simular`, {
+        method: 'POST',
+        body: { estado: 'APROBADO' }
+      });
 
-    if (!res.ok) {
-      setErrorMsg(res.error ?? 'No se pudo completar la prueba de acreditación.');
-      setActionBusy(false);
-      return;
+      if (!mountedRef.current) return;
+      if (!res.ok) {
+        setErrorMsg(res.error ?? 'No se pudo completar la prueba de acreditación.');
+        return;
+      }
+
+      await consultarEstado(pagoActivo.id, { force: true });
+    } finally {
+      if (mountedRef.current) setActionBusy(false);
     }
-
-    await consultarEstado(pagoActivo.id);
-    setActionBusy(false);
   };
 
   const qrImgSrc = useMemo(() => {
@@ -159,6 +235,11 @@ export function CheckoutView({
   }, [qrSvg]);
 
   const msRestantes = pagoActivo?.expiraAt ? Math.max(0, pagoActivo.expiraAt - nowMs) : 0;
+  const qrVencido = Boolean(
+    pagoActivo &&
+      (pagoActivo.estado === 'EXPIRADO' ||
+        (pagoActivo.estado === 'PENDIENTE' && pagoActivo.expiraAt && nowMs >= pagoActivo.expiraAt))
+  );
   const completado = pedidoEstado.estadoPago === 'Pagado';
   const chequesPedido = pedidoInicial.cheques ?? [];
   const esChequesDeclarados =
@@ -325,17 +406,23 @@ export function CheckoutView({
                 <div className="flex flex-col sm:flex-row gap-8 items-start">
                   {/* Contenedor QR sobre blanco puro y corte recto (nunca alterar uqr) */}
                   <div className="bg-white border border-[#1B1718] p-5 shrink-0 rounded-none">
-                    {pagoActivo.estado === 'EXPIRADO' ? (
-                      <div className="w-52 h-52 flex flex-col items-center justify-center text-center space-y-3">
-                        <p className="text-[13px] text-[#991B1B]">Este QR venció.</p>
-                        <button
-                          type="button"
-                          disabled={actionBusy}
-                          onClick={handleRegenerarQr}
-                          className="mibi-btn-pink-sweep h-10 px-5 rounded-full text-[12px]"
-                        >
-                          <span>Generar nuevo QR</span>
-                        </button>
+                    {qrVencido ? (
+                      <div className="w-52 h-52 flex flex-col items-center justify-center text-center space-y-3 px-2">
+                        <p className="text-[13px] text-[#991B1B] font-medium leading-snug">
+                          {pedidoEstado.montoAbonado > 0 || todosPagos.some((t) => t.estado === 'APROBADO')
+                            ? 'Este tramo QR venció. Tu reserva sigue protegida.'
+                            : 'Este QR venció.'}
+                        </p>
+                        {(puedeRegenerar || pagoActivo.estado === 'PENDIENTE') && (
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={handleRegenerarQr}
+                            className="mibi-btn-pink-sweep h-10 px-5 rounded-full text-[12px]"
+                          >
+                            <span>Generar nuevo QR</span>
+                          </button>
+                        )}
                       </div>
                     ) : qrImgSrc ? (
                       <img

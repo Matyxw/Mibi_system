@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatARS, fromCents, multiplyPercentCents, toCents } from '@/lib/finanzas';
@@ -43,6 +43,10 @@ export function ProductoDetalleView({
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
   const [addedOk, setAddedOk] = useState(false);
   const [coordAddedId, setCoordAddedId] = useState('');
+  const lightboxDialogRef = useRef<HTMLDivElement | null>(null);
+  const lightboxCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lastActiveBeforeLightboxRef = useRef<HTMLElement | null>(null);
+  const wasLightboxOpenRef = useRef(false);
 
   const [acordeonDesc, setAcordeonDesc] = useState(true);
   const [acordeonTalles, setAcordeonTalles] = useState(false);
@@ -94,19 +98,66 @@ export function ProductoDetalleView({
     [variantes, stockMap]
   );
 
+  const openLightbox = (idx: number) => {
+    lastActiveBeforeLightboxRef.current = document.activeElement as HTMLElement | null;
+    setLightboxIdx(idx);
+    setLightboxOpen(true);
+  };
+
   useEffect(() => {
-    if (!lightboxOpen) return;
+    if (!lightboxOpen) {
+      if (wasLightboxOpenRef.current) {
+        wasLightboxOpenRef.current = false;
+        const trigger = lastActiveBeforeLightboxRef.current;
+        if (trigger) {
+          window.requestAnimationFrame(() => trigger.focus());
+        }
+      }
+      return;
+    }
+
+    wasLightboxOpenRef.current = true;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => {
+      lightboxCloseBtnRef.current?.focus();
+    }, 10);
+
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
+        ev.preventDefault();
         setLightboxOpen(false);
-      } else if (ev.key === 'Arrow\u0052ight' && imgs.length > 1) {
+      } else if (ev.key === 'ArrowRight' && imgs.length > 1) {
+        ev.preventDefault();
         setLightboxIdx((prev) => (prev + 1) % imgs.length);
       } else if (ev.key === 'ArrowLeft' && imgs.length > 1) {
+        ev.preventDefault();
         setLightboxIdx((prev) => (prev - 1 + imgs.length) % imgs.length);
+      } else if (ev.key === 'Tab' && lightboxDialogRef.current) {
+        const focusables = Array.from(
+          lightboxDialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (!first || !last) return;
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [lightboxOpen, imgs.length]);
 
   const setQtyVariante = (codigo: string, nextQty: number) => {
@@ -225,10 +276,7 @@ export function ProductoDetalleView({
                       <button
                         key={`${img.url}_${i}`}
                         type="button"
-                        onClick={() => {
-                          setLightboxIdx(i);
-                          setLightboxOpen(true);
-                        }}
+                        onClick={() => openLightbox(i)}
                         aria-label={`Ampliar imagen ${i + 1} de ${producto.nombre}`}
                         className="group block aspect-[4/5] w-full rounded-[12px] bg-[#FFF4F8] border border-[#F2DCE6] overflow-hidden cursor-zoom-in"
                       >
@@ -246,10 +294,7 @@ export function ProductoDetalleView({
                   <div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setLightboxIdx(0);
-                        setLightboxOpen(true);
-                      }}
+                      onClick={() => openLightbox(0)}
                       aria-label={`Ampliar imagen principal de ${producto.nombre}`}
                       className="group block aspect-[4/5] w-full rounded-[12px] bg-[#FFF4F8] border border-[#F2DCE6] overflow-hidden cursor-zoom-in"
                     >
@@ -266,10 +311,7 @@ export function ProductoDetalleView({
                         <button
                           key={`${img.url}_${idx + 1}`}
                           type="button"
-                          onClick={() => {
-                            setLightboxIdx(idx + 1);
-                            setLightboxOpen(true);
-                          }}
+                          onClick={() => openLightbox(idx + 1)}
                           aria-label={`Ampliar imagen ${idx + 2} de ${producto.nombre}`}
                           className="group block aspect-[4/5] w-full rounded-[12px] bg-[#FFF4F8] border border-[#F2DCE6] overflow-hidden cursor-zoom-in"
                         >
@@ -296,10 +338,7 @@ export function ProductoDetalleView({
                     <button
                       key={`${img.url}_m_${i}`}
                       type="button"
-                      onClick={() => {
-                        setLightboxIdx(i);
-                        setLightboxOpen(true);
-                      }}
+                      onClick={() => openLightbox(i)}
                       className="w-full shrink-0 snap-center aspect-[4/5] rounded-[12px] bg-[#FFF4F8] border border-[#F2DCE6] overflow-hidden"
                     >
                       <img
@@ -853,6 +892,7 @@ export function ProductoDetalleView({
       {/* Lightbox */}
       {lightboxOpen && imgs.length > 0 && (
         <div
+          ref={lightboxDialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={`Galería ampliada de ${producto.nombre}`}
@@ -863,6 +903,7 @@ export function ProductoDetalleView({
               {lightboxIdx + 1} / {imgs.length}
             </span>
             <button
+              ref={lightboxCloseBtnRef}
               type="button"
               onClick={() => setLightboxOpen(false)}
               className="rounded-full bg-[#FFFDFE] hover:bg-[#F4B6CE] px-3.5 py-1 text-[12px] font-semibold text-[#1B1718]"

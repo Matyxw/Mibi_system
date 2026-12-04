@@ -47,6 +47,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
   const [bagPulseKey, setBagPulseKey] = useState(0);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastActiveBeforeSearchRef = useRef<HTMLElement | null>(null);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const mobileMenuCloseRef = useRef<HTMLButtonElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
@@ -54,6 +55,8 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
   const prevUnitsRef = useRef<number | null>(null);
   const navTimerRef = useRef<number | null>(null);
   const navDoneTimerRef = useRef<number | null>(null);
+  const navSafetyTimerRef = useRef<number | null>(null);
+  const navPendingRef = useRef(false);
 
   const catalogoIndex = useMemo(() => indexCatalogoByCodigo(catalogo), [catalogo]);
   const descuentoCliente = cliente?.descuentoPorc ?? 0;
@@ -91,6 +94,21 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
     return () => window.clearTimeout(timer);
   }, [cliente, router]);
 
+  const clearNavTimers = () => {
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+      navTimerRef.current = null;
+    }
+    if (navDoneTimerRef.current !== null) {
+      window.clearTimeout(navDoneTimerRef.current);
+      navDoneTimerRef.current = null;
+    }
+    if (navSafetyTimerRef.current !== null) {
+      window.clearTimeout(navSafetyTimerRef.current);
+      navSafetyTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     const onDocClick = (ev: MouseEvent) => {
       if (
@@ -111,34 +129,61 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
       const targetPath = rawHref.split('?')[0]?.split('#')[0] || '';
       if (!targetPath || targetPath === pathname) return;
 
-      if (navTimerRef.current) window.clearTimeout(navTimerRef.current);
-      if (navDoneTimerRef.current) window.clearTimeout(navDoneTimerRef.current);
+      clearNavTimers();
+      navPendingRef.current = true;
       setNavProgressDone(false);
       navTimerRef.current = window.setTimeout(() => {
+        if (!navPendingRef.current) return;
         setNavProgressVisible(true);
+        navSafetyTimerRef.current = window.setTimeout(() => {
+          navPendingRef.current = false;
+          setNavProgressVisible(false);
+          setNavProgressDone(false);
+        }, 4000);
       }, 100);
     };
 
     document.addEventListener('click', onDocClick);
-    return () => document.removeEventListener('click', onDocClick);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      clearNavTimers();
+    };
   }, [pathname]);
 
   useEffect(() => {
-    if (navTimerRef.current) {
+    navPendingRef.current = false;
+    if (navTimerRef.current !== null) {
       window.clearTimeout(navTimerRef.current);
       navTimerRef.current = null;
     }
-    if (navProgressVisible) {
-      setNavProgressDone(true);
-      navDoneTimerRef.current = window.setTimeout(() => {
-        setNavProgressVisible(false);
-        setNavProgressDone(false);
-      }, 220);
+    if (navSafetyTimerRef.current !== null) {
+      window.clearTimeout(navSafetyTimerRef.current);
+      navSafetyTimerRef.current = null;
     }
-    return () => {
-      if (navDoneTimerRef.current) window.clearTimeout(navDoneTimerRef.current);
-    };
-  }, [pathname, navProgressVisible]);
+    setNavProgressDone(true);
+    if (navDoneTimerRef.current !== null) {
+      window.clearTimeout(navDoneTimerRef.current);
+    }
+    navDoneTimerRef.current = window.setTimeout(() => {
+      setNavProgressVisible(false);
+      setNavProgressDone(false);
+      navDoneTimerRef.current = null;
+    }, 220);
+  }, [pathname]);
+
+  const openSearchOverlay = () => {
+    lastActiveBeforeSearchRef.current = document.activeElement as HTMLElement | null;
+    setSearchOpen(true);
+    window.setTimeout(() => searchInputRef.current?.focus(), 20);
+  };
+
+  const closeSearchOverlay = (restoreFocus = true) => {
+    setSearchOpen(false);
+    if (restoreFocus) {
+      const trigger = lastActiveBeforeSearchRef.current;
+      window.requestAnimationFrame(() => trigger?.focus());
+    }
+  };
 
   const groupedItems = useMemo<CartModelGroup[]>(() => {
     const groupsMap = new Map<string, CartModelGroup>();
@@ -215,14 +260,13 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
         !mobileMenuOpen
       ) {
         ev.preventDefault();
-        setSearchOpen(true);
-        window.setTimeout(() => searchInputRef.current?.focus(), 20);
+        openSearchOverlay();
         return;
       }
 
       if (ev.key === 'Escape') {
         if (searchOpen) {
-          setSearchOpen(false);
+          closeSearchOverlay(true);
         } else if (mobileMenuOpen) {
           setMobileMenuOpen(false);
         } else if (cart.drawerOpen) {
@@ -380,11 +424,8 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
                   <button
                     type="button"
                     onClick={() => {
-                      const next = !searchOpen;
-                      setSearchOpen(next);
-                      if (next) {
-                        window.setTimeout(() => searchInputRef.current?.focus(), 20);
-                      }
+                      if (searchOpen) closeSearchOverlay(true);
+                      else openSearchOverlay();
                     }}
                     className="text-[#4E4348] hover:text-[#1B1718] transition-colors duration-200"
                   >
@@ -444,11 +485,8 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
                   <button
                     type="button"
                     onClick={() => {
-                      const next = !searchOpen;
-                      setSearchOpen(next);
-                      if (next) {
-                        window.setTimeout(() => searchInputRef.current?.focus(), 20);
-                      }
+                      if (searchOpen) closeSearchOverlay(true);
+                      else openSearchOverlay();
                     }}
                     className="min-h-[44px] px-1 flex items-center text-[#1B1718]"
                   >
@@ -577,7 +615,7 @@ export function TiendaShell({ cliente, config, catalogo, children }: TiendaShell
           catalogo={catalogo}
           descuentoCliente={descuentoCliente}
           inputRef={searchInputRef}
-          onClose={() => setSearchOpen(false)}
+          onClose={() => closeSearchOverlay(true)}
           onAddMany={cart.addMany}
         />
       )}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatARS, toCents } from '@/lib/finanzas';
@@ -85,6 +85,7 @@ export function CartDrawer({
   const [checkoutError, setCheckoutError] = useState('');
   const [validacion, setValidacion] = useState<ValidacionServerState | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => createClientIdempotencyKey());
+  const validationSeqRef = useRef(0);
 
   useEffect(() => {
     setIdempotencyKey(createClientIdempotencyKey());
@@ -96,20 +97,33 @@ export function CartDrawer({
       setConfirmClearOpen(false);
       return;
     }
-    window.setTimeout(() => closeBtnRef.current?.focus(), 30);
+    const focusTimer = window.setTimeout(() => closeBtnRef.current?.focus(), 30);
 
-    if (cliente && cart.items.length > 0) {
-      void requestTiendaData<ValidacionServerState>('/api/tienda/carrito/validar', {
-        method: 'POST',
-        body: { items: cart.items }
-      }).then((res) => {
-        if (res.ok && res.data) {
-          setValidacion(res.data);
-        }
-      });
-    } else {
+    if (!cliente || cart.items.length === 0) {
       setValidacion(null);
+      return () => {
+        window.clearTimeout(focusTimer);
+      };
     }
+
+    const controller = new AbortController();
+    const seq = ++validationSeqRef.current;
+
+    void requestTiendaData<ValidacionServerState>('/api/tienda/carrito/validar', {
+      method: 'POST',
+      body: { items: cart.items },
+      signal: controller.signal
+    }).then((res) => {
+      if (controller.signal.aborted || seq !== validationSeqRef.current) return;
+      if (res.ok && res.data) {
+        setValidacion(res.data);
+      }
+    });
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      controller.abort();
+    };
   }, [open, cart.items, cliente, closeBtnRef]);
 
   const plazoMaxChequesEfectivo = useMemo(

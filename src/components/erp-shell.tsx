@@ -188,6 +188,7 @@ export function ErpShell({
   const [controlImportacion, setControlImportacion] = useState<ControlImportacionBorrador | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const pendingKeysRef = useRef<Set<string>>(new Set());
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputGeneralRef = useRef<HTMLInputElement | null>(null);
   const headerMenusRef = useRef<HTMLDivElement | null>(null);
@@ -195,7 +196,18 @@ export function ErpShell({
     fingerprint: `${initialPedidos.length}:init:${initialPedidos.reduce((acc, p) => Math.max(acc, p.updatedAt), 0)}`
   });
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const withLock = useCallback(async <T,>(key: string, fn: () => Promise<T>): Promise<T | undefined> => {
+    if (pendingKeysRef.current.has(key)) return undefined;
+    pendingKeysRef.current.add(key);
     setPendingKeys((prev) => {
       if (prev.has(key)) return prev;
       const next = new Set(prev);
@@ -205,6 +217,7 @@ export function ErpShell({
     try {
       return await fn();
     } finally {
+      pendingKeysRef.current.delete(key);
       setPendingKeys((prev) => {
         if (!prev.has(key)) return prev;
         const next = new Set(prev);

@@ -6,9 +6,10 @@ import { buildWhatsappCommercialUrl, requestTiendaData } from '@/lib/tienda-clie
 
 interface IngresarFormProps {
   whatsappComercial: string;
+  revokedReason?: boolean;
 }
 
-export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
+export function IngresarForm({ whatsappComercial, revokedReason = false }: IngresarFormProps) {
   const router = useRouter();
   const [identificador, setIdentificador] = useState('');
   const [password, setPassword] = useState('');
@@ -79,6 +80,15 @@ export function IngresarForm({ whatsappComercial }: IngresarFormProps) {
               Portal exclusivo para comercios · Colección verano 26/27. Ingresá con tu cuenta para
               ver precios mayoristas, curvas y disponibilidad.
             </p>
+
+            {revokedReason && !errorMsg && (
+              <div
+                role="status"
+                className="mt-5 p-3.5 rounded-[10px] bg-[#FFF4F8] border border-[#E9C1D3] text-[13px] text-[#4E4348] leading-[1.5]"
+              >
+                Tu sesión fue cerrada o actualizada por administración. Volvé a ingresar con tus datos.
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="mt-8 space-y-5">
               <div>

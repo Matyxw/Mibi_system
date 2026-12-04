@@ -50,10 +50,10 @@ export function CatalogoTiendaTabs({
   // Estado edición config
   const [modoAcceso, setModoAcceso] = useState<ModoAccesoTienda>('CERRADO_LINK_PRIVADO');
   const [autoAprobar, setAutoAprobar] = useState(true);
-  const [minMonto, setMinMonto] = useState('150000');
+  const [minMonto, setMinMonto] = useState('300000');
   const [minUnidades, setMinUnidades] = useState('0');
   const [topeQr, setTopeQr] = useState('2500000');
-  const [minutosReserva, setMinutosReserva] = useState('30');
+  const [minutosReserva, setMinutosReserva] = useState('20');
   const [whatsappCom, setWhatsappCom] = useState('');
   const [emailCom, setEmailCom] = useState('');
   const [anunciosText, setAnunciosText] = useState('');
@@ -252,6 +252,7 @@ export function CatalogoTiendaTabs({
               type="number"
               min={0}
               value={minMonto}
+              onWheel={(e) => e.currentTarget.blur()}
               onChange={(e) => setMinMonto(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
             />
@@ -265,6 +266,7 @@ export function CatalogoTiendaTabs({
               type="number"
               min={0}
               value={minUnidades}
+              onWheel={(e) => e.currentTarget.blur()}
               onChange={(e) => setMinUnidades(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
             />
@@ -278,6 +280,7 @@ export function CatalogoTiendaTabs({
               type="number"
               min={1000}
               value={topeQr}
+              onWheel={(e) => e.currentTarget.blur()}
               onChange={(e) => setTopeQr(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
             />
@@ -292,6 +295,7 @@ export function CatalogoTiendaTabs({
               min={5}
               max={120}
               value={minutosReserva}
+              onWheel={(e) => e.currentTarget.blur()}
               onChange={(e) => setMinutosReserva(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
             />
@@ -347,6 +351,7 @@ export function CatalogoTiendaTabs({
                   min={1}
                   max={365}
                   value={chequesPlazoMax}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => setChequesPlazoMax(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
                 />
@@ -360,6 +365,7 @@ export function CatalogoTiendaTabs({
                   min={1}
                   max={12}
                   value={chequesCantMax}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => setChequesCantMax(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
                 />
@@ -373,6 +379,7 @@ export function CatalogoTiendaTabs({
                   min={1}
                   max={720}
                   value={chequesHorasAlerta}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => setChequesHorasAlerta(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
                 />
@@ -496,6 +503,7 @@ export function CatalogoTiendaTabs({
                         step="0.01"
                         min={0}
                         value={draftProd.precioNeto}
+                        onWheel={(e) => e.currentTarget.blur()}
                         onChange={(e) =>
                           setDraftProd({ ...draftProd, precioNeto: e.target.value })
                         }
@@ -512,6 +520,7 @@ export function CatalogoTiendaTabs({
                         step="0.01"
                         min={0}
                         value={draftProd.precioListaAnterior}
+                        onWheel={(e) => e.currentTarget.blur()}
                         onChange={(e) =>
                           setDraftProd({ ...draftProd, precioListaAnterior: e.target.value })
                         }
@@ -527,6 +536,7 @@ export function CatalogoTiendaTabs({
                         type="number"
                         min={1}
                         value={draftProd.minimoPorArticulo}
+                        onWheel={(e) => e.currentTarget.blur()}
                         onChange={(e) =>
                           setDraftProd({ ...draftProd, minimoPorArticulo: e.target.value })
                         }
@@ -593,6 +603,7 @@ export function CatalogoTiendaTabs({
                             type="number"
                             min={v.stockReservado}
                             value={draftProd.stocks[v.codigo] ?? String(v.stockActual)}
+                            onWheel={(e) => e.currentTarget.blur()}
                             onChange={(e) =>
                               setDraftProd({
                                 ...draftProd,

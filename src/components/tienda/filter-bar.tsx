@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { labelRubro } from '@/lib/tienda-client';
 import { HoverDropdown } from './hover-dropdown';
 
@@ -45,8 +45,24 @@ export function FilterBar({
 }: FilterBarProps) {
   const [desktopRubrosOpen, setDesktopRubrosOpen] = useState(false);
   const [mobileRubrosOpen, setMobileRubrosOpen] = useState(false);
+  const [trayCanLeft, setTrayCanLeft] = useState(false);
+  const [trayCanRight, setTrayCanRight] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
+  const desktopContainerRef = useRef<HTMLDivElement | null>(null);
+  const desktopTriggerRef = useRef<HTMLButtonElement | null>(null);
   const desktopTrayScrollRef = useRef<HTMLDivElement | null>(null);
+  const openedModeRef = useRef<'hover' | 'click' | null>(null);
+  const openedAtRef = useRef<number>(0);
+
+  const SCROLL_EPSILON = 2;
+
+  const updateTrayScrollBounds = useCallback(() => {
+    const el = desktopTrayScrollRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setTrayCanLeft(el.scrollLeft > SCROLL_EPSILON);
+    setTrayCanRight(maxScroll - el.scrollLeft > SCROLL_EPSILON);
+  }, []);
 
   const clearGrace = () => {
     if (closeTimerRef.current !== null) {
@@ -55,22 +71,106 @@ export function FilterBar({
     }
   };
 
-  const openDesktopRubros = () => {
+  const openDesktopRubros = (mode: 'hover' | 'click') => {
     clearGrace();
+    if (!desktopRubrosOpen) {
+      openedAtRef.current = Date.now();
+    }
+    openedModeRef.current = mode;
     setDesktopRubrosOpen(true);
   };
 
   const closeDesktopRubrosDelayed = () => {
+    if (openedModeRef.current !== 'hover') return;
     clearGrace();
     closeTimerRef.current = window.setTimeout(() => {
+      openedModeRef.current = null;
       setDesktopRubrosOpen(false);
     }, 180);
   };
 
+  const handleDesktopTriggerClick = () => {
+    if (!desktopRubrosOpen) {
+      openDesktopRubros('click');
+      return;
+    }
+    if (openedModeRef.current === 'hover' && Date.now() - openedAtRef.current < 350) {
+      clearGrace();
+      openedModeRef.current = 'click';
+      return;
+    }
+    clearGrace();
+    openedModeRef.current = null;
+    setDesktopRubrosOpen(false);
+  };
+
   useEffect(() => () => clearGrace(), []);
+
+  useEffect(() => {
+    const el = desktopTrayScrollRef.current;
+    if (!el) return;
+    const onScroll = () => updateTrayScrollBounds();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onScroll);
+      ro.observe(el);
+    }
+    const raf = window.requestAnimationFrame(updateTrayScrollBounds);
+    const settleTimer = window.setTimeout(updateTrayScrollBounds, 380);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      ro?.disconnect();
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(settleTimer);
+    };
+  }, [desktopRubrosOpen, rubrosDisponibles.length, updateTrayScrollBounds]);
+
+  useEffect(() => {
+    if (!desktopRubrosOpen) return;
+    const onDocDown = (ev: MouseEvent) => {
+      if (desktopContainerRef.current && !desktopContainerRef.current.contains(ev.target as Node)) {
+        clearGrace();
+        openedModeRef.current = null;
+        setDesktopRubrosOpen(false);
+      }
+    };
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        clearGrace();
+        openedModeRef.current = null;
+        setDesktopRubrosOpen(false);
+        window.requestAnimationFrame(() => desktopTriggerRef.current?.focus());
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [desktopRubrosOpen]);
+
+  const scrollTray = (dir: -1 | 1) => {
+    const el = desktopTrayScrollRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const delta = 180;
+    const rawTarget = el.scrollLeft + dir * delta;
+    const target =
+      rawTarget <= SCROLL_EPSILON
+        ? 0
+        : maxScroll - rawTarget <= SCROLL_EPSILON
+          ? maxScroll
+          : rawTarget;
+    el.scrollTo({ left: target, behavior: 'smooth' });
+  };
 
   const handleChooseRubroDesktop = (rubro: string) => {
     clearGrace();
+    openedModeRef.current = null;
     onSelectRubro(rubro);
     setDesktopRubrosOpen(false);
   };
@@ -89,7 +189,8 @@ export function FilterBar({
       {/* Desktop >= 1024px: Botón compacto + despliegue horizontal al hover + HoverDropdown ordenamiento */}
       <div className="hidden lg:flex max-w-[1440px] mx-auto px-6 lg:px-10 h-14 items-center justify-between gap-4">
         <div
-          onMouseEnter={openDesktopRubros}
+          ref={desktopContainerRef}
+          onMouseEnter={() => openDesktopRubros('hover')}
           onMouseLeave={closeDesktopRubrosDelayed}
           className="flex items-center gap-2 min-w-0 flex-1"
         >
@@ -97,13 +198,9 @@ export function FilterBar({
           {rubroActivo ? (
             <div className="shrink-0 h-9 rounded-full bg-[#F4B6CE] text-[#1B1718] pl-4 pr-1.5 inline-flex items-center gap-1.5 text-[13px] font-semibold">
               <button
+                ref={desktopTriggerRef}
                 type="button"
-                onClick={() =>
-                  setDesktopRubrosOpen((prev) => {
-                    clearGrace();
-                    return !prev;
-                  })
-                }
+                onClick={handleDesktopTriggerClick}
                 aria-expanded={desktopRubrosOpen}
                 aria-label="Cambiar filtro de rubro"
                 className="inline-flex items-center gap-1.5"
@@ -129,13 +226,9 @@ export function FilterBar({
             </div>
           ) : (
             <button
+              ref={desktopTriggerRef}
               type="button"
-              onClick={() =>
-                setDesktopRubrosOpen((prev) => {
-                  clearGrace();
-                  return !prev;
-                })
-              }
+              onClick={handleDesktopTriggerClick}
               aria-expanded={desktopRubrosOpen}
               className="shrink-0 h-9 px-4 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FFF4F8] text-[#1B1718] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-200"
             >
@@ -175,9 +268,22 @@ export function FilterBar({
                 : 'max-w-0 opacity-0 -translate-x-2 pointer-events-none'
             }`}
           >
+            {trayCanLeft && (
+              <button
+                type="button"
+                tabIndex={desktopRubrosOpen ? 0 : -1}
+                aria-label="Desplazar rubros hacia la izquierda"
+                onClick={() => scrollTray(-1)}
+                className="shrink-0 w-7 h-7 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FCEBF2] text-[#1B1718] flex items-center justify-center text-[13px] mr-1"
+              >
+                ‹
+              </button>
+            )}
             <div
               ref={desktopTrayScrollRef}
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap py-1 pr-2"
+              data-fade-left={trayCanLeft ? 'true' : 'false'}
+              data-fade-right={trayCanRight ? 'true' : 'false'}
+              className="mibi-edge-mask flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap py-1 pr-2 min-w-0"
             >
               <button
                 type="button"
@@ -214,17 +320,17 @@ export function FilterBar({
               })}
             </div>
 
-            <button
-              type="button"
-              tabIndex={desktopRubrosOpen ? 0 : -1}
-              aria-label="Desplazar rubros hacia la derecha"
-              onClick={() =>
-                desktopTrayScrollRef.current?.scrollBy({ left: 180, behavior: 'smooth' })
-              }
-              className="shrink-0 w-7 h-7 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FCEBF2] text-[#1B1718] flex items-center justify-center text-[13px] ml-1"
-            >
-              ›
-            </button>
+            {trayCanRight && (
+              <button
+                type="button"
+                tabIndex={desktopRubrosOpen ? 0 : -1}
+                aria-label="Desplazar rubros hacia la derecha"
+                onClick={() => scrollTray(1)}
+                className="shrink-0 w-7 h-7 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FCEBF2] text-[#1B1718] flex items-center justify-center text-[13px] ml-1"
+              >
+                ›
+              </button>
+            )}
           </div>
         </div>
 
@@ -358,7 +464,11 @@ export function FilterBar({
               panelWidthClass="min-w-[170px]"
             />
 
-            <div className="h-8 p-0.5 rounded-full bg-[#FFF4F8] border border-[#F2DCE6] inline-flex items-center text-[11.5px]">
+            <div
+              role="tablist"
+              aria-label="Modo de visualización móvil"
+              className="h-8 p-0.5 rounded-full bg-[#FFF4F8] border border-[#F2DCE6] inline-flex items-center text-[11.5px]"
+            >
               <button
                 type="button"
                 role="tab"

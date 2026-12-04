@@ -51,32 +51,60 @@ export function MundosShowcase({
     width: 0
   });
 
+  const SCROLL_EPSILON = 2;
+
   useLayoutEffect(() => {
-    const syncTabsGeometry = () => {
+    let cancelled = false;
+    const syncTabsGeometry = (ensureActiveVisible = false) => {
       const nav = tabsNavRef.current;
       if (nav) {
         const max = Math.max(0, nav.scrollWidth - nav.clientWidth);
         setTabsFade({
-          left: nav.scrollLeft > 6,
-          right: max - nav.scrollLeft > 6
+          left: nav.scrollLeft > SCROLL_EPSILON,
+          right: max - nav.scrollLeft > SCROLL_EPSILON
         });
       }
       if (!activeMundo) return;
       const btn = tabRefs.current.get(activeMundo.id);
       if (btn) {
         setUnderline({ left: btn.offsetLeft, width: btn.offsetWidth });
+        if (ensureActiveVisible && nav) {
+          const viewLeft = nav.scrollLeft;
+          const viewRight = viewLeft + nav.clientWidth;
+          const btnLeft = btn.offsetLeft;
+          const btnRight = btnLeft + btn.offsetWidth;
+          if (btnLeft < viewLeft + 24 || btnRight > viewRight - 24) {
+            const targetLeft = Math.max(
+              0,
+              Math.min(
+                nav.scrollWidth - nav.clientWidth,
+                btnLeft - Math.round((nav.clientWidth - btn.offsetWidth) / 2)
+              )
+            );
+            nav.scrollTo({ left: targetLeft, behavior: 'smooth' });
+          }
+        }
       }
     };
-    syncTabsGeometry();
+    syncTabsGeometry(true);
     const nav = tabsNavRef.current;
-    nav?.addEventListener('scroll', syncTabsGeometry, { passive: true });
+    const onResizeOrScroll = () => syncTabsGeometry(false);
+    nav?.addEventListener('scroll', onResizeOrScroll, { passive: true });
+    window.addEventListener('resize', onResizeOrScroll, { passive: true });
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined' && nav) {
-      ro = new ResizeObserver(syncTabsGeometry);
+      ro = new ResizeObserver(onResizeOrScroll);
       ro.observe(nav);
     }
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) syncTabsGeometry(false);
+      });
+    }
     return () => {
-      nav?.removeEventListener('scroll', syncTabsGeometry);
+      cancelled = true;
+      nav?.removeEventListener('scroll', onResizeOrScroll);
+      window.removeEventListener('resize', onResizeOrScroll);
       ro?.disconnect();
     };
   }, [activeMundo?.id, mundos]);
@@ -84,11 +112,21 @@ export function MundosShowcase({
   if (!activeMundo || mundos.length === 0) return null;
 
   const activeIdx = mundos.findIndex((m) => m.id === activeMundo.id);
+  const selectByIndex = (nextIdx: number, focusTab = false) => {
+    if (mundos.length === 0) return;
+    const wrapped = ((nextIdx % mundos.length) + mundos.length) % mundos.length;
+    const target = mundos[wrapped];
+    if (!target) return;
+    onSelectMundoId(target.id);
+    if (focusTab) {
+      window.requestAnimationFrame(() => {
+        tabRefs.current.get(target.id)?.focus();
+      });
+    }
+  };
   const handleStep = (delta: -1 | 1) => {
     if (mundos.length <= 1) return;
-    const nextIdx = (activeIdx + delta + mundos.length) % mundos.length;
-    const target = mundos[nextIdx];
-    if (target) onSelectMundoId(target.id);
+    selectByIndex(activeIdx + delta, false);
   };
 
   const heroSrc = activeMundo.heroFotoUrl || activeMundo.imagenUrl;
@@ -195,19 +233,37 @@ export function MundosShowcase({
               data-fade-right={tabsFade.right ? 'true' : 'false'}
               className="mibi-edge-mask relative mt-3.5 flex items-center gap-3.5 xl:gap-4 overflow-x-auto no-scrollbar pb-2.5 border-b border-[#F2DCE6]"
             >
-              {mundos.map((mundo) => {
+              {mundos.map((mundo, mIdx) => {
                 const isSelected = mundo.id === activeMundo.id;
                 return (
                   <button
                     key={mundo.id}
+                    id={`mundo-tab-${mundo.id}`}
                     ref={(el) => {
                       if (el) tabRefs.current.set(mundo.id, el);
                       else tabRefs.current.delete(mundo.id);
                     }}
                     type="button"
                     role="tab"
+                    tabIndex={isSelected ? 0 : -1}
                     aria-selected={isSelected}
+                    aria-controls={`mundo-panel-${mundo.id}`}
                     onClick={() => onSelectMundoId(mundo.id)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'ArrowRight') {
+                        ev.preventDefault();
+                        selectByIndex(mIdx + 1, true);
+                      } else if (ev.key === 'ArrowLeft') {
+                        ev.preventDefault();
+                        selectByIndex(mIdx - 1, true);
+                      } else if (ev.key === 'Home') {
+                        ev.preventDefault();
+                        selectByIndex(0, true);
+                      } else if (ev.key === 'End') {
+                        ev.preventDefault();
+                        selectByIndex(mundos.length - 1, true);
+                      }
+                    }}
                     className={`shrink-0 whitespace-nowrap text-[13.5px] transition-colors focus-visible:outline-none ${
                       isSelected
                         ? 'font-semibold text-[#1B1718]'
@@ -239,6 +295,9 @@ export function MundosShowcase({
           {/* 4 Filas Lookbook Aireadas (sin cajas cerradas ni sombras) */}
           <div
             key={activeMundo.id}
+            id={`mundo-panel-${activeMundo.id}`}
+            role="tabpanel"
+            aria-labelledby={`mundo-tab-${activeMundo.id}`}
             className="mibi-lookbook-settle grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5 xl:gap-y-3.5 my-auto py-4"
           >
             {activeMundo.piezasMuestra.slice(0, 4).map((pieza) => {

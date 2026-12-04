@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatARS, formatShortDate } from '@/lib/finanzas';
 import type { ChequePedido } from '@/lib/types';
 
@@ -42,14 +42,45 @@ export function ChequesDeclaradosPanel({
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [errorById, setErrorById] = useState<Record<string, string>>({});
   const [okById, setOkById] = useState<Record<string, string>>({});
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   if (cheques.length === 0) return null;
 
   const handleUpload = async (cheque: ChequePedido, file: File | null) => {
-    if (!file) return;
-    setUploadingId(cheque.id);
+    if (!file || uploadingId === cheque.id) return;
     setErrorById((prev) => ({ ...prev, [cheque.id]: '' }));
     setOkById((prev) => ({ ...prev, [cheque.id]: '' }));
+
+    if (file.size === 0) {
+      setErrorById((prev) => ({
+        ...prev,
+        [cheque.id]: 'El archivo seleccionado está vacío.'
+      }));
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      setErrorById((prev) => ({
+        ...prev,
+        [cheque.id]: 'El comprobante supera el límite permitido de 6 MB.'
+      }));
+      return;
+    }
+    if (!/\.(jpe?g|png|webp|pdf)$/i.test(file.name)) {
+      setErrorById((prev) => ({
+        ...prev,
+        [cheque.id]: 'Formato no compatible. Usá JPG, PNG, WEBP o PDF.'
+      }));
+      return;
+    }
+
+    setUploadingId(cheque.id);
 
     try {
       const formData = new FormData();
@@ -69,6 +100,7 @@ export function ChequesDeclaradosPanel({
         data?: { numeroCheque?: string };
       };
 
+      if (!mountedRef.current) return;
       if (!res.ok || !json.ok) {
         setErrorById((prev) => ({
           ...prev,
@@ -89,12 +121,13 @@ export function ChequesDeclaradosPanel({
         }));
       }
     } catch {
+      if (!mountedRef.current) return;
       setErrorById((prev) => ({
         ...prev,
         [cheque.id]: 'Error de conexión al subir el archivo.'
       }));
     } finally {
-      setUploadingId(null);
+      if (mountedRef.current) setUploadingId(null);
     }
   };
 
@@ -107,7 +140,7 @@ export function ChequesDeclaradosPanel({
         const numeroActual = ov?.numeroCheque ?? ch.numeroCheque;
         const numeroInput = numerosDraft[ch.id] ?? numeroActual ?? '';
         const busy = uploadingId === ch.id;
-        const puedeSubir = ch.estado === 'POR_RECIBIR' || ch.estado === 'PENDIENTE';
+        const puedeSubir = ch.estado === 'POR_RECIBIR';
 
         return (
           <div
@@ -197,10 +230,14 @@ export function ChequesDeclaradosPanel({
             </div>
 
             {errorById[ch.id] && (
-              <p className="text-[12px] text-[#991B1B]">{errorById[ch.id]}</p>
+              <p role="alert" className="text-[12px] text-[#991B1B]">
+                {errorById[ch.id]}
+              </p>
             )}
             {okById[ch.id] && (
-              <p className="text-[12px] text-[#14532D]">{okById[ch.id]}</p>
+              <p aria-live="polite" className="text-[12px] text-[#14532D]">
+                {okById[ch.id]}
+              </p>
             )}
           </div>
         );

@@ -61,8 +61,17 @@ export function HoverDropdown({
   const [open, setOpen] = useState(false);
   const [focusedIdx, setFocusedIdx] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const itemRefs = useRef<Array<HTMLElement | null>>([]);
   const closeTimerRef = useRef<number | null>(null);
+  const openedModeRef = useRef<'hover' | 'click' | null>(null);
+  const openedAtRef = useRef<number>(0);
   const menuId = useId();
+  const hoverEnabled = variant !== 'field';
+
+  const interactiveItemsCount = options
+    ? options.length
+    : (items?.filter((item) => item.type !== 'info').length ?? 0);
 
   const clearTimer = () => {
     if (closeTimerRef.current !== null) {
@@ -71,8 +80,32 @@ export function HoverDropdown({
     }
   };
 
-  const openMenu = () => {
+  const focusMenuItemAt = (idx: number) => {
+    if (interactiveItemsCount <= 0) return;
+    const bounded = ((idx % interactiveItemsCount) + interactiveItemsCount) % interactiveItemsCount;
+    setFocusedIdx(bounded);
+    window.requestAnimationFrame(() => {
+      itemRefs.current[bounded]?.focus();
+    });
+  };
+
+  const closeMenu = (restoreTriggerFocus = false) => {
     clearTimer();
+    openedModeRef.current = null;
+    setOpen(false);
+    if (restoreTriggerFocus) {
+      window.requestAnimationFrame(() => {
+        triggerRef.current?.focus();
+      });
+    }
+  };
+
+  const openMenu = (mode: 'hover' | 'click') => {
+    clearTimer();
+    if (!open) {
+      openedAtRef.current = Date.now();
+    }
+    openedModeRef.current = mode;
     if (options && value !== undefined) {
       const idx = options.findIndex((o) => o.value === value);
       setFocusedIdx(idx >= 0 ? idx : 0);
@@ -83,8 +116,10 @@ export function HoverDropdown({
   };
 
   const scheduleClose = () => {
+    if (!hoverEnabled || openedModeRef.current !== 'hover') return;
     clearTimer();
     closeTimerRef.current = window.setTimeout(() => {
+      openedModeRef.current = null;
       setOpen(false);
     }, graceMs);
   };
@@ -93,12 +128,19 @@ export function HoverDropdown({
     if (!open) return;
     const onDocDown = (ev: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(ev.target as Node)) {
+        clearTimer();
+        openedModeRef.current = null;
         setOpen(false);
       }
     };
     const onEsc = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
+        clearTimer();
+        openedModeRef.current = null;
         setOpen(false);
+        window.requestAnimationFrame(() => {
+          triggerRef.current?.focus();
+        });
       }
     };
     document.addEventListener('mousedown', onDocDown);
@@ -114,33 +156,74 @@ export function HoverDropdown({
   const selectedOption = options?.find((o) => o.value === value);
   const resolvedLabel = triggerLabel ?? selectedOption?.label ?? '';
 
-  const handleKeyDown = (ev: React.KeyboardEvent<HTMLButtonElement>) => {
+  const handleTriggerClick = () => {
+    if (!open) {
+      openMenu('click');
+      return;
+    }
+    if (
+      hoverEnabled &&
+      openedModeRef.current === 'hover' &&
+      Date.now() - openedAtRef.current < 350
+    ) {
+      clearTimer();
+      openedModeRef.current = 'click';
+      return;
+    }
+    closeMenu(false);
+  };
+
+  const handleTriggerKeyDown = (ev: React.KeyboardEvent<HTMLButtonElement>) => {
     if (ev.key === 'Enter' || ev.key === ' ') {
       ev.preventDefault();
-      if (open && options && options[focusedIdx] && onSelect) {
-        onSelect(options[focusedIdx]!.value);
-        setOpen(false);
+      if (!open) {
+        openMenu('click');
+        focusMenuItemAt(0);
       } else {
-        setOpen((prev) => !prev);
+        closeMenu(true);
       }
       return;
     }
+    if (ev.key === 'ArrowDown' && interactiveItemsCount > 0) {
+      ev.preventDefault();
+      if (!open) {
+        openMenu('click');
+        focusMenuItemAt(0);
+      } else {
+        focusMenuItemAt(focusedIdx + 1);
+      }
+      return;
+    }
+    if (ev.key === 'ArrowUp' && interactiveItemsCount > 0) {
+      ev.preventDefault();
+      if (!open) {
+        openMenu('click');
+        focusMenuItemAt(interactiveItemsCount - 1);
+      } else {
+        focusMenuItemAt(focusedIdx - 1);
+      }
+    }
+  };
+
+  const handleMenuKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (interactiveItemsCount <= 0) return;
     if (ev.key === 'ArrowDown') {
       ev.preventDefault();
-      if (!open) {
-        openMenu();
-      } else if (options && options.length > 0) {
-        setFocusedIdx((prev) => (prev + 1) % options.length);
-      }
-      return;
-    }
-    if (ev.key === 'ArrowUp' && options && options.length > 0) {
+      focusMenuItemAt(focusedIdx + 1);
+    } else if (ev.key === 'ArrowUp') {
       ev.preventDefault();
-      if (!open) {
-        openMenu();
-      } else {
-        setFocusedIdx((prev) => (prev - 1 + options.length) % options.length);
-      }
+      focusMenuItemAt(focusedIdx - 1);
+    } else if (ev.key === 'Home') {
+      ev.preventDefault();
+      focusMenuItemAt(0);
+    } else if (ev.key === 'End') {
+      ev.preventDefault();
+      focusMenuItemAt(interactiveItemsCount - 1);
     }
   };
 
@@ -151,21 +234,25 @@ export function HoverDropdown({
         ? 'inline-flex items-center gap-1.5 py-1 text-[13px] font-medium text-[#1B1718] hover:text-[#4E4348] transition-colors duration-200'
         : 'h-9 px-3.5 rounded-full border border-[#E9C1D3] bg-[#FFFDFE] hover:bg-[#FFF4F8] text-[12.5px] sm:text-[13px] font-medium text-[#1B1718] inline-flex items-center gap-2 transition-colors duration-200';
 
+  itemRefs.current = [];
+  let nextInteractiveRefIdx = 0;
+
   return (
     <div
       ref={rootRef}
-      onMouseEnter={openMenu}
-      onMouseLeave={scheduleClose}
+      onMouseEnter={hoverEnabled ? () => openMenu('hover') : undefined}
+      onMouseLeave={hoverEnabled ? scheduleClose : undefined}
       className={`relative ${variant === 'field' ? 'w-full' : 'inline-block'}`}
     >
       <button
+        ref={triggerRef}
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => (open ? setOpen(false) : openMenu())}
-        onKeyDown={handleKeyDown}
+        onClick={handleTriggerClick}
+        onKeyDown={handleTriggerKeyDown}
         className={triggerClass}
       >
         <span className="truncate flex items-center gap-1.5">
@@ -197,28 +284,33 @@ export function HoverDropdown({
           id={menuId}
           role="menu"
           aria-label={ariaLabel}
-          onMouseEnter={clearTimer}
-          onMouseLeave={scheduleClose}
+          onMouseEnter={hoverEnabled ? clearTimer : undefined}
+          onMouseLeave={hoverEnabled ? scheduleClose : undefined}
+          onKeyDown={handleMenuKeyDown}
           className={`absolute top-full z-50 pt-2 ${
             align === 'left' ? 'left-0' : 'right-0'
           } ${variant === 'field' ? 'w-full' : ''}`}
         >
           <div
-            className={`mibi-menu-unfold mibi-rose-popover bg-[#FFFDFE] border border-[#F0D6E1] rounded-[12px] p-1.5 ${panelWidthClass}`}
+            className={`mibi-menu-unfold mibi-rose-popover bg-[#FFFDFE] border border-[#F0D6E1] rounded-[12px] p-1.5 max-h-[280px] overflow-y-auto ${panelWidthClass}`}
           >
             {options?.map((opt, idx) => {
               const selected = opt.value === value;
               const isFocused = idx === focusedIdx;
+              const itemIdx = nextInteractiveRefIdx++;
               return (
                 <button
                   key={opt.value}
+                  ref={(el) => {
+                    itemRefs.current[itemIdx] = el;
+                  }}
                   type="button"
                   role="menuitemradio"
                   aria-checked={selected}
-                  onMouseEnter={() => setFocusedIdx(idx)}
+                  onMouseEnter={() => setFocusedIdx(itemIdx)}
                   onClick={() => {
                     onSelect?.(opt.value);
-                    setOpen(false);
+                    closeMenu(false);
                   }}
                   className={`w-full h-9 px-3 rounded-[8px] flex items-center justify-between gap-3 text-left text-[13px] transition-colors duration-150 ${
                     selected
@@ -255,16 +347,21 @@ export function HoverDropdown({
                   </div>
                 );
               }
+              const itemIdx = nextInteractiveRefIdx++;
               if (item.type === 'link') {
                 return (
                   <Link
                     key={item.key}
+                    ref={(el) => {
+                      itemRefs.current[itemIdx] = el;
+                    }}
                     href={item.href}
                     role="menuitem"
                     prefetch={true}
+                    onMouseEnter={() => setFocusedIdx(itemIdx)}
                     onClick={() => {
                       item.onClick?.();
-                      setOpen(false);
+                      closeMenu(false);
                     }}
                     className="w-full h-9 px-3 rounded-[8px] flex items-center text-[13px] font-medium text-[#1B1718] hover:bg-[#FFF4F8] transition-colors duration-150"
                   >
@@ -275,12 +372,16 @@ export function HoverDropdown({
               return (
                 <button
                   key={item.key}
+                  ref={(el) => {
+                    itemRefs.current[itemIdx] = el;
+                  }}
                   type="button"
                   role="menuitem"
                   disabled={item.disabled}
+                  onMouseEnter={() => setFocusedIdx(itemIdx)}
                   onClick={() => {
                     item.onClick();
-                    setOpen(false);
+                    closeMenu(false);
                   }}
                   className={`w-full h-9 px-3 rounded-[8px] flex items-center text-left text-[13px] font-medium transition-colors duration-150 disabled:opacity-50 ${
                     item.danger
