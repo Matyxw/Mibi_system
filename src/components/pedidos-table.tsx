@@ -28,6 +28,7 @@ interface PedidosTableProps {
   onOpenDrawer: (id: string, focusTarget?: DrawerFocusTarget) => void;
   onQuickArmado: (pedido: Pedido, nuevoEstado: 'En armado' | 'Listo') => Promise<void>;
   onConfirmarAcreditacion: (pedido: Pedido) => Promise<void>;
+  onOpenCobroRapido?: (pedido: Pedido) => void;
   onExportarHojaDeposito: (pedido: Pedido) => void;
 }
 
@@ -46,6 +47,7 @@ export function PedidosTable({
   onOpenDrawer,
   onQuickArmado,
   onConfirmarAcreditacion,
+  onOpenCobroRapido,
   onExportarHojaDeposito
 }: PedidosTableProps): React.JSX.Element {
   const headerCheckboxRef = useRef<HTMLInputElement | null>(null);
@@ -351,6 +353,18 @@ export function PedidosTable({
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="inline-flex items-center justify-end gap-1.5">
+                        {!esDeposito && esAdmin && p.deudaSinRespaldo > 0.005 && onOpenCobroRapido && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenCobroRapido(p);
+                            }}
+                            className="px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80 hover:bg-emerald-100/80 dark:bg-emerald-500/[0.14] dark:text-emerald-300 dark:border-emerald-500/30 dark:hover:bg-emerald-500/20 transition-colors"
+                          >
+                            Cobrar
+                          </button>
+                        )}
                         {esDeposito ? (
                           p.estadoArmado === 'Por armar' && !faltaDefinir ? (
                             <>

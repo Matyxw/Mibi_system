@@ -26,6 +26,7 @@ import {
   actualizarArticulosPedidoAction,
   actualizarEstadoChequeAction,
   agregarChequesPedidoAction,
+  anularPagoPedidoAction,
   batchPedidosAction,
   confirmarChequesRecibidosPedidoAction,
   crearPedidoAction,
@@ -36,6 +37,7 @@ import {
   listarPedidosAction,
   marcarPedidoVistoAction,
   patchPedidoAction,
+  registrarPagoPedidoAction,
   reiniciarSistemaAction,
   reportarIncidenciaDepositoAction,
   resolverIncidenciaAction,
@@ -48,6 +50,7 @@ import { CATALOGO_EXTENDIDO_MIBI, MIBI_BRAND } from '@/lib/catalogo-mibi';
 import type { EnviarCuentasResult, SyncStatusResult } from '@/lib/dal/pedidos';
 import { aplicarResolucionLinea } from '@/lib/excel-parser';
 import {
+  CUENTAS_DESTINO_PAGO,
   addDaysISO,
   calcularResumenFinanciero,
   formatARS,
@@ -68,6 +71,7 @@ import {
   type FiltroPedidos,
   type LineaPedido,
   type MedioPago,
+  type PagoPedidoInput,
   type Pedido,
   type PrioridadAsignacion,
   type ProductoCatalogo,
@@ -82,6 +86,7 @@ import {
 } from '@/lib/types';
 import { CatalogoModal } from './catalogo-modal';
 import { ClientesModal } from './clientes-modal';
+import { CobroRapidoModal } from './cobro-rapido-modal';
 import { EquipoModal } from './equipo-modal';
 import { FloatingBatchBar } from './floating-batch-bar';
 import { GuiaExpresoModal } from './guia-expreso-modal';
@@ -175,6 +180,7 @@ export function ErpShell({
     open: false,
     pedido: null
   });
+  const [cobroRapidoPedidoId, setCobroRapidoPedidoId] = useState<string | null>(null);
   const [guiasNumeroByPedidoId, setGuiasNumeroByPedidoId] = useState<Map<string, string>>(
     () => new Map()
   );
@@ -501,6 +507,10 @@ export function ErpShell({
       );
 
       if (e.key === 'Escape') {
+        if (cobroRapidoPedidoId) {
+          setCobroRapidoPedidoId(null);
+          return;
+        }
         if (modalGuiaState.open) {
           setModalGuiaState({ open: false, pedido: null });
           return;
@@ -554,6 +564,7 @@ export function ErpShell({
         !e.ctrlKey &&
         !e.altKey &&
         e.key.toLowerCase() === 'n' &&
+        !cobroRapidoPedidoId &&
         !modalGuiaState.open &&
         !modalEquipoAbierto &&
         !modalCatalogoAbierto &&
@@ -734,6 +745,11 @@ export function ErpShell({
   const pedidoDrawer = useMemo<Pedido | null>(
     () => (drawerPedidoId ? (pedidos.find((p) => p.id === drawerPedidoId) ?? null) : null),
     [pedidos, drawerPedidoId]
+  );
+
+  const cobroRapidoPedido = useMemo<Pedido | null>(
+    () => (cobroRapidoPedidoId ? (pedidos.find((p) => p.id === cobroRapidoPedidoId) ?? null) : null),
+    [pedidos, cobroRapidoPedidoId]
   );
 
   const proximoNumeroPedido = useMemo<string>(() => {
@@ -1014,6 +1030,137 @@ export function ErpShell({
     } catch {
       notify('Error de conexión. Intentá nuevamente.', 'red');
     }
+  };
+
+  const handleSubirComprobantePago = async (
+    pedidoId: string,
+    pagoId: string,
+    archivo: File
+  ): Promise<boolean> => {
+    try {
+      const fd = new FormData();
+      fd.append('archivo', archivo);
+      const resp = await fetch(`/api/pagos/${encodeURIComponent(pagoId)}/comprobante`, {
+        method: 'POST',
+        body: fd
+      });
+      const body = (await resp.json().catch(() => null)) as
+        | { ok?: boolean; error?: string; mimeType?: string; nombreArchivo?: string }
+        | null;
+      if (!resp.ok || !body?.ok) {
+        notify(body?.error ?? 'No se pudo subir el comprobante del pago.', 'red');
+        return false;
+      }
+      setPedidos((prev) =>
+        prev.map((ped) => {
+          if (ped.id !== pedidoId || !Array.isArray(ped.pagos)) return ped;
+          return {
+            ...ped,
+            pagos: ped.pagos.map((pg) =>
+              pg.id === pagoId
+                ? {
+                    ...pg,
+                    tieneComprobante: true,
+                    comprobanteMimeType: body.mimeType ?? pg.comprobanteMimeType,
+                    comprobanteNombreArchivo: body.nombreArchivo ?? pg.comprobanteNombreArchivo
+                  }
+                : pg
+            )
+          };
+        })
+      );
+      await refrescarPedidosDesdeServidor();
+      notify('Comprobante adjuntado al cobro.', 'green');
+      return true;
+    } catch {
+      notify('Error de conexión al subir comprobante.', 'red');
+      return false;
+    }
+  };
+
+  const handleRegistrarPagoPedido = async (
+    pedido: Pedido,
+    pago: PagoPedidoInput,
+    archivo?: File | null
+  ): Promise<boolean> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede registrar cobros.', 'amber');
+      return false;
+    }
+    const res = await withLock(`pago:reg:${pedido.id}`, async () => {
+      try {
+        const actionRes = await registrarPagoPedidoAction({
+          pedidoId: pedido.id,
+          expectedVersion: pedido.version,
+          pago
+        });
+        if (!actionRes.ok || !actionRes.data) {
+          if (actionRes.conflict) {
+            setConflictoVersion(true);
+            await refrescarPedidosDesdeServidor();
+          }
+          notify(actionRes.error ?? 'No se pudo registrar el cobro.', 'red');
+          return false;
+        }
+        const updated = actionRes.data;
+        setConflictoVersion(false);
+        setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+        if (archivo) {
+          const nuevoPagoRow =
+            (updated.pagos ?? []).find(
+              (pg) => pago.clientRequestId && pg.clientRequestId === pago.clientRequestId
+            ) ?? (updated.pagos ?? [])[0];
+          if (nuevoPagoRow) {
+            await handleSubirComprobantePago(updated.id, nuevoPagoRow.id, archivo);
+          }
+        }
+        notify(`Cobro registrado en #${updated.numeroPedido} (${formatARS(pago.monto)}).`, 'green');
+        return true;
+      } catch {
+        notify('Error de conexión al registrar el cobro.', 'red');
+        return false;
+      }
+    });
+    return Boolean(res);
+  };
+
+  const handleAnularPagoPedido = async (
+    pedido: Pedido,
+    pagoId: string,
+    motivo: string
+  ): Promise<boolean> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede anular cobros.', 'amber');
+      return false;
+    }
+    const res = await withLock(`pago:anul:${pagoId}`, async () => {
+      try {
+        const actionRes = await anularPagoPedidoAction({
+          pedidoId: pedido.id,
+          pagoId,
+          expectedVersion: pedido.version,
+          motivo
+        });
+        if (!actionRes.ok || !actionRes.data) {
+          if (actionRes.conflict) {
+            setConflictoVersion(true);
+            await refrescarPedidosDesdeServidor();
+          }
+          notify(actionRes.error ?? 'No se pudo anular el cobro.', 'red');
+          return false;
+        }
+        const updated = actionRes.data;
+        setConflictoVersion(false);
+        setPedidos((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        notify(`Cobro anulado en #${updated.numeroPedido}.`, 'neutral');
+        return true;
+      } catch {
+        notify('Error de conexión al anular el cobro.', 'red');
+        return false;
+      }
+    });
+    return Boolean(res);
   };
 
   const handleResolverEnDrawer = async (
@@ -1422,6 +1569,7 @@ export function ErpShell({
     fechaAcreditacionCheque: string;
     detalleCheque: string;
     cheques?: ChequeInput[];
+    pagosIniciales?: PagoPedidoInput[];
     lineas: LineaPedido[];
   }): Promise<void> => {
     if (guardandoPedido) return;
@@ -1998,6 +2146,22 @@ export function ErpShell({
                   <div className="mt-1.5 text-2xl font-semibold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums">
                     {formatARSCompacto(resumenFinanciero.cobradoEnMano)}
                   </div>
+                  {resumenFinanciero.cobradoPorCuenta &&
+                    CUENTAS_DESTINO_PAGO.some(
+                      (cta) => (resumenFinanciero.cobradoPorCuenta?.[cta] ?? 0) > 0
+                    ) && (
+                      <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 tabular-nums">
+                        {CUENTAS_DESTINO_PAGO.map((cta) => {
+                          const v = resumenFinanciero.cobradoPorCuenta?.[cta] ?? 0;
+                          if (v <= 0) return null;
+                          return (
+                            <span key={cta}>
+                              {cta}: {formatARSCompacto(v)}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                 </button>
 
                 <button
@@ -2163,6 +2327,7 @@ export function ErpShell({
                   onOpenDrawer={handleOpenDrawer}
                   onQuickArmado={handleQuickArmado}
                   onConfirmarAcreditacion={handleConfirmarAcreditacion}
+                  onOpenCobroRapido={esAdmin ? (ped) => setCobroRapidoPedidoId(ped.id) : undefined}
                   onExportarHojaDeposito={handleExportarHojaDeposito}
                 />
               </section>
@@ -2254,6 +2419,9 @@ export function ErpShell({
           onConfirmarChequesRecibidos={handleConfirmarChequesRecibidosPedido}
           onEditarCheque={handleEditarCheque}
           onEliminarCheque={handleEliminarCheque}
+          onRegistrarPago={handleRegistrarPagoPedido}
+          onAnularPago={handleAnularPagoPedido}
+          onSubirComprobantePago={handleSubirComprobantePago}
           onResolverLinea={handleResolverEnDrawer}
           onActualizarArticulos={handleActualizarArticulos}
           onExportarHojaDeposito={handleExportarHojaDeposito}
@@ -2293,6 +2461,15 @@ export function ErpShell({
         <ClientesModal
           onClose={() => setModalClientesAbierto(false)}
           onNotify={notify}
+        />
+      )}
+
+      {cobroRapidoPedido && esAdmin && (
+        <CobroRapidoModal
+          pedido={cobroRapidoPedido}
+          busy={pendingKeys.has(`pago:reg:${cobroRapidoPedido.id}`)}
+          onClose={() => setCobroRapidoPedidoId(null)}
+          onConfirmar={handleRegistrarPagoPedido}
         />
       )}
 

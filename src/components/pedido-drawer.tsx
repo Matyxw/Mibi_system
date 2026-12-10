@@ -43,6 +43,7 @@ import {
   type EstadoArmado,
   type EstadoEnvio,
   type LineaPedido,
+  type PagoPedidoInput,
   type Pedido,
   type PrioridadAsignacion,
   type ProductoCatalogo,
@@ -56,15 +57,14 @@ import {
   generarMensajeDespachoWhatsApp,
   generarMensajeWhatsApp
 } from '@/lib/whatsapp';
-import { ChequesEditor } from './cheques-editor';
 import { MibiLogo } from './mibi-logo';
+import { PagosLedgerPanel } from './pagos-ledger-panel';
 import { StatusPill } from './status-pill';
 
 interface DrawerDraft {
   cliente: string;
   whatsapp: string;
   descuentoPorc: string;
-  montoAbonadoDirecto: string;
   transporte: string;
   nroSeguimiento: string;
   observaciones: string;
@@ -99,6 +99,9 @@ interface PedidoDrawerProps {
   onConfirmarChequesRecibidos: (pedido: Pedido) => Promise<boolean>;
   onEditarCheque: (pedido: Pedido, chequeId: string, campos: Partial<ChequeInput>) => Promise<boolean>;
   onEliminarCheque: (pedido: Pedido, chequeId: string) => Promise<boolean>;
+  onRegistrarPago: (pedido: Pedido, pago: PagoPedidoInput, archivo?: File | null) => Promise<boolean>;
+  onAnularPago: (pedido: Pedido, pagoId: string, motivo: string) => Promise<boolean>;
+  onSubirComprobantePago: (pedidoId: string, pagoId: string, archivo: File) => Promise<boolean>;
   onResolverLinea: (pedido: Pedido, idLinea: string, cantidades: number[]) => Promise<boolean>;
   onActualizarArticulos: (params: {
     pedidoId: string;
@@ -155,6 +158,9 @@ export function PedidoDrawer({
   onConfirmarChequesRecibidos,
   onEditarCheque,
   onEliminarCheque,
+  onRegistrarPago,
+  onAnularPago,
+  onSubirComprobantePago,
   onResolverLinea,
   onActualizarArticulos,
   onExportarHojaDeposito,
@@ -175,17 +181,13 @@ export function PedidoDrawer({
   const [confirmEliminar, setConfirmEliminar] = useState<boolean>(false);
   const [resolucionesManual, setResolucionesManual] = useState<Record<string, string[]>>({});
   const [editandoLineaId, setEditandoLineaId] = useState<string | null>(null);
-  const [editandoPago, setEditandoPago] = useState<boolean>(false);
   const [confirmArmadoDestino, setConfirmArmadoDestino] = useState<EstadoArmado | null>(null);
   const [saveState, setSaveState] = useState<Partial<Record<SaveSection, SaveStatus>>>({});
-
-  const directoInicial = pedido.montoAbonadoDirecto ?? pedido.montoAbonado;
 
   const [draft, setDraft] = useState<DrawerDraft>({
     cliente: pedido.cliente,
     whatsapp: pedido.whatsapp,
     descuentoPorc: String(pedido.descuentoPorc),
-    montoAbonadoDirecto: String(directoInicial),
     transporte: pedido.transporte,
     nroSeguimiento: pedido.nroSeguimiento,
     observaciones: pedido.observaciones
@@ -225,6 +227,7 @@ export function PedidoDrawer({
   const firstTalleInputRef = useRef<HTMLInputElement | null>(null);
   const transporteInputRef = useRef<HTMLInputElement | null>(null);
   const derivacionSectionRef = useRef<HTMLDivElement | null>(null);
+  const pagosSectionRef = useRef<HTMLDivElement | null>(null);
   const chequesSectionRef = useRef<HTMLDivElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const saveStateTimerRef = useRef<Partial<Record<SaveSection, number>>>({});
@@ -277,7 +280,6 @@ export function PedidoDrawer({
     setMostrarHojaImprimible(false);
     setMenuMasAbierto(false);
     setEditandoLineaId(null);
-    setEditandoPago(false);
     setConfirmArmadoDestino(null);
     setRequiereConfirmSinPago(false);
     setMostrarIncidenciaForm(false);
@@ -315,6 +317,8 @@ export function PedidoDrawer({
         transporteInputRef.current?.focus();
       } else if (focusTarget === 'derivacion') {
         derivacionSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else if (focusTarget === 'pagos') {
+        pagosSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else if (focusTarget === 'cheques') {
         chequesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
@@ -344,7 +348,6 @@ export function PedidoDrawer({
       cliente: pedido.cliente,
       whatsapp: pedido.whatsapp,
       descuentoPorc: String(pedido.descuentoPorc),
-      montoAbonadoDirecto: String(pedido.montoAbonadoDirecto ?? pedido.montoAbonado),
       transporte: pedido.transporte,
       nroSeguimiento: pedido.nroSeguimiento,
       observaciones: pedido.observaciones
@@ -355,8 +358,6 @@ export function PedidoDrawer({
     pedido.cliente,
     pedido.whatsapp,
     pedido.descuentoPorc,
-    pedido.montoAbonadoDirecto,
-    pedido.montoAbonado,
     pedido.transporte,
     pedido.nroSeguimiento,
     pedido.observaciones
@@ -1704,7 +1705,7 @@ export function PedidoDrawer({
               )}
 
               {!esDeposito && (
-                <div ref={chequesSectionRef} className="pt-5 border-t border-zinc-200/70 dark:border-[#26262B] space-y-3">
+                <div ref={pagosSectionRef} className="pt-5 border-t border-zinc-200/70 dark:border-[#26262B] space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
@@ -1724,12 +1725,13 @@ export function PedidoDrawer({
                   {(() => {
                     const tieneChequesList = Array.isArray(pedido.cheques) && pedido.cheques.length > 0;
                     const resCh = tieneChequesList ? resumirChequesPedido(pedido.cheques!) : null;
-                    const cantAcred = resCh?.cantidadAcreditados ?? 0;
                     const cantPend = resCh?.cantidadPendientes ?? 0;
-                    const directoActual = pedido.montoAbonadoDirecto ?? pedido.montoAbonado;
-                    const busyChequeAction =
+                    const busyPaymentOrChequeKey =
                       Array.from(pendingKeys).find(
-                        (k) => k.startsWith('cheques:') && k.endsWith(`:${pedido.id}`)
+                        (k) =>
+                          k === `pago:reg:${pedido.id}` ||
+                          k.startsWith('pago:anul:') ||
+                          (k.startsWith('cheques:') && k.endsWith(`:${pedido.id}`))
                       ) ??
                       (busyAcreditar ? `acreditar:${pedido.id}` : null);
 
@@ -1782,255 +1784,26 @@ export function PedidoDrawer({
                           )}
                         </div>
 
-                        {esAdmin ? (
-                          pedido.estadoPago === 'Pagado' && !editandoPago ? (
-                            <div className="flex items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200/80 dark:bg-emerald-500/10 dark:border-emerald-500/25 rounded-xl px-3.5 py-2.5 text-xs">
-                              <div className="min-w-0">
-                                <span className="font-medium text-emerald-800 dark:text-emerald-300 block">
-                                  Pagado al 100% · Cobrado en mano ({formatARS(pedido.montoAbonado)})
-                                </span>
-                                {cantAcred > 0 && (
-                                  <span className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
-                                    Incluye {cantAcred} {cantAcred === 1 ? 'cheque acreditado' : 'cheques acreditados'} ({formatARS(resCh?.montoAcreditado ?? 0)})
-                                  </span>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setEditandoPago(true)}
-                                className="text-[11px] font-medium text-emerald-900 dark:text-emerald-200 underline underline-offset-2 shrink-0"
-                              >
-                                {tieneChequesList ? 'Ver cheques / Editar' : 'Editar pago'}
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="space-y-4 text-xs">
-                              {editandoPago && pedido.estadoPago === 'Pagado' && (
-                                <div className="flex justify-end">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditandoPago(false)}
-                                    className="text-[11px] text-zinc-500 hover:text-[#111111] dark:text-zinc-400 dark:hover:text-[#F4F4F5] underline underline-offset-2"
-                                  >
-                                    Ocultar edición de pago
-                                  </button>
-                                </div>
-                              )}
-
-                              {!Array.isArray(pedido.cheques) &&
-                                pedido.medioPago === 'Cheque' &&
-                                !pedido.chequeAcreditado && (
-                                  <button
-                                    type="button"
-                                    disabled={busyAcreditar}
-                                    onClick={() => void onConfirmarAcreditacion(pedido)}
-                                    className="w-full py-2.5 rounded-full text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-40"
-                                  >
-                                    {busyAcreditar
-                                      ? 'Acreditando...'
-                                      : `Acreditar cheque (${formatARSCompacto(pedido.montoCheque || pedido.saldoPendiente)}) → Pasar a Pagado`}
-                                  </button>
-                                )}
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                  <div className="flex items-center justify-between gap-1 mb-1">
-                                    <label className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                      Transferencia / Efectivo ($)
-                                    </label>
-                                    {pedido.saldoPendiente > 0.01 && (
-                                      <div className="flex items-center gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const objetivo = round2(
-                                              Math.min(pedido.totalFacturado, directoActual + pedido.saldoPendiente)
-                                            );
-                                            setDraft((prev) => ({
-                                              ...prev,
-                                              montoAbonadoDirecto: String(objetivo)
-                                            }));
-                                            void patchConEstado(
-                                              'pagos',
-                                              {
-                                                montoAbonadoDirecto: objetivo,
-                                                ...(pedido.montoCheque <= 0 && cantPend === 0
-                                                  ? {
-                                                      medioPago: 'Transferencia / Efectivo',
-                                                      chequeAcreditado: true,
-                                                      montoCheque: 0
-                                                    }
-                                                  : {})
-                                              },
-                                              `Registró cobro directo total (${formatARS(objetivo)})`
-                                            );
-                                          }}
-                                          className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
-                                        >
-                                          Saldar resto
-                                        </button>
-                                        {directoActual === 0 && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const mitad = round2(pedido.totalFacturado / 2);
-                                              setDraft((prev) => ({
-                                                ...prev,
-                                                montoAbonadoDirecto: String(mitad)
-                                              }));
-                                              void patchConEstado(
-                                                'pagos',
-                                                {
-                                                  ...(pedido.medioPago === 'Sin pagar'
-                                                    ? { medioPago: 'Transferencia / Efectivo' }
-                                                    : {}),
-                                                  montoAbonadoDirecto: mitad
-                                                },
-                                                `Registró seña 50% (${formatARS(mitad)})`
-                                              );
-                                            }}
-                                            className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-200/80 hover:bg-zinc-200/80 dark:bg-[#141417] dark:text-zinc-300 dark:border-[#2E2E35]"
-                                          >
-                                            50%
-                                          </button>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={pedido.totalFacturado}
-                                    step="0.01"
-                                    value={draft.montoAbonadoDirecto}
-                                    onWheel={(e) => e.currentTarget.blur()}
-                                    onChange={(e) =>
-                                      setDraft((prev) => ({ ...prev, montoAbonadoDirecto: e.target.value }))
-                                    }
-                                    onBlur={() => {
-                                      const val = Math.max(
-                                        0,
-                                        Math.min(
-                                          pedido.totalFacturado,
-                                          parseFloat(draft.montoAbonadoDirecto) || 0
-                                        )
-                                      );
-                                      if (Math.abs(val - directoActual) > 0.005) {
-                                        void patchConEstado(
-                                          'pagos',
-                                          {
-                                            montoAbonadoDirecto: round2(val),
-                                            ...(val > 0 && pedido.medioPago === 'Sin pagar' && cantPend === 0
-                                              ? { medioPago: 'Transferencia / Efectivo' }
-                                              : {}),
-                                            ...(val === 0 && cantPend === 0 && cantAcred === 0
-                                              ? { medioPago: 'Sin pagar' }
-                                              : {})
-                                          },
-                                          `Actualizó cobro directo a ${formatARS(val)}`
-                                        );
-                                      }
-                                    }}
-                                    className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                                    Descuento (%)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    step="0.5"
-                                    disabled={pedido.lineas.length === 0}
-                                    value={draft.descuentoPorc}
-                                    onWheel={(e) => e.currentTarget.blur()}
-                                    onChange={(e) =>
-                                      setDraft((prev) => ({ ...prev, descuentoPorc: e.target.value }))
-                                    }
-                                    onBlur={() => {
-                                      if (pedido.lineas.length === 0) {
-                                        onNotify(
-                                          'Los pedidos históricos sin detalle mantienen su total importado.',
-                                          'amber'
-                                        );
-                                        return;
-                                      }
-                                      const val = Math.max(
-                                        0,
-                                        Math.min(100, parseFloat(draft.descuentoPorc) || 0)
-                                      );
-                                      if (val !== pedido.descuentoPorc) {
-                                        const prevAbonado = pedido.montoAbonado;
-                                        void patchConEstado(
-                                          'pagos',
-                                          { descuentoPorc: val },
-                                          `Actualizó descuento a ${val}%`
-                                        ).then((ok) => {
-                                          if (ok && prevAbonado > 0) {
-                                            const nuevoTot = round2(
-                                              pedido.subtotalNeto * (1 - val / 100) * 1.21
-                                            );
-                                            if (nuevoTot < prevAbonado) {
-                                              onNotify(
-                                                `El monto cobrado se ajustó al nuevo total de ${formatARS(nuevoTot)}.`,
-                                                'amber'
-                                              );
-                                            }
-                                          }
-                                        });
-                                      }
-                                    }}
-                                    className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums disabled:bg-zinc-50 dark:disabled:bg-[#141417] disabled:text-zinc-400 dark:disabled:text-zinc-500"
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="pt-2 border-t border-zinc-200/70 dark:border-[#26262B] space-y-2">
-                                <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                                  Cartera de cheques del pedido
-                                </span>
-                                <ChequesEditor
-                                  mode="pedido"
-                                  pedidoId={pedido.id}
-                                  numeroPedido={pedido.numeroPedido}
-                                  clienteNombre={pedido.cliente}
-                                  clienteWhatsapp={pedido.whatsapp}
-                                  totalFacturado={pedido.totalFacturado}
-                                  montoAbonadoDirecto={directoActual}
-                                  cheques={pedido.cheques ?? []}
-                                  busyActionKey={busyChequeAction}
-                                  onAgregarCheques={(cheques) => onAgregarCheques(pedido, cheques)}
-                                  onActualizarEstadoCheque={(chequeId, accion, motivo) =>
-                                    onActualizarEstadoCheque(pedido, chequeId, accion, motivo)
-                                  }
-                                  onAcreditarVencidos={() => onAcreditarChequesVencidos(pedido)}
-                                  onConfirmarTodosRecibidos={() => onConfirmarChequesRecibidos(pedido)}
-                                  onEditarCheque={(chequeId, campos) =>
-                                    onEditarCheque(pedido, chequeId, campos)
-                                  }
-                                  onEliminarCheque={(chequeId) => onEliminarCheque(pedido, chequeId)}
-                                />
-                              </div>
-                            </div>
-                          )
-                        ) : (
-                          <div className="space-y-1.5">
-                            {tieneChequesList && resCh && (resCh.cantidadPendientes > 0 || resCh.cantidadAcreditados > 0) && (
-                              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                {resCh.cantidadPendientes > 0
-                                  ? `${resCh.cantidadPendientes} cheque(s) pendiente(s) · próx. cobro ${formatShortDate(resCh.proximaFechaAcreditacion)}`
-                                  : `${resCh.cantidadAcreditados} cheque(s) acreditado(s)`}
-                              </p>
-                            )}
-                            <p className="text-[11px] text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-                              <Lock className="w-3 h-3" strokeWidth={1.5} />
-                              Los pagos y cheques solo pueden modificarse con perfil Administración.
-                            </p>
-                          </div>
-                        )}
+                        <PagosLedgerPanel
+                          pedido={pedido}
+                          esAdmin={esAdmin}
+                          busyActionKey={busyPaymentOrChequeKey}
+                          onRegistrarPago={onRegistrarPago}
+                          onAnularPago={onAnularPago}
+                          onSubirComprobantePago={onSubirComprobantePago}
+                          onConfirmarAcreditacionLegacy={onConfirmarAcreditacion}
+                          onAgregarCheques={(cheques) => onAgregarCheques(pedido, cheques)}
+                          onActualizarEstadoCheque={(chequeId, accion, motivo) =>
+                            onActualizarEstadoCheque(pedido, chequeId, accion, motivo)
+                          }
+                          onAcreditarVencidos={() => onAcreditarChequesVencidos(pedido)}
+                          onConfirmarTodosRecibidos={() => onConfirmarChequesRecibidos(pedido)}
+                          onEditarCheque={(chequeId, campos) =>
+                            onEditarCheque(pedido, chequeId, campos)
+                          }
+                          onEliminarCheque={(chequeId) => onEliminarCheque(pedido, chequeId)}
+                          chequesContainerRef={chequesSectionRef}
+                        />
                       </>
                     );
                   })()}
@@ -2335,10 +2108,56 @@ export function PedidoDrawer({
               {(pedido.lineas.length > 0 || esAdmin) && (
                 <div className="pt-5 border-t border-zinc-200/70 dark:border-[#26262B] space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                      Detalle de artículos ({editandoArticulos ? lineasEdicion.length : pedido.lineas.length} ·{' '}
-                      {editandoArticulos ? (previewAjuste?.unidadesNuevas ?? 0) : totalUnidades} u.)
-                    </h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+                        Detalle de artículos ({editandoArticulos ? lineasEdicion.length : pedido.lineas.length} ·{' '}
+                        {editandoArticulos ? (previewAjuste?.unidadesNuevas ?? 0) : totalUnidades} u.)
+                      </h3>
+                      {!esDeposito && esAdmin && pedido.lineas.length > 0 && (
+                        <div className="inline-flex items-center gap-1.5 rounded-full bg-zinc-50 dark:bg-[#1B1B1F] border border-zinc-200 dark:border-[#2E2E35] px-2.5 py-0.5 text-[11px]">
+                          <span className="text-zinc-500 dark:text-zinc-400">Desc. %</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="0.5"
+                            aria-label="Descuento porcentual del pedido"
+                            value={draft.descuentoPorc}
+                            onWheel={(e) => e.currentTarget.blur()}
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, descuentoPorc: e.target.value }))
+                            }
+                            onBlur={() => {
+                              const val = Math.max(
+                                0,
+                                Math.min(100, parseFloat(draft.descuentoPorc) || 0)
+                              );
+                              if (val !== pedido.descuentoPorc) {
+                                const prevAbonado = pedido.montoAbonado;
+                                void patchConEstado(
+                                  'pagos',
+                                  { descuentoPorc: val },
+                                  `Actualizó descuento a ${val}%`
+                                ).then((ok) => {
+                                  if (ok && prevAbonado > 0) {
+                                    const nuevoTot = round2(
+                                      pedido.subtotalNeto * (1 - val / 100) * 1.21
+                                    );
+                                    if (nuevoTot < prevAbonado) {
+                                      onNotify(
+                                        `El monto cobrado se ajustó al nuevo total de ${formatARS(nuevoTot)}.`,
+                                        'amber'
+                                      );
+                                    }
+                                  }
+                                });
+                              }
+                            }}
+                            className="w-11 text-right font-semibold bg-transparent text-[#111111] dark:text-[#F4F4F5] tabular-nums focus:outline-none"
+                          />
+                        </div>
+                      )}
+                    </div>
 
                     {!esDeposito &&
                       !editandoArticulos &&

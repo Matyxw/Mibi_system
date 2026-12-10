@@ -10,6 +10,7 @@ import type {
   CatalogoVarianteTiendaRecord,
   ClienteMayorista,
   ComprobanteChequeRecord,
+  ComprobantePagoRecord,
   GuiaExpresoRecord,
   PagoOnlineRecord,
   Pedido,
@@ -48,6 +49,7 @@ export interface LocalDevStore {
   tiendaConfig: TiendaConfigRecord;
   pagosOnline: PagoOnlineRecord[];
   comprobantesCheques: ComprobanteChequeRecord[];
+  comprobantesPagos: ComprobantePagoRecord[];
   guiasExpreso: GuiaExpresoRecord[];
 }
 
@@ -226,6 +228,7 @@ export const readLocalStore = (): LocalDevStore => {
       tiendaConfig: buildDefaultTiendaConfig(),
       pagosOnline: [],
       comprobantesCheques: [],
+      comprobantesPagos: [],
       guiasExpreso: []
     };
     fs.writeFileSync(filePath, JSON.stringify(initial, null, 2), 'utf-8');
@@ -261,6 +264,9 @@ export const readLocalStore = (): LocalDevStore => {
     const comprobantesCheques = Array.isArray(parsed.comprobantesCheques)
       ? parsed.comprobantesCheques
       : [];
+    const comprobantesPagos = Array.isArray(parsed.comprobantesPagos)
+      ? parsed.comprobantesPagos
+      : [];
     const guiasExpreso = Array.isArray(parsed.guiasExpreso) ? parsed.guiasExpreso : [];
     const nextNumeroSeq = typeof parsed.nextNumeroSeq === 'number' ? parsed.nextNumeroSeq : 0;
     const nextCustomCodeSeq = typeof parsed.nextCustomCodeSeq === 'number' ? parsed.nextCustomCodeSeq : 0;
@@ -280,6 +286,7 @@ export const readLocalStore = (): LocalDevStore => {
       tiendaConfig,
       pagosOnline,
       comprobantesCheques,
+      comprobantesPagos,
       guiasExpreso
     };
   } catch {
@@ -298,6 +305,7 @@ export const readLocalStore = (): LocalDevStore => {
       tiendaConfig: buildDefaultTiendaConfig(),
       pagosOnline: [],
       comprobantesCheques: [],
+      comprobantesPagos: [],
       guiasExpreso: []
     };
     fs.writeFileSync(filePath, JSON.stringify(fallback, null, 2), 'utf-8');

@@ -19,8 +19,10 @@ import {
   getChequeAlertStatus,
   getDiasParaAcreditacionCheque,
   getTodayISO,
+  ordenarPagosPedido,
   recalcularPedido,
   resumirChequesPedido,
+  resumirCoberturaPedido,
   round2,
   sortLineasDeterministico,
   toCents
@@ -116,6 +118,7 @@ import {
   actualizarArticulosPedidoDal,
   actualizarEstadoChequeDal,
   agregarChequesPedidoDal,
+  anularPagoPedidoDal,
   batchUpdatePedidosDal,
   ConflictError,
   crearPedidoDal,
@@ -129,6 +132,7 @@ import {
   obtenerPedidoPorIdDal,
   obtenerPedidosPorIdsDal,
   patchPedidoDal,
+  registrarPagoPedidoDal,
   reiniciarSistemaDal,
   reportarIncidenciaDepositoDal,
   resolverIncidenciaDepositoDal,
@@ -137,6 +141,16 @@ import {
   sanitizePedidoForRole,
   softDeletePedidosDal
 } from '@/lib/dal/pedidos';
+import {
+  obtenerComprobantePagoParaDescargaDal,
+  subirComprobantePagoErpDal
+} from '@/lib/dal/pagos-comprobantes';
+import {
+  anularPagoPedidoAction,
+  registrarPagoPedidoAction
+} from '@/app/actions/pedidos-actions';
+import { GET as getPagoComprobanteRoute } from '@/app/api/pagos/[pagoId]/comprobante/route';
+import sharp from 'sharp';
 import {
   obtenerProductoTiendaPorSlugDal,
   seedCatalogoTiendaInternal
@@ -4858,5 +4872,736 @@ describe('PILAR 4 — Invariantes Lista N. 006 y Zero-Leak Depósito con Orden P
     const dep = generarBufferHojaDeposito(san);
     expect(dep.success).toBe(true);
     expect(Buffer.from(dep.buffer!).toString('utf8')).not.toContain('36370');
+  });
+});
+
+describe('LIBRO MAYOR UNIFICADO DE COBRANZAS (pedido_pagos) — M1..M14', () => {
+  beforeEach(async () => {
+    mockSession = {
+      userId: '00000000-0000-4000-8000-000000000001',
+      username: 'admin',
+      nombre: 'Administración',
+      rol: 'ADMIN',
+      tokenVersion: 1
+    };
+    await reiniciarSistemaDal();
+  });
+
+  it('M1. recalcularPedido suma pagos ACREDITADO + cheques pendientes/acreditados con precisión al centavo', () => {
+    const hoy = getTodayISO();
+    const ped = recalcularPedido(
+      makePedidoBase({
+        totalFacturadoOverride: 100000,
+        pagos: [
+          {
+            id: 'pg-1',
+            fechaPago: hoy,
+            monto: 40000,
+            medio: 'TRANSFERENCIA',
+            cuentaDestino: 'Santander',
+            referencia: 'OP-1',
+            observaciones: '',
+            estado: 'ACREDITADO',
+            motivoAnulacion: '',
+            origenCarga: 'ERP',
+            tieneComprobante: false,
+            creadoPorNombre: 'Administración'
+          },
+          {
+            id: 'pg-2',
+            fechaPago: hoy,
+            monto: 30000,
+            medio: 'EFECTIVO',
+            cuentaDestino: 'Caja Belgrano',
+            referencia: '',
+            observaciones: '',
+            estado: 'ACREDITADO',
+            motivoAnulacion: '',
+            origenCarga: 'ERP',
+            tieneComprobante: false,
+            creadoPorNombre: 'Administración'
+          },
+          {
+            id: 'pg-3-anulado',
+            fechaPago: hoy,
+            monto: 25000,
+            medio: 'TRANSFERENCIA',
+            cuentaDestino: 'Supervielle',
+            referencia: 'ERR',
+            observaciones: '',
+            estado: 'ANULADO',
+            motivoAnulacion: 'Duplicado',
+            origenCarga: 'ERP',
+            tieneComprobante: false,
+            creadoPorNombre: 'Administración'
+          }
+        ],
+        cheques: [
+          {
+            id: 'ch-1',
+            monto: 30000,
+            tipo: 'FISICO',
+            numeroCheque: '1122',
+            banco: 'Galicia',
+            emisor: 'Cliente',
+            fechaRecepcion: hoy,
+            fechaAcreditacion: addDaysISO(hoy, 30),
+            estado: 'PENDIENTE',
+            motivoRechazo: '',
+            observaciones: ''
+          }
+        ]
+      })
+    );
+
+    expect(ped.montoAbonadoDirecto).toBe(70000);
+    expect(ped.montoAbonado).toBe(70000);
+    expect(ped.montoCheque).toBe(30000);
+    expect(ped.saldoPendiente).toBe(30000);
+    expect(ped.deudaSinRespaldo).toBe(0);
+    expect(ped.estadoPago).toBe('Pendiente');
+  });
+
+  it('M2. Retrocompatibilidad intacta cuando base.pagos es undefined en recalcularPedido', () => {
+    const legacy = recalcularPedido(
+      makePedidoBase({
+        totalFacturadoOverride: 50000,
+        medioPago: 'Transferencia / Efectivo',
+        montoAbonado: 20000,
+        montoAbonadoDirecto: 20000,
+        montoCheque: 0
+      })
+    );
+    expect(legacy.montoAbonado).toBe(20000);
+    expect(legacy.saldoPendiente).toBe(30000);
+    expect(legacy.estadoPago).toBe('Pendiente');
+    expect(legacy.pagos).toBeUndefined();
+  });
+
+  it('M3. registrarPagoPedidoDal registra pagos secuenciales y desglosa caja en calcularResumenFinanciero', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const creado = await crearPedidoDal({
+      cliente: 'Cliente Multi-Cuenta',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 4, '')]
+    });
+
+    const p1 = fromCents(Math.round(toCents(creado.totalFacturado) / 2));
+    const p2 = fromCents(toCents(creado.totalFacturado) - toCents(p1));
+
+    const tras1 = await registrarPagoPedidoDal({
+      pedidoId: creado.id,
+      expectedVersion: creado.version,
+      pago: {
+        clientRequestId: '11111111-1111-4111-8111-111111111111',
+        fechaPago: getTodayISO(),
+        monto: p1,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Santander',
+        referencia: 'TRF-100'
+      }
+    });
+    expect(tras1.estadoPago).toBe('Pendiente');
+    expect(tras1.pagos?.length).toBe(1);
+
+    const tras2 = await registrarPagoPedidoDal({
+      pedidoId: creado.id,
+      expectedVersion: tras1.version,
+      pago: {
+        clientRequestId: '22222222-2222-4222-8222-222222222222',
+        fechaPago: getTodayISO(),
+        monto: p2,
+        medio: 'EFECTIVO',
+        cuentaDestino: 'Caja Belgrano',
+        referencia: 'EF-LOC'
+      }
+    });
+    expect(tras2.estadoPago).toBe('Pagado');
+    expect(tras2.saldoPendiente).toBe(0);
+    expect(tras2.pagos?.length).toBe(2);
+
+    const resumen = calcularResumenFinanciero([tras2]);
+    expect(resumen.cobradoEnMano).toBe(tras2.totalFacturado);
+    expect(resumen.cobradoPorCuenta?.Santander).toBe(p1);
+    expect(resumen.cobradoPorCuenta?.['Caja Belgrano']).toBe(p2);
+    expect(resumen.cobradoPorCuenta?.Supervielle).toBe(0);
+  });
+
+  it('M4. Idempotencia estricta por clientRequestId evita duplicados al reintentar cobro', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const creado = await crearPedidoDal({
+      cliente: 'Cliente Idempotencia',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 2, '')]
+    });
+
+    const reqId = '33333333-3333-4333-8333-333333333333';
+    const r1 = await registrarPagoPedidoDal({
+      pedidoId: creado.id,
+      expectedVersion: creado.version,
+      pago: {
+        clientRequestId: reqId,
+        fechaPago: getTodayISO(),
+        monto: 5000,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Supervielle'
+      }
+    });
+    const r2 = await registrarPagoPedidoDal({
+      pedidoId: creado.id,
+      expectedVersion: creado.version,
+      pago: {
+        clientRequestId: reqId,
+        fechaPago: getTodayISO(),
+        monto: 5000,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Supervielle'
+      }
+    });
+
+    expect(r2.version).toBe(r1.version);
+    expect(r2.montoAbonado).toBe(5000);
+    expect(r2.pagos?.length).toBe(1);
+  });
+
+  it('M5. Concurrencia optimista rechaza expectedVersion obsoleto con ConflictError y action conflict:true', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const creado = await crearPedidoDal({
+      cliente: 'Cliente Concurrencia Pago',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 2, '')]
+    });
+
+    await registrarPagoPedidoDal({
+      pedidoId: creado.id,
+      expectedVersion: creado.version,
+      pago: {
+        clientRequestId: '44444444-4444-4444-8444-444444444444',
+        fechaPago: getTodayISO(),
+        monto: 1000,
+        medio: 'EFECTIVO',
+        cuentaDestino: 'Caja Belgrano'
+      }
+    });
+
+    await expect(
+      registrarPagoPedidoDal({
+        pedidoId: creado.id,
+        expectedVersion: creado.version,
+        pago: {
+          clientRequestId: '55555555-5555-4555-8555-555555555555',
+          fechaPago: getTodayISO(),
+          monto: 1000,
+          medio: 'TRANSFERENCIA',
+          cuentaDestino: 'Santander'
+        }
+      })
+    ).rejects.toThrow(ConflictError);
+
+    const actionRes = await registrarPagoPedidoAction({
+      pedidoId: creado.id,
+      expectedVersion: creado.version,
+      pago: {
+        clientRequestId: '66666666-6666-4666-8666-666666666666',
+        fechaPago: getTodayISO(),
+        monto: 1000,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Santander'
+      }
+    });
+    expect(actionRes.ok).toBe(false);
+    expect(actionRes.conflict).toBe(true);
+  });
+
+  it('M6. Validación financiera bloquea cobros que superan el saldo pendiente del pedido', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const creado = await crearPedidoDal({
+      cliente: 'Cliente Tope Cobro',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 1, '')]
+    });
+
+    await expect(
+      registrarPagoPedidoDal({
+        pedidoId: creado.id,
+        expectedVersion: creado.version,
+        pago: {
+          fechaPago: getTodayISO(),
+          monto: round2(creado.totalFacturado + 500),
+          medio: 'TRANSFERENCIA',
+          cuentaDestino: 'Santander'
+        }
+      })
+    ).rejects.toThrow(/supera el saldo pendiente/i);
+  });
+
+  it('M7. anularPagoPedidoDal exige motivo, conserva fila en ANULADO, recalcula saldo y deja historial', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const creado = await crearPedidoDal({
+      cliente: 'Cliente Anulacion',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 2, '')]
+    });
+
+    const trasPago = await registrarPagoPedidoDal({
+      pedidoId: creado.id,
+      expectedVersion: creado.version,
+      pago: {
+        fechaPago: getTodayISO(),
+        monto: creado.totalFacturado,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Santander',
+        referencia: 'TRF-ERR'
+      }
+    });
+    const pagoId = trasPago.pagos![0]!.id;
+
+    await expect(
+      anularPagoPedidoDal({
+        pedidoId: creado.id,
+        pagoId,
+        expectedVersion: trasPago.version,
+        motivo: 'ab'
+      })
+    ).rejects.toThrow(/mínimo 3 caracteres/i);
+
+    const trasAnular = await anularPagoPedidoDal({
+      pedidoId: creado.id,
+      pagoId,
+      expectedVersion: trasPago.version,
+      motivo: 'Transferencia rechazada por banco emisor'
+    });
+
+    expect(trasAnular.pagos?.length).toBe(1);
+    expect(trasAnular.pagos?.[0]?.estado).toBe('ANULADO');
+    expect(trasAnular.pagos?.[0]?.motivoAnulacion).toBe('Transferencia rechazada por banco emisor');
+    expect(trasAnular.montoAbonado).toBe(0);
+    expect(trasAnular.saldoPendiente).toBe(trasAnular.totalFacturado);
+    expect(trasAnular.estadoPago).toBe('Falta pago');
+    expect(trasAnular.historial.some((h) => h.accion.includes('Anuló cobro'))).toBe(true);
+  });
+
+  it('M8. crearPedidoDal admite pagosIniciales múltiples + cheques combinados en flujo cronológico', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const hoy = getTodayISO();
+    const linea = resolverLinea(prod, 4, '');
+    const totalEsperado = round2(4 * prod.precioNeto * 1.21);
+    const pagoDirecto = fromCents(Math.round(toCents(totalEsperado) * 0.4));
+    const chequeMonto = fromCents(toCents(totalEsperado) - toCents(pagoDirecto));
+
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente Cronológico Combinado',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Cheque',
+      montoAbonado: pagoDirecto,
+      montoAbonadoDirecto: pagoDirecto,
+      montoCheque: chequeMonto,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      pagosIniciales: [
+        {
+          fechaPago: hoy,
+          monto: pagoDirecto,
+          medio: 'EFECTIVO',
+          cuentaDestino: 'Caja Belgrano',
+          referencia: 'SENA-MOSTRADOR'
+        }
+      ],
+      cheques: [
+        {
+          monto: chequeMonto,
+          tipo: 'ECHEQ',
+          numeroCheque: '998877',
+          banco: 'BBVA',
+          emisor: 'Cliente',
+          fechaRecepcion: hoy,
+          fechaAcreditacion: addDaysISO(hoy, 30),
+          observaciones: ''
+        }
+      ],
+      lineas: [linea]
+    });
+
+    expect(ped.pagos?.length).toBe(1);
+    expect(ped.pagos?.[0]?.cuentaDestino).toBe('Caja Belgrano');
+    expect(ped.cheques?.length).toBe(1);
+    expect(ped.montoAbonado).toBe(pagoDirecto);
+    expect(ped.montoCheque).toBe(chequeMonto);
+    expect(ped.deudaSinRespaldo).toBe(0);
+    expect(ped.estadoPago).toBe('Pendiente');
+  });
+
+  it('M9. RBAC estricto bloquea con 403 a VENTAS y DEPOSITO en mutaciones y comprobantes del ledger', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente RBAC Ledger',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 2, '')]
+    });
+    const conPago = await registrarPagoPedidoDal({
+      pedidoId: ped.id,
+      expectedVersion: ped.version,
+      pago: {
+        fechaPago: getTodayISO(),
+        monto: 1000,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Santander'
+      }
+    });
+    const pagoId = conPago.pagos![0]!.id;
+
+    for (const nonAdmin of [
+      {
+        userId: '00000000-0000-4000-8000-000000000002',
+        username: 'juancho',
+        nombre: 'Juancho',
+        rol: 'VENTAS_DEPOSITO' as const,
+        tokenVersion: 1
+      },
+      {
+        userId: '00000000-0000-4000-8000-000000000006',
+        username: 'deposito',
+        nombre: 'Depósito',
+        rol: 'DEPOSITO' as const,
+        tokenVersion: 1
+      }
+    ]) {
+      mockSession = nonAdmin;
+      await expect(
+        registrarPagoPedidoDal({
+          pedidoId: conPago.id,
+          expectedVersion: conPago.version,
+          pago: {
+            fechaPago: getTodayISO(),
+            monto: 500,
+            medio: 'EFECTIVO',
+            cuentaDestino: 'Caja Belgrano'
+          }
+        })
+      ).rejects.toThrow(AuthError);
+
+      await expect(
+        anularPagoPedidoDal({
+          pedidoId: conPago.id,
+          pagoId,
+          expectedVersion: conPago.version,
+          motivo: 'Intento sin permisos'
+        })
+      ).rejects.toThrow(AuthError);
+
+      const actRes = await registrarPagoPedidoAction({
+        pedidoId: conPago.id,
+        expectedVersion: conPago.version,
+        pago: {
+          fechaPago: getTodayISO(),
+          monto: 500,
+          medio: 'EFECTIVO',
+          cuentaDestino: 'Caja Belgrano'
+        }
+      });
+      expect(actRes.ok).toBe(false);
+
+      const anularActRes = await anularPagoPedidoAction({
+        pedidoId: conPago.id,
+        pagoId,
+        expectedVersion: conPago.version,
+        motivo: 'Intento no autorizado'
+      });
+      expect(anularActRes.ok).toBe(false);
+
+      await expect(obtenerComprobantePagoParaDescargaDal(pagoId)).rejects.toThrow(AuthError);
+    }
+  });
+
+  it('M10. Zero-Leak DEPOSITO oculta pagos, cheques, montos y referencias bancarias en UI DTO, API y Excel', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente Zero Leak',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: 'Entregar mañana',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 2, '')]
+    });
+    const conPago = await registrarPagoPedidoDal({
+      pedidoId: ped.id,
+      expectedVersion: ped.version,
+      pago: {
+        fechaPago: getTodayISO(),
+        monto: 12000,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Supervielle',
+        referencia: 'SECRETO-BANCARIO-777'
+      }
+    });
+
+    const paraDep = sanitizePedidoForRole(conPago, 'DEPOSITO');
+    expect(paraDep.pagos).toEqual([]);
+    expect(paraDep.cheques).toEqual([]);
+    expect(paraDep.montoAbonado).toBe(0);
+    expect(paraDep.montoAbonadoDirecto).toBe(0);
+    expect(paraDep.totalFacturado).toBe(0);
+    expect(paraDep.saldoPendiente).toBe(0);
+    expect(JSON.stringify(paraDep)).not.toContain('SECRETO-BANCARIO-777');
+
+    const hoja = generarBufferHojaDeposito(paraDep);
+    expect(hoja.success).toBe(true);
+    const xmlStr = Buffer.from(hoja.buffer!).toString('utf8');
+    expect(xmlStr).not.toContain('SECRETO-BANCARIO-777');
+    expect(xmlStr).not.toContain('Supervielle');
+
+    mockSession = {
+      userId: '00000000-0000-4000-8000-000000000006',
+      username: 'deposito',
+      nombre: 'Depósito',
+      rol: 'DEPOSITO',
+      tokenVersion: 1
+    };
+    const resp = await getPagoComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/pagos/${conPago.pagos![0]!.id}/comprobante`),
+      { params: Promise.resolve({ pagoId: conPago.pagos![0]!.id }) }
+    );
+    expect(resp.status).toBe(403);
+  });
+
+  it('M11. Stock drop debajo de lo ya cobrado deja pedido.pagos intacto, respeta tope total y alerta Saldo a favor', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const creado = await crearPedidoDal({
+      cliente: 'Cliente Drop Stock Ledger',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 5, '')]
+    });
+    const pagadoTotal = creado.totalFacturado;
+    const conCobro = await registrarPagoPedidoDal({
+      pedidoId: creado.id,
+      expectedVersion: creado.version,
+      pago: {
+        fechaPago: getTodayISO(),
+        monto: pagadoTotal,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Santander'
+      }
+    });
+
+    const ajuste = await actualizarArticulosPedidoDal({
+      pedidoId: conCobro.id,
+      expectedVersion: conCobro.version,
+      lineas: [resolverLinea(prod, 3, '')]
+    });
+
+    expect(ajuste.pedido.pagos?.length).toBe(1);
+    expect(ajuste.pedido.pagos?.[0]?.monto).toBe(pagadoTotal);
+    expect(ajuste.pedido.montoAbonado).toBe(ajuste.pedido.totalFacturado);
+    expect(ajuste.pedido.montoAbonadoDirecto).toBe(ajuste.pedido.totalFacturado);
+    expect(ajuste.resumenAjuste.saldoAFavorGenerado).toBe(
+      fromCents(toCents(pagadoTotal) - toCents(ajuste.pedido.totalFacturado))
+    );
+  });
+
+  it('M13. Object Storage comprobante: sube imagen optimizada a .webp, rechaza archivo falsificado (415) y sirve descarga segura', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const creado = await crearPedidoDal({
+      cliente: 'Cliente Comprobante Ledger',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: getTodayISO(),
+      despachoPrevisto: addDaysISO(getTodayISO(), 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 2, '')]
+    });
+    const conPago = await registrarPagoPedidoDal({
+      pedidoId: creado.id,
+      expectedVersion: creado.version,
+      pago: {
+        fechaPago: getTodayISO(),
+        monto: 10000,
+        medio: 'TRANSFERENCIA',
+        cuentaDestino: 'Santander'
+      }
+    });
+    const pagoId = conPago.pagos![0]!.id;
+
+    // Archivo falsificado (.jpg en nombre, bytes falsos)
+    await expect(
+      subirComprobantePagoErpDal({
+        pagoId,
+        fileName: 'falso.jpg',
+        inputBuffer: Buffer.from('MZ\x90\x00not-an-image', 'binary')
+      })
+    ).rejects.toMatchObject({ status: 415 });
+
+    // PNG válido -> optimizado a WEBP en Object Storage local (sin Base64 en pedido_pagos)
+    const pngBuf = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: { r: 244, g: 182, b: 206 } }
+    })
+      .png()
+      .toBuffer();
+
+    const up = await subirComprobantePagoErpDal({
+      pagoId,
+      fileName: 'transferencia-santander.png',
+      inputBuffer: pngBuf
+    });
+    expect(up.mimeType).toBe('image/webp');
+    expect(up.storageKey).toContain(`pedidos/${creado.id}/pagos/${pagoId}-`);
+
+    const resp = await getPagoComprobanteRoute(
+      new NextRequest(`http://localhost:3000/api/pagos/${pagoId}/comprobante`),
+      { params: Promise.resolve({ pagoId }) }
+    );
+    expect(resp.status).toBe(200);
+    expect(resp.headers.get('content-type')).toBe('image/webp');
+    expect(resp.headers.get('x-content-type-options')).toBe('nosniff');
+    const dlBuf = Buffer.from(await resp.arrayBuffer());
+    expect(dlBuf.subarray(0, 4).toString('ascii')).toBe('RIFF');
+
+    // Limpiar archivo físico local creado en .local-data para mantener limpio el disco
+    const localCompPath = path.join(process.cwd(), '.local-data', 'comprobantes', up.storageKey);
+    if (fs.existsSync(localCompPath)) {
+      fs.unlinkSync(localCompPath);
+    }
+  });
+
+  it('M14. Fecha canónica Buenos Aires y resumen de cobertura (ordenarPagosPedido + resumirCoberturaPedido)', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const hoyAR = getTodayARISO();
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente TZ Argentina Ledger',
+      vendedor: 'Juancho',
+      whatsapp: '11-5606-9384',
+      fechaPedido: hoyAR,
+      despachoPrevisto: addDaysISO(hoyAR, 5),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 2, '')]
+    });
+
+    const pHalf = fromCents(Math.round(toCents(ped.totalFacturado) / 2));
+    const conCobro = await registrarPagoPedidoDal({
+      pedidoId: ped.id,
+      expectedVersion: ped.version,
+      pago: {
+        fechaPago: hoyAR,
+        monto: pHalf,
+        medio: 'QR_MODO',
+        cuentaDestino: 'Santander'
+      }
+    });
+    expect(conCobro.pagos?.[0]?.fechaPago).toBe(hoyAR);
+
+    const cov = resumirCoberturaPedido(conCobro);
+    expect(cov.pctCobrado).toBeGreaterThanOrEqual(49.5);
+    expect(cov.pctCobrado).toBeLessThanOrEqual(50.5);
+    expect(round2(cov.pctCobrado + cov.pctCheques + cov.pctSinCubrir)).toBe(100);
+
+    const ordenados = ordenarPagosPedido([
+      { ...conCobro.pagos![0]!, id: 'b', estado: 'ANULADO', fechaPago: '2026-12-31' },
+      { ...conCobro.pagos![0]!, id: 'a', estado: 'ACREDITADO', fechaPago: '2026-12-01' }
+    ]);
+    expect(ordenados.map((x) => x.id)).toEqual(['a', 'b']);
   });
 });

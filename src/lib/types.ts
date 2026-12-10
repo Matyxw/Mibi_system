@@ -7,8 +7,63 @@ export type AlertaCheque = 'VENCIDO' | 'VENCE_HOY' | 'EN_PLAZO' | null;
 export type TipoCheque = 'FISICO' | 'ECHEQ';
 export type EstadoCheque = 'POR_RECIBIR' | 'PENDIENTE' | 'ACREDITADO' | 'RECHAZADO';
 export type OrigenCargaCheque = 'ERP' | 'TIENDA_CLIENTE';
+export type MedioPagoLedger =
+  | 'TRANSFERENCIA'
+  | 'EFECTIVO'
+  | 'QR_MODO'
+  | 'TARJETA'
+  | 'RETENCION_NC';
+export type CuentaDestinoPago = 'Santander' | 'Supervielle' | 'Caja Belgrano' | 'Otra';
+export type EstadoPagoLedger = 'ACREDITADO' | 'ANULADO';
+export type OrigenCargaPago = 'ERP' | 'TIENDA_WEB' | 'MIGRACION';
 export type VistaActiva = 'pedidos' | 'nuevo';
-export type DrawerFocusTarget = 'talles' | 'transporte' | 'derivacion' | 'cheques' | null;
+export type DrawerFocusTarget = 'talles' | 'transporte' | 'derivacion' | 'cheques' | 'pagos' | null;
+
+export interface PagoPedido {
+  id: string;
+  clientRequestId?: string;
+  fechaPago: string;
+  monto: number;
+  medio: MedioPagoLedger;
+  cuentaDestino: CuentaDestinoPago;
+  referencia: string;
+  observaciones: string;
+  estado: EstadoPagoLedger;
+  motivoAnulacion: string;
+  anuladoAt?: string;
+  anuladoPor?: string;
+  origenCarga: OrigenCargaPago;
+  pagoOnlineId?: string | null;
+  tieneComprobante: boolean;
+  comprobanteMimeType?: string | null;
+  comprobanteNombreArchivo?: string;
+  creadoPorNombre: string;
+  createdAt?: string;
+}
+
+export interface PagoPedidoInput {
+  clientRequestId?: string;
+  fechaPago: string;
+  monto: number;
+  medio: MedioPagoLedger;
+  cuentaDestino: CuentaDestinoPago;
+  referencia?: string;
+  observaciones?: string;
+}
+
+export interface ComprobantePagoRecord {
+  id: string;
+  pagoId: string;
+  pedidoId: string;
+  storageProvider: StorageProviderComprobante;
+  storageKey: string;
+  nombreArchivo: string;
+  mimeType: 'image/webp' | 'image/jpeg' | 'image/png' | 'application/pdf';
+  tamanoBytes: number;
+  sha256: string;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface ChequePedido {
   id: string;
@@ -259,6 +314,7 @@ export interface PedidoBase {
   fechaAcreditacionCheque: string;
   detalleCheque: string;
   cheques?: ChequePedido[];
+  pagos?: PagoPedido[];
   estadoArmado: EstadoArmado;
   estadoEnvio: EstadoEnvio;
   fechaDespacho?: string;
@@ -307,6 +363,7 @@ export interface ResumenFinanciero {
   enCheques: number;
   chequesPorVencer: number;
   faltaPago: number;
+  cobradoPorCuenta?: Record<CuentaDestinoPago, number>;
 }
 
 export type TipoAdvertenciaExcel =

@@ -11,7 +11,6 @@ import {
   Edit3,
   FileSpreadsheet,
   Info,
-  Lock,
   MessageCircle,
   Minus,
   Plus,
@@ -27,11 +26,21 @@ import {
   aplicarResolucionLinea,
   crearLineasEjemploLista006,
   normalizarTexto,
-  parsearMontoArgentino,
   resolverLinea,
   sugerirProductosCercanos
 } from '@/lib/excel-parser';
-import { addDaysISO, formatARS, formatARSCompacto, fromCents, getTodayISO, round2, toCents } from '@/lib/finanzas';
+import {
+  CUENTAS_DESTINO_PAGO,
+  MEDIOS_PAGO_LEDGER_LABELS,
+  addDaysISO,
+  formatARS,
+  formatARSCompacto,
+  formatShortDate,
+  fromCents,
+  getTodayISO,
+  round2,
+  toCents
+} from '@/lib/finanzas';
 import { detectarPedidoDuplicado } from '@/lib/import/anti-duplicado';
 import { analizarPlanillaAsync } from '@/lib/import/analizar-planilla';
 import { buildWhatsAppUrl, generarMensajeWhatsApp } from '@/lib/whatsapp';
@@ -43,10 +52,13 @@ import type {
   ClienteConocido,
   ControlImportacionBorrador,
   CorreccionAutomatica,
+  CuentaDestinoPago,
   DatosClienteDetectados,
   DesgloseVariante,
   LineaPedido,
   MedioPago,
+  MedioPagoLedger,
+  PagoPedidoInput,
   Pedido,
   ProductoCatalogo,
   ProductoCustomRecord,
@@ -72,6 +84,7 @@ export interface FormNuevoPedidoState {
   fechaAcreditacionCheque: string;
   detalleCheque: string;
   cheques: ChequeInput[];
+  pagosIniciales?: PagoPedidoInput[];
 }
 
 export const crearFormInicial = (): FormNuevoPedidoState => {
@@ -90,7 +103,8 @@ export const crearFormInicial = (): FormNuevoPedidoState => {
     fechaRecepcionCheque: hoy,
     fechaAcreditacionCheque: addDaysISO(hoy, 30),
     detalleCheque: '',
-    cheques: []
+    cheques: [],
+    pagosIniciales: []
   };
 };
 
@@ -140,6 +154,7 @@ interface NuevoPedidoViewProps {
     fechaAcreditacionCheque: string;
     detalleCheque: string;
     cheques?: ChequeInput[];
+    pagosIniciales?: PagoPedidoInput[];
     lineas: LineaPedido[];
   }) => Promise<void>;
 }
@@ -1574,47 +1589,31 @@ export function NuevoPedidoView({
     }
 
     const totalEst = totalesBorrador.totalFacturado;
+    const pagosLista = esAdmin ? (form.pagosIniciales ?? []) : [];
+    const chequesEnviar = esAdmin && form.cheques.length > 0 ? form.cheques : undefined;
+    const sumPagosCents = pagosLista.reduce((acc, pg) => acc + toCents(pg.monto), 0);
+    const sumChequesCents = chequesEnviar
+      ? chequesEnviar.reduce((acc, c) => acc + toCents(c.monto), 0)
+      : 0;
+
+    if (sumPagosCents + sumChequesCents > toCents(totalEst)) {
+      const exceso = fromCents(sumPagosCents + sumChequesCents - toCents(totalEst));
+      onNotify(
+        `Los cobros directos + cheques superan el total del pedido por ${formatARS(exceso)}. Ajustá los importes antes de guardar.`,
+        'red'
+      );
+      return;
+    }
+
+    const montoAbonado = fromCents(sumPagosCents);
+    const montoCheque = fromCents(sumChequesCents);
     const medioPagoEfectivo: MedioPago = !esAdmin
       ? 'Sin pagar'
-      : form.cheques.length > 0
+      : chequesEnviar && chequesEnviar.length > 0
         ? 'Cheque'
-        : form.pagoTipo;
-
-    let montoAbonado = 0;
-    let montoCheque = 0;
-    const chequesEnviar = esAdmin && form.cheques.length > 0 ? form.cheques : undefined;
-
-    if (esAdmin && chequesEnviar) {
-      const rawAbon = form.montoAbonadoInput.trim();
-      const valAbon = rawAbon ? parsearMontoArgentino(rawAbon) : 0;
-      montoAbonado = valAbon > 0 ? Math.min(totalEst, round2(valAbon)) : 0;
-      const sumChequesCents = chequesEnviar.reduce((acc, c) => acc + toCents(c.monto), 0);
-      if (toCents(montoAbonado) + sumChequesCents > toCents(totalEst)) {
-        const exceso = fromCents(toCents(montoAbonado) + sumChequesCents - toCents(totalEst));
-        onNotify(
-          `El cobro directo + cheques supera el total del pedido por ${formatARS(exceso)}. Ajustá los importes antes de guardar.`,
-          'red'
-        );
-        return;
-      }
-      montoCheque = fromCents(sumChequesCents);
-    } else if (esAdmin && medioPagoEfectivo === 'Transferencia / Efectivo') {
-      const rawStr = form.montoAbonadoInput.trim();
-      if (!rawStr) {
-        montoAbonado = totalEst;
-      } else {
-        const val = parsearMontoArgentino(rawStr);
-        montoAbonado = val > 0 ? Math.min(totalEst, round2(val)) : 0;
-      }
-    } else if (esAdmin && medioPagoEfectivo === 'Cheque') {
-      const rawAbon = form.montoAbonadoInput.trim();
-      const valAbon = rawAbon ? parsearMontoArgentino(rawAbon) : 0;
-      montoAbonado = valAbon > 0 ? Math.min(totalEst, round2(valAbon)) : 0;
-      const rawCheq = form.montoChequeInput.trim();
-      const valCheq = rawCheq ? parsearMontoArgentino(rawCheq) : 0;
-      montoCheque =
-        valCheq > 0 ? Math.min(round2(totalEst - montoAbonado), round2(valCheq)) : round2(totalEst - montoAbonado);
-    }
+        : montoAbonado > 0
+          ? 'Transferencia / Efectivo'
+          : 'Sin pagar';
 
     await onGuardar({
       cliente: form.cliente.trim(),
@@ -1628,10 +1627,11 @@ export function NuevoPedidoView({
       montoAbonado,
       montoAbonadoDirecto: montoAbonado,
       montoCheque,
-      fechaRecepcionCheque: medioPagoEfectivo === 'Cheque' ? form.fechaRecepcionCheque : '',
-      fechaAcreditacionCheque: medioPagoEfectivo === 'Cheque' ? form.fechaAcreditacionCheque : '',
-      detalleCheque: medioPagoEfectivo === 'Cheque' ? form.detalleCheque.trim() : '',
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
       ...(chequesEnviar ? { cheques: chequesEnviar } : {}),
+      ...(pagosLista.length > 0 ? { pagosIniciales: pagosLista } : {}),
       lineas: lineasBorrador
     });
   };
@@ -1866,104 +1866,6 @@ export function NuevoPedidoView({
               className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70"
             />
           </div>
-        </div>
-
-        <div className="pt-3 border-t border-zinc-200/70 dark:border-[#26262B] space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">Estado de pago inicial</span>
-            {!esAdmin && (
-              <span className="text-[11px] text-zinc-400 dark:text-zinc-500 inline-flex items-center gap-1">
-                <Lock className="w-3 h-3" strokeWidth={1.5} /> Solo Administración confirma pagos
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            {(['Sin pagar', 'Transferencia / Efectivo', 'Cheque'] as const).map((tipo) => {
-              const bloqueado = !esAdmin && tipo !== 'Sin pagar';
-              const activo = form.pagoTipo === tipo;
-              return (
-                <button
-                  key={tipo}
-                  type="button"
-                  disabled={bloqueado}
-                  onClick={() => setForm((prev) => ({ ...prev, pagoTipo: tipo }))}
-                  className={`px-3 py-2 rounded-xl text-xs font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                    activo
-                      ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50 dark:bg-[#1B1B1F] dark:text-zinc-300 dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
-                  }`}
-                >
-                  {tipo === 'Transferencia / Efectivo' ? 'Pagado / Seña' : tipo}
-                </button>
-              );
-            })}
-          </div>
-
-          {esAdmin && form.pagoTipo === 'Transferencia / Efectivo' && (
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">
-                  Monto acreditado (vacío = total facturado)
-                </label>
-                <input
-                  type="text"
-                  value={form.montoAbonadoInput}
-                  onChange={(e) => setForm((prev) => ({ ...prev, montoAbonadoInput: e.target.value }))}
-                  placeholder={totalesBorrador.totalFacturado > 0 ? String(totalesBorrador.totalFacturado) : 'Total'}
-                  className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500 tabular-nums"
-                />
-              </div>
-              {form.cheques.length > 0 && (
-                <ChequesEditor
-                  mode="borrador"
-                  totalFacturado={totalesBorrador.totalFacturado}
-                  montoAbonadoDirecto={
-                    form.montoAbonadoInput.trim()
-                      ? Math.max(0, parsearMontoArgentino(form.montoAbonadoInput.trim()))
-                      : totalesBorrador.totalFacturado
-                  }
-                  cheques={form.cheques}
-                  onChangeCheques={(next) => setForm((prev) => ({ ...prev, cheques: next }))}
-                />
-              )}
-            </div>
-          )}
-
-          {esAdmin && form.pagoTipo === 'Cheque' && (
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">
-                  Seña / Transferencia o Efectivo previa (opcional)
-                </label>
-                <input
-                  type="text"
-                  value={form.montoAbonadoInput}
-                  onChange={(e) => setForm((prev) => ({ ...prev, montoAbonadoInput: e.target.value }))}
-                  placeholder="0 (dejá vacío si el 100% va en cheques)"
-                  className="w-full px-3.5 py-2 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl placeholder:text-zinc-400 dark:placeholder:text-zinc-500 tabular-nums"
-                />
-              </div>
-
-              <ChequesEditor
-                mode="borrador"
-                totalFacturado={totalesBorrador.totalFacturado}
-                montoAbonadoDirecto={
-                  form.montoAbonadoInput.trim()
-                    ? Math.max(0, parsearMontoArgentino(form.montoAbonadoInput.trim()))
-                    : 0
-                }
-                cheques={form.cheques}
-                onChangeCheques={(next) => setForm((prev) => ({ ...prev, cheques: next }))}
-              />
-
-              {form.cheques.length === 0 && (
-                <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
-                  Cargá 1 o más cheques arriba; si dejás la lista vacía se registra automáticamente 1 cheque a +30 días por el saldo.
-                </p>
-              )}
-            </div>
-          )}
         </div>
       </section>
 
@@ -3005,7 +2907,7 @@ export function NuevoPedidoView({
             <>
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                  3. Resumen y liquidación ({lineasBorrador.length}{' '}
+                  Resumen de artículos y totales ({lineasBorrador.length}{' '}
                   {lineasBorrador.length === 1 ? 'ítem' : 'ítems'} · {totalesBorrador.totalUnidades} u.)
                 </h2>
               </div>
@@ -3170,6 +3072,17 @@ export function NuevoPedidoView({
                   <span>{formatARS(totalesBorrador.totalFacturado)}</span>
                 </div>
               </div>
+
+              {esAdmin && (
+                <CobroInicialSection
+                  totalFacturado={totalesBorrador.totalFacturado}
+                  pagos={form.pagosIniciales ?? []}
+                  onChangePagos={(next) => setForm((prev) => ({ ...prev, pagosIniciales: next }))}
+                  cheques={form.cheques}
+                  onChangeCheques={(next) => setForm((prev) => ({ ...prev, cheques: next }))}
+                  onNotify={onNotify}
+                />
+              )}
             </>
           )}
 
@@ -3225,6 +3138,280 @@ export function NuevoPedidoView({
           archivo={archivoReferencia}
           onCerrar={() => setArchivoReferencia(null)}
         />
+      )}
+    </div>
+  );
+}
+
+const MEDIOS_COBRO_INICIAL: ReadonlyArray<MedioPagoLedger> = [
+  'TRANSFERENCIA',
+  'EFECTIVO',
+  'QR_MODO',
+  'TARJETA',
+  'RETENCION_NC'
+];
+
+function CobroInicialSection({
+  totalFacturado,
+  pagos,
+  onChangePagos,
+  cheques,
+  onChangeCheques,
+  onNotify
+}: {
+  totalFacturado: number;
+  pagos: PagoPedidoInput[];
+  onChangePagos: (next: PagoPedidoInput[]) => void;
+  cheques: ChequeInput[];
+  onChangeCheques: (next: ChequeInput[]) => void;
+  onNotify: (texto: string, tone?: ToneStatus) => void;
+}): React.JSX.Element {
+  const [abierto, setAbierto] = useState<boolean>(false);
+  const [montoStr, setMontoStr] = useState<string>('');
+  const [fechaPago, setFechaPago] = useState<string>(() => getTodayISO());
+  const [medio, setMedio] = useState<MedioPagoLedger>('TRANSFERENCIA');
+  const [cuentaDestino, setCuentaDestino] = useState<CuentaDestinoPago>('Santander');
+  const [referencia, setReferencia] = useState<string>('');
+
+  const directoTotalCents = pagos.reduce((acc, pg) => acc + toCents(pg.monto), 0);
+  const chequesTotalCents = cheques.reduce((acc, ch) => acc + toCents(ch.monto), 0);
+  const totalCents = toCents(totalFacturado);
+  const restanteCents = Math.max(0, totalCents - directoTotalCents - chequesTotalCents);
+  const restante = fromCents(restanteCents);
+  const directoTotal = fromCents(directoTotalCents);
+
+  const handleMedio = (m: MedioPagoLedger): void => {
+    setMedio(m);
+    setCuentaDestino(m === 'EFECTIVO' ? 'Caja Belgrano' : 'Santander');
+  };
+
+  const handleAgregarPago = (): void => {
+    const montoVal = fromCents(toCents(parseFloat(montoStr.replace(',', '.')) || 0));
+    if (!Number.isFinite(montoVal) || montoVal <= 0) {
+      onNotify('Ingresá un monto mayor a $0 para agregar el cobro.', 'amber');
+      return;
+    }
+    if (toCents(montoVal) > restanteCents) {
+      onNotify(`El cobro supera el saldo libre restante (${formatARS(restante)}).`, 'red');
+      return;
+    }
+    const clientRequestId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `init-${Date.now()}-${Math.random()}`;
+    onChangePagos([
+      ...pagos,
+      {
+        clientRequestId,
+        fechaPago: fechaPago || getTodayISO(),
+        monto: montoVal,
+        medio,
+        cuentaDestino,
+        referencia: referencia.trim()
+      }
+    ]);
+    setMontoStr('');
+    setReferencia('');
+  };
+
+  return (
+    <div className="pt-3 border-t border-zinc-200/70 dark:border-[#26262B] space-y-3 text-xs">
+      <button
+        type="button"
+        onClick={() => setAbierto((v) => !v)}
+        className="w-full flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 dark:border-[#2E2E35] bg-[#FAFAFA] dark:bg-[#1B1B1F] px-3.5 py-2.5 text-left hover:bg-zinc-100/70 dark:hover:bg-[#222228] transition-colors"
+      >
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="font-semibold text-[#111111] dark:text-[#F4F4F5] uppercase tracking-wider text-[11px]">
+            3. Cobro inicial (Opcional)
+          </span>
+          {(pagos.length > 0 || cheques.length > 0) && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 tabular-nums">
+              {pagos.length > 0 ? `${pagos.length} cobro(s) ` : ''}
+              {cheques.length > 0 ? `${cheques.length} cheque(s)` : ''}
+            </span>
+          )}
+        </div>
+        {abierto ? (
+          <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" strokeWidth={1.75} />
+        ) : (
+          <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" strokeWidth={1.75} />
+        )}
+      </button>
+
+      {abierto && (
+        <div className="rounded-2xl border border-zinc-200/80 dark:border-[#26262B] bg-[#FAFAFA]/70 dark:bg-[#18181D] p-4 space-y-4">
+          <div className="grid grid-cols-3 gap-2 tabular-nums">
+            <div>
+              <div className="text-[10px] text-zinc-500 dark:text-zinc-400 uppercase">Total</div>
+              <div className="font-semibold text-[#111111] dark:text-[#F4F4F5]">
+                {formatARS(totalFacturado)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-zinc-500 dark:text-zinc-400 uppercase">Cobros + Ch.</div>
+              <div className="font-semibold text-emerald-700 dark:text-emerald-400">
+                {formatARS(fromCents(directoTotalCents + chequesTotalCents))}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-[10px] text-zinc-500 dark:text-zinc-400 uppercase">Resta</div>
+              <div className="font-semibold text-[#111111] dark:text-[#F4F4F5]">
+                {formatARS(restante)}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-zinc-200/70 dark:border-[#26262B]">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                Transferencias, efectivo u otros medios
+              </span>
+              {restante > 0.005 && (
+                <button
+                  type="button"
+                  onClick={() => setMontoStr(String(restante))}
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 tabular-nums"
+                >
+                  Cubrir saldo ({formatARSCompacto(restante)})
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  Monto ($)
+                </label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={montoStr}
+                  onWheel={(e) => e.currentTarget.blur()}
+                  onChange={(e) => setMontoStr(e.target.value)}
+                  placeholder={restante > 0 ? String(restante) : '0.00'}
+                  className="w-full px-3 py-2 bg-white dark:bg-[#141417] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  Fecha
+                </label>
+                <input
+                  type="date"
+                  value={fechaPago}
+                  onChange={(e) => setFechaPago(e.target.value)}
+                  className="w-full px-3 py-2 bg-white dark:bg-[#141417] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  Referencia (opc.)
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={referencia}
+                  onChange={(e) => setReferencia(e.target.value)}
+                  placeholder="Nro. op."
+                  className="w-full px-3 py-2 bg-white dark:bg-[#141417] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {MEDIOS_COBRO_INICIAL.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => handleMedio(m)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                    medio === m
+                      ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
+                      : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50 dark:bg-[#141417] dark:text-zinc-300 dark:border-[#2E2E35]'
+                  }`}
+                >
+                  {MEDIOS_PAGO_LEDGER_LABELS[m]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {CUENTAS_DESTINO_PAGO.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCuentaDestino(c)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                      cuentaDestino === c
+                        ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
+                        : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50 dark:bg-[#141417] dark:text-zinc-300 dark:border-[#2E2E35]'
+                    }`}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={handleAgregarPago}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+              >
+                <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                Agregar cobro
+              </button>
+            </div>
+
+            {pagos.length > 0 && (
+              <div className="divide-y divide-zinc-200/70 dark:divide-[#26262B] rounded-xl border border-zinc-200/80 dark:border-[#2E2E35] bg-white dark:bg-[#141417]">
+                {pagos.map((pg, idx) => (
+                  <div
+                    key={pg.clientRequestId ?? idx}
+                    className="px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#111111] dark:text-[#F4F4F5]">
+                        {MEDIOS_PAGO_LEDGER_LABELS[pg.medio]} · {pg.cuentaDestino}
+                      </div>
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {formatShortDate(pg.fechaPago)}
+                        {pg.referencia ? ` · Ref: ${pg.referencia}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                        {formatARS(pg.monto)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onChangePagos(pagos.filter((_, i) => i !== idx))}
+                        aria-label="Quitar cobro inicial"
+                        className="p-1 text-zinc-400 hover:text-red-600 dark:hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2 border-t border-zinc-200/70 dark:border-[#26262B] space-y-2">
+            <span className="block font-medium text-zinc-700 dark:text-zinc-300">
+              Cheques en cartera (combinable)
+            </span>
+            <ChequesEditor
+              mode="borrador"
+              totalFacturado={totalFacturado}
+              montoAbonadoDirecto={directoTotal}
+              cheques={cheques}
+              onChangeCheques={onChangeCheques}
+            />
+          </div>
+        </div>
       )}
     </div>
   );

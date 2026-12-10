@@ -13,6 +13,7 @@ import {
   pedidoCheques,
   pedidoHistorial,
   pedidoLineas,
+  pedidoPagos,
   pedidos,
   productosCustom,
   stockReservas,
@@ -27,6 +28,7 @@ import {
   fromCents,
   getTodayISO,
   ordenarChequesPedido,
+  ordenarPagosPedido,
   recalcularPedido,
   round2,
   sortLineasDeterministico,
@@ -39,12 +41,17 @@ import {
   type CambioArticuloAjuste,
   type ChequeInput,
   type ChequePedido,
+  type CuentaDestinoPago,
   type DesgloseVariante,
   type EstadoArmado,
   type EstadoEnvio,
   type HistorialEvento,
   type LineaPedido,
   type MedioPago,
+  type MedioPagoLedger,
+  type OrigenCargaPago,
+  type PagoPedido,
+  type PagoPedidoInput,
   type Pedido,
   type PedidoAsignacion,
   type PedidoBase,
@@ -76,7 +83,21 @@ export interface CrearPedidoInput {
   fechaAcreditacionCheque: string;
   detalleCheque: string;
   cheques?: ChequeInput[];
+  pagosIniciales?: PagoPedidoInput[];
   lineas: LineaPedido[];
+}
+
+export interface RegistrarPagoPedidoInput {
+  pedidoId: string;
+  expectedVersion: number;
+  pago: PagoPedidoInput;
+}
+
+export interface AnularPagoPedidoInput {
+  pedidoId: string;
+  pagoId: string;
+  expectedVersion: number;
+  motivo: string;
 }
 
 export interface PatchPedidoInput {
@@ -447,6 +468,7 @@ export const sanitizePedidoForRole = (pedido: Pedido, rol: RolUsuario, viewerUse
     fechaAcreditacionCheque: '',
     detalleCheque: '',
     cheques: [],
+    pagos: [],
     saldoPendiente: 0,
     deudaSinRespaldo: 0,
     estadoPago: 'Falta pago',
@@ -507,7 +529,8 @@ export const mapDbRowsToPedidos = (
     usuarioNombre: string | null;
     usuarioRol: RolUsuario | null;
   }>,
-  chequesRows: Array<typeof pedidoCheques.$inferSelect> = []
+  chequesRows: Array<typeof pedidoCheques.$inferSelect> = [],
+  pagosRows: Array<typeof pedidoPagos.$inferSelect> = []
 ): Pedido[] => {
   const lineasByPedido = new Map<string, LineaPedido[]>();
   for (const lr of lineasRows) {
@@ -598,10 +621,38 @@ export const mapDbRowsToPedidos = (
     chequesByPedido.set(cr.pedidoId, arr);
   }
 
+  const pagosByPedido = new Map<string, PagoPedido[]>();
+  for (const pgr of pagosRows) {
+    const arr = pagosByPedido.get(pgr.pedidoId) ?? [];
+    arr.push({
+      id: pgr.id,
+      ...(pgr.clientRequestId ? { clientRequestId: pgr.clientRequestId } : {}),
+      fechaPago: pgr.fechaPago,
+      monto: fromNumericString(pgr.monto),
+      medio: pgr.medio,
+      cuentaDestino: pgr.cuentaDestino,
+      referencia: pgr.referencia,
+      observaciones: pgr.observaciones,
+      estado: pgr.estado,
+      motivoAnulacion: pgr.motivoAnulacion,
+      ...(pgr.anuladoAt ? { anuladoAt: pgr.anuladoAt.toISOString() } : {}),
+      ...(pgr.anuladoPor ? { anuladoPor: pgr.anuladoPor } : {}),
+      origenCarga: pgr.origenCarga,
+      pagoOnlineId: pgr.pagoOnlineId ?? null,
+      tieneComprobante: Boolean(pgr.comprobanteStorageKey),
+      comprobanteMimeType: pgr.comprobanteMimeType ?? null,
+      ...(pgr.comprobanteNombreArchivo ? { comprobanteNombreArchivo: pgr.comprobanteNombreArchivo } : {}),
+      creadoPorNombre: pgr.creadoPorNombre,
+      createdAt: pgr.createdAt.toISOString()
+    });
+    pagosByPedido.set(pgr.pedidoId, arr);
+  }
+
   const result = pedidoRows.map((pr) => {
     const override =
       pr.totalFacturadoOverride !== null ? fromNumericString(pr.totalFacturadoOverride) : undefined;
     const pedCheques = chequesByPedido.get(pr.id);
+    const pedPagos = pagosByPedido.get(pr.id);
     const legacyChequeAmt = fromNumericString(pr.montoCheque);
     const useLegacyNoRows = (!pedCheques || pedCheques.length === 0) && legacyChequeAmt > 0;
     const rawAbonado = fromNumericString(pr.montoAbonado);
@@ -610,6 +661,12 @@ export const mapDbRowsToPedidos = (
       rawDirecto === 0 && rawAbonado > 0 && (!pedCheques || pedCheques.length === 0)
         ? rawAbonado
         : rawDirecto;
+    const incluirPagos =
+      pedPagos && pedPagos.length > 0
+        ? { pagos: ordenarPagosPedido(pedPagos) }
+        : directoFallback === 0
+          ? { pagos: [] as PagoPedido[] }
+          : {};
 
     const base: PedidoBase = {
       id: pr.id,
@@ -632,6 +689,7 @@ export const mapDbRowsToPedidos = (
       fechaAcreditacionCheque: pr.fechaAcreditacionCheque ?? '',
       detalleCheque: pr.detalleCheque,
       ...(useLegacyNoRows ? {} : { cheques: pedCheques ?? [] }),
+      ...incluirPagos,
       estadoArmado: pr.estadoArmado,
       estadoEnvio: pr.estadoEnvio,
       transporte: pr.transporte,
@@ -677,11 +735,12 @@ const fetchRelacionesPedidos = async (dbOrTx: DbQueryExecutor, ids: ReadonlyArra
         usuarioNombre: string | null;
         usuarioRol: RolUsuario | null;
       }>,
-      chequesRows: [] as Array<typeof pedidoCheques.$inferSelect>
+      chequesRows: [] as Array<typeof pedidoCheques.$inferSelect>,
+      pagosRows: [] as Array<typeof pedidoPagos.$inferSelect>
     };
   }
   const idArr = [...ids];
-  const [lineasRows, historialRows, asignacionesRows, chequesRows] = await Promise.all([
+  const [lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows] = await Promise.all([
     dbOrTx
       .select()
       .from(pedidoLineas)
@@ -709,9 +768,14 @@ const fetchRelacionesPedidos = async (dbOrTx: DbQueryExecutor, ids: ReadonlyArra
         asc(pedidoCheques.estado),
         asc(pedidoCheques.fechaAcreditacion),
         asc(pedidoCheques.createdAt)
-      )
+      ),
+    dbOrTx
+      .select()
+      .from(pedidoPagos)
+      .where(inArray(pedidoPagos.pedidoId, idArr))
+      .orderBy(desc(pedidoPagos.fechaPago), desc(pedidoPagos.createdAt))
   ]);
-  return { lineasRows, historialRows, asignacionesRows, chequesRows };
+  return { lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows };
 };
 
 const attachLocalAsignaciones = (
@@ -742,10 +806,12 @@ const attachLocalAsignaciones = (
                   )
                 : 0)
           );
+    const tienePagosArr = Array.isArray(p.pagos);
     return recalcularPedido({
       ...p,
       montoAbonadoDirecto: directo,
       ...(useLegacyNoRows ? {} : { cheques: p.cheques ?? [] }),
+      ...(tienePagosArr ? { pagos: ordenarPagosPedido(p.pagos!) } : directo === 0 ? { pagos: [] } : {}),
       asignaciones: byPedido.get(p.id) ?? []
     });
   });
@@ -776,9 +842,16 @@ export const listarPedidosDal = async (): Promise<Pedido[]> => {
   if (pedidoRows.length === 0) return [];
   const ids = pedidoRows.map((p) => p.id);
 
-  const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(db, ids);
+  const { lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows } = await fetchRelacionesPedidos(db, ids);
 
-  const mapped = mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows, chequesRows);
+  const mapped = mapDbRowsToPedidos(
+    pedidoRows,
+    lineasRows,
+    historialRows,
+    asignacionesRows,
+    chequesRows,
+    pagosRows
+  );
   return mapped
     .filter((p) => isPedidoVisibleForSession(p, session))
     .map((p) => sanitizePedidoForRole(p, session.rol, session.userId));
@@ -806,9 +879,16 @@ export const obtenerPedidoPorIdDal = async (id: string): Promise<Pedido | null> 
     .limit(1);
 
   if (pedidoRows.length === 0) return null;
-  const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(db, [id]);
+  const { lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows } = await fetchRelacionesPedidos(db, [id]);
 
-  const ped = mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows, chequesRows)[0];
+  const ped = mapDbRowsToPedidos(
+    pedidoRows,
+    lineasRows,
+    historialRows,
+    asignacionesRows,
+    chequesRows,
+    pagosRows
+  )[0];
   if (!ped) return null;
   if (!isPedidoVisibleForSession(ped, session)) {
     throw new AuthError('No tenés acceso a este pedido.', 403);
@@ -843,9 +923,9 @@ export const obtenerPedidosPorIdsDal = async (ids: ReadonlyArray<string>): Promi
   if (pedidoRows.length === 0) return [];
 
   const foundIds = pedidoRows.map((p) => p.id);
-  const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(db, foundIds);
+  const { lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows } = await fetchRelacionesPedidos(db, foundIds);
 
-  return mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows, chequesRows)
+  return mapDbRowsToPedidos(pedidoRows, lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows)
     .filter((p) => isPedidoVisibleForSession(p, session))
     .map((p) => sanitizePedidoForRole(p, session.rol, session.userId));
 };
@@ -867,15 +947,17 @@ export const getSyncStatusDal = async (): Promise<SyncStatusResult> => {
     );
     const maxCat = store.productosCustom.reduce((acc, c) => Math.max(acc, c.updatedAt), 0);
     const maxGuia = store.guiasExpreso.reduce((acc, g) => Math.max(acc, g.updatedAt), 0);
+    const maxPago = store.comprobantesPagos.reduce((acc, c) => Math.max(acc, c.updatedAt), 0);
     const asigCount = visibles.reduce((acc, p) => acc + p.asignaciones.length, 0);
     const chequesCount = visibles.reduce((acc, p) => acc + (p.cheques?.length ?? 0), 0);
-    const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat, maxGuia);
-    const fingerprint = `${visibles.length}:${asigCount}:${chequesCount}:${store.productosCustom.length}:${store.guiasExpreso.length}:${maxUpdatedAt}`;
+    const pagosCount = visibles.reduce((acc, p) => acc + (p.pagos?.length ?? 0), 0);
+    const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat, maxGuia, maxPago);
+    const fingerprint = `${visibles.length}:${asigCount}:${chequesCount}:${pagosCount}:${store.productosCustom.length}:${store.guiasExpreso.length}:${maxUpdatedAt}`;
     return { maxUpdatedAt, activeCount: visibles.length, fingerprint };
   }
 
   const db = getDb();
-  const [pedRows, asigRows, catRows, chequeRows, guiaRows] = await Promise.all([
+  const [pedRows, asigRows, catRows, chequeRows, guiaRows, pagoRows] = await Promise.all([
     db
       .select({
         maxUpdated: sql<Date | null>`max(${pedidos.updatedAt})`,
@@ -914,7 +996,13 @@ export const getSyncStatusDal = async (): Promise<SyncStatusResult> => {
         maxUpdated: sql<Date | null>`max(${guiasExpreso.updatedAt})`,
         count: sql<number>`count(*)::int`
       })
-      .from(guiasExpreso)
+      .from(guiasExpreso),
+    db
+      .select({
+        maxUpdated: sql<Date | null>`max(${pedidoPagos.updatedAt})`,
+        count: sql<number>`count(*)::int`
+      })
+      .from(pedidoPagos)
   ]);
 
   const maxPed = pedRows[0]?.maxUpdated ? new Date(pedRows[0].maxUpdated).getTime() : 0;
@@ -922,16 +1010,18 @@ export const getSyncStatusDal = async (): Promise<SyncStatusResult> => {
   const maxCat = catRows[0]?.maxUpdated ? new Date(catRows[0].maxUpdated).getTime() : 0;
   const maxChq = chequeRows[0]?.maxUpdated ? new Date(chequeRows[0].maxUpdated).getTime() : 0;
   const maxGuia = guiaRows[0]?.maxUpdated ? new Date(guiaRows[0].maxUpdated).getTime() : 0;
-  const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat, maxChq, maxGuia);
+  const maxPg = pagoRows[0]?.maxUpdated ? new Date(pagoRows[0].maxUpdated).getTime() : 0;
+  const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat, maxChq, maxGuia, maxPg);
   const pCount = pedRows[0]?.count ?? 0;
   const aCount = asigRows[0]?.count ?? 0;
   const cCount = catRows[0]?.count ?? 0;
   const qCount = chequeRows[0]?.count ?? 0;
   const gCount = guiaRows[0]?.count ?? 0;
+  const pgCount = pagoRows[0]?.count ?? 0;
   return {
     maxUpdatedAt,
     activeCount: pCount,
-    fingerprint: `${pCount}:${aCount}:${qCount}:${cCount}:${gCount}:${maxUpdatedAt}`
+    fingerprint: `${pCount}:${aCount}:${qCount}:${pgCount}:${cCount}:${gCount}:${maxUpdatedAt}`
   };
 };
 
@@ -1014,6 +1104,88 @@ const toChequeDbInsertRow = (pedidoId: string, c: ChequePedido) => ({
   observaciones: c.observaciones
 });
 
+const MEDIOS_LEDGER_VALIDOS = new Set<MedioPagoLedger>([
+  'TRANSFERENCIA',
+  'EFECTIVO',
+  'QR_MODO',
+  'TARJETA',
+  'RETENCION_NC'
+]);
+
+const CUENTAS_DESTINO_VALIDAS = new Set<CuentaDestinoPago>([
+  'Santander',
+  'Supervielle',
+  'Caja Belgrano',
+  'Otra'
+]);
+
+const normalizarPagoInput = (
+  input: PagoPedidoInput,
+  hoy: string,
+  nowMs: number,
+  creadoPorNombre: string,
+  origenCarga: OrigenCargaPago = 'ERP',
+  pagoOnlineId: string | null = null
+): PagoPedido => {
+  const monto = fromCents(toCents(input.monto));
+  if (!Number.isFinite(monto) || monto <= 0) {
+    throw new Error('El monto del cobro debe ser mayor a $0.');
+  }
+  const medio: MedioPagoLedger = MEDIOS_LEDGER_VALIDOS.has(input.medio)
+    ? input.medio
+    : 'TRANSFERENCIA';
+  const cuentaDefault: CuentaDestinoPago = medio === 'EFECTIVO' ? 'Caja Belgrano' : 'Santander';
+  const cuentaDestino: CuentaDestinoPago = CUENTAS_DESTINO_VALIDAS.has(input.cuentaDestino)
+    ? input.cuentaDestino
+    : cuentaDefault;
+  const fechaPago = /^\d{4}-\d{2}-\d{2}$/.test((input.fechaPago ?? '').trim())
+    ? input.fechaPago.trim()
+    : hoy;
+  const clientRequestId = (input.clientRequestId ?? '').trim() || randomUUID();
+
+  return {
+    id: randomUUID(),
+    clientRequestId,
+    pagoOnlineId,
+    fechaPago,
+    monto,
+    medio,
+    cuentaDestino,
+    referencia: (input.referencia ?? '').trim().slice(0, 120),
+    observaciones: (input.observaciones ?? '').trim().slice(0, 300),
+    estado: 'ACREDITADO',
+    motivoAnulacion: '',
+    origenCarga,
+    creadoPorNombre,
+    tieneComprobante: false,
+    createdAt: new Date(nowMs).toISOString()
+  };
+};
+
+const toPagoDbInsertRow = (
+  p: PagoPedido,
+  pedidoId: string,
+  creadoPorId: string | null = null
+) => ({
+  id: p.id,
+  pedidoId,
+  clientRequestId: p.clientRequestId ?? null,
+  pagoOnlineId: p.pagoOnlineId ?? null,
+  fechaPago: p.fechaPago,
+  monto: toNumericString(p.monto),
+  medio: p.medio,
+  cuentaDestino: p.cuentaDestino,
+  referencia: p.referencia,
+  observaciones: p.observaciones,
+  estado: p.estado,
+  origenCarga: p.origenCarga,
+  motivoAnulacion: p.motivoAnulacion,
+  anuladoAt: p.anuladoAt ? new Date(p.anuladoAt) : null,
+  anuladoPor: p.anuladoPor ?? '',
+  creadoPorId,
+  creadoPorNombre: p.creadoPorNombre
+});
+
 export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> => {
   const session = await requireSession();
   if (isDepositoRole(session.rol)) {
@@ -1028,6 +1200,7 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
       (input.montoAbonadoDirecto ?? 0) > 0 ||
       input.montoCheque > 0 ||
       (input.cheques && input.cheques.length > 0) ||
+      (input.pagosIniciales && input.pagosIniciales.length > 0) ||
       input.descuentoPorc > 0
     ) {
       throw new AuthError('Solo Administración puede registrar pagos, cheques o descuentos.', 403);
@@ -1066,11 +1239,55 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
           ]
         : [];
 
-  const directoInicial = esAdmin
+  const directoLegacyInicial = esAdmin
     ? fromCents(Math.max(0, toCents(input.montoAbonadoDirecto ?? input.montoAbonado)))
     : 0;
 
-  const baseComun = (id: string, numeroPedido: string): PedidoBase => ({
+  const construirPagosIniciales = (): PagoPedido[] => {
+    if (!esAdmin) return [];
+    if (input.pagosIniciales && input.pagosIniciales.length > 0) {
+      const seenReqIds = new Set<string>();
+      return ordenarPagosPedido(
+        input.pagosIniciales
+          .filter((item) => toCents(item.monto) > 0)
+          .map((item) => {
+            const norm = normalizarPagoInput(item, hoy, ahora, session.nombre, 'ERP');
+            if (norm.clientRequestId && seenReqIds.has(norm.clientRequestId)) {
+              throw new Error('Pagos iniciales duplicados en la solicitud.');
+            }
+            if (norm.clientRequestId) seenReqIds.add(norm.clientRequestId);
+            return norm;
+          })
+      );
+    }
+    if (toCents(directoLegacyInicial) > 0) {
+      return [
+        normalizarPagoInput(
+          {
+            fechaPago: input.fechaPedido || hoy,
+            monto: directoLegacyInicial,
+            medio: 'TRANSFERENCIA',
+            cuentaDestino: 'Santander',
+            referencia: '',
+            observaciones: 'Cobro inicial al crear pedido'
+          },
+          hoy,
+          ahora,
+          session.nombre,
+          'ERP'
+        )
+      ];
+    }
+    return [];
+  };
+
+  const pagosPreview = construirPagosIniciales();
+  const directoInicial =
+    pagosPreview.length > 0
+      ? fromCents(pagosPreview.reduce((acc, pg) => acc + toCents(pg.monto), 0))
+      : directoLegacyInicial;
+
+  const baseComun = (id: string, numeroPedido: string, pagosForPedido: PagoPedido[]): PedidoBase => ({
     id,
     numeroPedido,
     cliente: input.cliente.trim(),
@@ -1080,7 +1297,11 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
     despachoPrevisto: input.despachoPrevisto || addDaysISO(hoy, 5),
     lineas: lineasSeguras,
     descuentoPorc: esAdmin ? input.descuentoPorc : 0,
-    medioPago: esAdmin ? input.medioPago : 'Sin pagar',
+    medioPago: esAdmin
+      ? pagosForPedido.length > 0 && input.medioPago === 'Sin pagar'
+        ? 'Transferencia / Efectivo'
+        : input.medioPago
+      : 'Sin pagar',
     montoAbonado: directoInicial,
     montoAbonadoDirecto: directoInicial,
     montoCheque: esAdmin ? input.montoCheque : 0,
@@ -1089,6 +1310,7 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
     fechaAcreditacionCheque: esAdmin && input.medioPago === 'Cheque' ? input.fechaAcreditacionCheque : '',
     detalleCheque: esAdmin && input.medioPago === 'Cheque' ? input.detalleCheque.trim() : '',
     cheques: chequesNormalizados,
+    pagos: pagosForPedido,
     estadoArmado: 'Por armar',
     estadoEnvio: 'Pendiente',
     transporte: '',
@@ -1109,15 +1331,19 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
         usuario: session.nombre,
         rol: rolLabel,
         accion:
-          chequesNormalizados.length > 0
-            ? `Creó el pedido #${numeroPedido} con ${chequesNormalizados.length} cheque${chequesNormalizados.length === 1 ? '' : 's'}`
-            : `Creó el pedido #${numeroPedido}`
+          pagosForPedido.length > 0 && chequesNormalizados.length > 0
+            ? `Creó el pedido #${numeroPedido} con ${pagosForPedido.length} cobro(s) y ${chequesNormalizados.length} cheque(s)`
+            : pagosForPedido.length > 0
+              ? `Creó el pedido #${numeroPedido} con ${pagosForPedido.length} cobro${pagosForPedido.length === 1 ? '' : 's'} (${formatARS(directoInicial)})`
+              : chequesNormalizados.length > 0
+                ? `Creó el pedido #${numeroPedido} con ${chequesNormalizados.length} cheque${chequesNormalizados.length === 1 ? '' : 's'}`
+                : `Creó el pedido #${numeroPedido}`
       }
     ]
   });
 
   if (esAdmin && chequesNormalizados.length > 0) {
-    const preview = recalcularPedido(baseComun('preview', '0000'));
+    const preview = recalcularPedido(baseComun('preview', '0000', pagosPreview));
     assertSinExcesoCheques(
       toCents(directoInicial),
       chequesNormalizados,
@@ -1136,7 +1362,9 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
     const numeroPedido = String(nextSeq).padStart(4, '0');
     store.nextNumeroSeq = nextSeq;
 
-    const nuevo = recalcularPedido(baseComun(randomUUID(), numeroPedido));
+    const nuevoId = randomUUID();
+    const pagosLocal = construirPagosIniciales();
+    const nuevo = recalcularPedido(baseComun(nuevoId, numeroPedido, pagosLocal));
     store.pedidos.unshift(nuevo);
     writeLocalStore(store);
     return nuevo;
@@ -1148,7 +1376,9 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
     const rawNum = Number((seqRes[0] as { num?: string | number } | undefined)?.num ?? 1);
     const numeroPedido = String(rawNum).padStart(4, '0');
 
-    const nuevo = recalcularPedido(baseComun(randomUUID(), numeroPedido));
+    const nuevoId = randomUUID();
+    const pagosDb = construirPagosIniciales();
+    const nuevo = recalcularPedido(baseComun(nuevoId, numeroPedido, pagosDb));
 
     await tx.insert(pedidos).values({
       id: nuevo.id,
@@ -1193,6 +1423,12 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
         .values(nuevo.cheques.map((c) => toChequeDbInsertRow(nuevo.id, c)));
     }
 
+    if (nuevo.pagos && nuevo.pagos.length > 0) {
+      await tx
+        .insert(pedidoPagos)
+        .values(nuevo.pagos.map((pg) => toPagoDbInsertRow(pg, nuevo.id, session.userId)));
+    }
+
     await tx.insert(pedidoLineas).values(
       nuevo.lineas.map((l, idx) => ({
         pedidoId: nuevo.id,
@@ -1217,9 +1453,13 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
       usuarioNombre: session.nombre,
       rol: rolLabel,
       accion:
-        chequesNormalizados.length > 0
-          ? `Creó el pedido #${numeroPedido} con ${chequesNormalizados.length} cheque${chequesNormalizados.length === 1 ? '' : 's'}`
-          : `Creó el pedido #${numeroPedido}`
+        nuevo.pagos && nuevo.pagos.length > 0 && chequesNormalizados.length > 0
+          ? `Creó el pedido #${numeroPedido} con ${nuevo.pagos.length} cobro(s) y ${chequesNormalizados.length} cheque(s)`
+          : nuevo.pagos && nuevo.pagos.length > 0
+            ? `Creó el pedido #${numeroPedido} con ${nuevo.pagos.length} cobro${nuevo.pagos.length === 1 ? '' : 's'} (${formatARS(directoInicial)})`
+            : chequesNormalizados.length > 0
+              ? `Creó el pedido #${numeroPedido} con ${chequesNormalizados.length} cheque${chequesNormalizados.length === 1 ? '' : 's'}`
+              : `Creó el pedido #${numeroPedido}`
     });
 
     return nuevo;
@@ -1351,6 +1591,66 @@ const applyPatchToPedido = (
     }
   }
 
+  let nextPagos = actual.pagos;
+  if (
+    Array.isArray(actual.pagos) &&
+    (patch.montoAbonadoDirecto !== undefined || patch.montoAbonado !== undefined)
+  ) {
+    const prevDirectoCents = toCents(actual.montoAbonadoDirecto ?? 0);
+    const targetDirectoCents = toCents(nextDirecto ?? 0);
+    if (targetDirectoCents > prevDirectoCents) {
+      const diff = fromCents(targetDirectoCents - prevDirectoCents);
+      nextPagos = ordenarPagosPedido([
+        ...actual.pagos,
+        normalizarPagoInput(
+          {
+            fechaPago: hoy,
+            monto: diff,
+            medio: 'TRANSFERENCIA',
+            cuentaDestino: 'Santander',
+            referencia: '',
+            observaciones: 'Registro directo vía edición de pedido'
+          },
+          hoy,
+          ahoraMs,
+          actorNombre,
+          'ERP'
+        )
+      ]);
+    } else if (targetDirectoCents < prevDirectoCents) {
+      const anulados = actual.pagos.map((pg) =>
+        pg.estado === 'ACREDITADO'
+          ? {
+              ...pg,
+              estado: 'ANULADO' as const,
+              motivoAnulacion: motivo || 'Ajustado desde edición de pedido',
+              anuladoAt: new Date(ahoraMs).toISOString(),
+              anuladoPor: actorNombre
+            }
+          : pg
+      );
+      if (targetDirectoCents > 0) {
+        anulados.push(
+          normalizarPagoInput(
+            {
+              fechaPago: hoy,
+              monto: fromCents(targetDirectoCents),
+              medio: 'TRANSFERENCIA',
+              cuentaDestino: 'Santander',
+              referencia: '',
+              observaciones: 'Ajuste directo vía edición de pedido'
+            },
+            hoy,
+            ahoraMs,
+            actorNombre,
+            'ERP'
+          )
+        );
+      }
+      nextPagos = ordenarPagosPedido(anulados);
+    }
+  }
+
   const merged: PedidoBase = {
     ...actual,
     cliente: patch.cliente !== undefined ? patch.cliente.trim() : actual.cliente,
@@ -1368,6 +1668,7 @@ const applyPatchToPedido = (
     fechaAcreditacionCheque: nextFechaAcreditacionCheque,
     detalleCheque: patch.detalleCheque !== undefined ? patch.detalleCheque : actual.detalleCheque,
     cheques: nextCheques,
+    ...(nextPagos !== undefined ? { pagos: nextPagos } : {}),
     estadoArmado: nextEstadoArmado,
     estadoEnvio: nextEstadoEnvio,
     fechaDespacho: nextFechaDespacho,
@@ -1476,12 +1777,17 @@ export const patchPedidoDal = async (
     const pr = rows[0];
     if (!pr) throw new Error('Pedido no encontrado.');
 
-    const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(
-      tx,
-      [pedidoId]
-    );
+    const { lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows } =
+      await fetchRelacionesPedidos(tx, [pedidoId]);
 
-    const actual = mapDbRowsToPedidos([pr], lineasRows, historialRows, asignacionesRows, chequesRows)[0]!;
+    const actual = mapDbRowsToPedidos(
+      [pr],
+      lineasRows,
+      historialRows,
+      asignacionesRows,
+      chequesRows,
+      pagosRows
+    )[0]!;
     if (!isPedidoVisibleForSession(actual, session)) {
       throw new AuthError('No tenés acceso a este pedido.', 403);
     }
@@ -1552,6 +1858,29 @@ export const patchPedidoDal = async (
           updatedAt: nowDate
         })
         .where(and(eq(pedidoCheques.pedidoId, pedidoId), eq(pedidoCheques.estado, 'ACREDITADO')));
+    }
+
+    if (Array.isArray(actualizado.pagos)) {
+      const prevIds = new Set((actual.pagos ?? []).map((pg) => pg.id));
+      for (const pg of actualizado.pagos) {
+        if (!prevIds.has(pg.id)) {
+          await tx.insert(pedidoPagos).values(toPagoDbInsertRow(pg, pedidoId, session.userId));
+        } else if (pg.estado === 'ANULADO') {
+          const prevPg = (actual.pagos ?? []).find((x) => x.id === pg.id);
+          if (prevPg && prevPg.estado !== 'ANULADO') {
+            await tx
+              .update(pedidoPagos)
+              .set({
+                estado: 'ANULADO',
+                motivoAnulacion: pg.motivoAnulacion ?? '',
+                anuladoAt: pg.anuladoAt ? new Date(pg.anuladoAt) : nowDate,
+                anuladoPor: pg.anuladoPor ?? session.nombre,
+                updatedAt: nowDate
+              })
+              .where(eq(pedidoPagos.id, pg.id));
+          }
+        }
+      }
     }
 
     await tx
@@ -1873,7 +2202,7 @@ export const enviarPedidosACuentasDal = async (
       .where(and(inArray(pedidos.id, pedidoIds), isNull(pedidos.deletedAt)));
 
     const foundIds = pedidoRows.map((p) => p.id);
-    const [lineasRows, chequesRows] =
+    const [lineasRows, chequesRows, pagosRows] =
       foundIds.length > 0
         ? await Promise.all([
             tx
@@ -1881,10 +2210,18 @@ export const enviarPedidosACuentasDal = async (
               .from(pedidoLineas)
               .where(inArray(pedidoLineas.pedidoId, foundIds))
               .orderBy(asc(pedidoLineas.orden), asc(pedidoLineas.idLinea)),
-            tx.select().from(pedidoCheques).where(inArray(pedidoCheques.pedidoId, foundIds))
+            tx.select().from(pedidoCheques).where(inArray(pedidoCheques.pedidoId, foundIds)),
+            tx.select().from(pedidoPagos).where(inArray(pedidoPagos.pedidoId, foundIds))
           ])
-        : [[], []];
-    const targetPedidos = mapDbRowsToPedidos(pedidoRows, lineasRows, [], [], chequesRows);
+        : [[], [], []];
+    const targetPedidos = mapDbRowsToPedidos(
+      pedidoRows,
+      lineasRows,
+      [],
+      [],
+      chequesRows,
+      pagosRows
+    );
 
     const omitidosTalle: string[] = [];
     const omitidosSinLineas: string[] = [];
@@ -2187,7 +2524,8 @@ export const reportarIncidenciaDepositoDal = async (
       relaciones.lineasRows,
       relaciones.historialRows,
       relaciones.asignacionesRows,
-      relaciones.chequesRows
+      relaciones.chequesRows,
+      relaciones.pagosRows
     )[0]!;
   });
 
@@ -2266,7 +2604,8 @@ export const resolverIncidenciaDepositoDal = async (pedidoId: string): Promise<P
       relaciones.lineasRows,
       relaciones.historialRows,
       relaciones.asignacionesRows,
-      relaciones.chequesRows
+      relaciones.chequesRows,
+      relaciones.pagosRows
     )[0]!;
   });
 };
@@ -3285,12 +3624,17 @@ export const actualizarArticulosPedidoDal = async (
     const pr = rows[0];
     if (!pr) throw new Error('Pedido no encontrado.');
 
-    const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(
-      tx,
-      [input.pedidoId]
-    );
+    const { lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows } =
+      await fetchRelacionesPedidos(tx, [input.pedidoId]);
 
-    const actual = mapDbRowsToPedidos([pr], lineasRows, historialRows, asignacionesRows, chequesRows)[0]!;
+    const actual = mapDbRowsToPedidos(
+      [pr],
+      lineasRows,
+      historialRows,
+      asignacionesRows,
+      chequesRows,
+      pagosRows
+    )[0]!;
     const { actualizado, resumenAjuste, accionesHistorial, depositoAsigIds } = ejecutarAjusteArticulosCore(
       actual,
       input,
@@ -3594,11 +3938,16 @@ const ejecutarMutacionChequesDal = async (
     const pr = rows[0];
     if (!pr) throw new Error('Pedido no encontrado.');
 
-    const { lineasRows, historialRows, asignacionesRows, chequesRows } = await fetchRelacionesPedidos(
-      tx,
-      [pedidoId]
-    );
-    const actual = mapDbRowsToPedidos([pr], lineasRows, historialRows, asignacionesRows, chequesRows)[0]!;
+    const { lineasRows, historialRows, asignacionesRows, chequesRows, pagosRows } =
+      await fetchRelacionesPedidos(tx, [pedidoId]);
+    const actual = mapDbRowsToPedidos(
+      [pr],
+      lineasRows,
+      historialRows,
+      asignacionesRows,
+      chequesRows,
+      pagosRows
+    )[0]!;
     if (actual.version !== expectedVersion) {
       throw new ConflictError();
     }
@@ -4101,4 +4450,342 @@ export const eliminarChequePedidoDal = async (input: EliminarChequeInput): Promi
       };
     }
   );
+};
+
+export const registrarPagoPedidoDal = async (
+  input: RegistrarPagoPedidoInput
+): Promise<Pedido> => {
+  const session = await requireAdmin();
+  const hoy = getTodayISO();
+  const rolLabel = rolUsuarioToLabel(session.rol);
+  const nowMs = Date.now();
+  const nuevoPago = normalizarPagoInput(
+    input.pago,
+    hoy,
+    nowMs,
+    session.nombre,
+    'ERP'
+  );
+  const montoCents = toCents(nuevoPago.monto);
+  const cleanReqId = nuevoPago.clientRequestId!;
+
+  const construirActualizadoConPago = (actual: Pedido): Pedido => {
+    const chequesAcredCents = Array.isArray(actual.cheques)
+      ? actual.cheques.reduce((acc, c) => (c.estado === 'ACREDITADO' ? acc + toCents(c.monto) : acc), 0)
+      : actual.chequeAcreditado
+        ? toCents(actual.montoCheque)
+        : 0;
+    const directoActualCents = toCents(actual.montoAbonadoDirecto ?? 0);
+    const cobradoActualCents = directoActualCents + chequesAcredCents;
+    const totalCents = toCents(actual.totalFacturado);
+
+    if (cobradoActualCents + montoCents > totalCents) {
+      throw new Error(
+        `El cobro supera el saldo pendiente del pedido (${formatARS(actual.saldoPendiente)}).`
+      );
+    }
+
+    const basePagos: PagoPedido[] = Array.isArray(actual.pagos)
+      ? [...actual.pagos]
+      : directoActualCents > 0
+        ? [
+            normalizarPagoInput(
+              {
+                fechaPago: actual.fechaPedido || hoy,
+                monto: fromCents(directoActualCents),
+                medio: 'TRANSFERENCIA',
+                cuentaDestino: 'Santander',
+                referencia: '',
+                observaciones: 'Saldo previo consolidado'
+              },
+              hoy,
+              actual.createdAt || nowMs,
+              'Migración',
+              'MIGRACION'
+            )
+          ]
+        : [];
+
+    const nextPagos = ordenarPagosPedido([nuevoPago, ...basePagos]);
+    const refPart = nuevoPago.referencia ? ` · Ref: ${nuevoPago.referencia}` : '';
+    const accion = `Registró cobro de ${formatARS(nuevoPago.monto)} (${nuevoPago.medio} · ${nuevoPago.cuentaDestino}${refPart})`;
+
+    return recalcularPedido({
+      ...actual,
+      medioPago: actual.medioPago === 'Sin pagar' ? 'Transferencia / Efectivo' : actual.medioPago,
+      pagos: nextPagos,
+      version: actual.version + 1,
+      updatedAt: nowMs,
+      historial: [
+        {
+          fechaHora: formatNowDateTime(),
+          usuario: session.nombre,
+          rol: rolLabel,
+          accion
+        },
+        ...actual.historial
+      ]
+    });
+  };
+
+  if (isLocalFallbackMode()) {
+    const store = readLocalStore();
+    const idx = store.pedidos.findIndex((p) => p.id === input.pedidoId && !p.deletedAt);
+    if (idx === -1) throw new Error('Pedido no encontrado.');
+    const actualWithAsig = attachLocalAsignaciones([store.pedidos[idx]!], store.pedidoAsignaciones)[0]!;
+
+    const yaRegistrado = (actualWithAsig.pagos ?? []).find(
+      (pg) => pg.clientRequestId && pg.clientRequestId === cleanReqId
+    );
+    if (yaRegistrado) {
+      return sanitizePedidoForRole(actualWithAsig, session.rol, session.userId);
+    }
+
+    if (actualWithAsig.version !== input.expectedVersion) {
+      throw new ConflictError();
+    }
+
+    const actualizado = construirActualizadoConPago(actualWithAsig);
+    const finalAsig = store.pedidoAsignaciones.filter((a) => a.pedidoId === input.pedidoId);
+    store.pedidos[idx] = { ...actualizado, asignaciones: finalAsig };
+    writeLocalStore(store);
+    return sanitizePedidoForRole({ ...actualizado, asignaciones: finalAsig }, session.rol, session.userId);
+  }
+
+  const db = getDb();
+  const res = await db.transaction(async (tx) => {
+    const existentes = await tx
+      .select()
+      .from(pedidoPagos)
+      .where(eq(pedidoPagos.clientRequestId, cleanReqId))
+      .limit(1);
+    const dupRow = existentes[0];
+    if (dupRow) {
+      if (dupRow.pedidoId !== input.pedidoId) {
+        throw new Error('Identificador de cobro duplicado en otro pedido.');
+      }
+      const pedExist = await tx
+        .select()
+        .from(pedidos)
+        .where(and(eq(pedidos.id, input.pedidoId), isNull(pedidos.deletedAt)))
+        .limit(1);
+      if (!pedExist[0]) throw new Error('Pedido no encontrado.');
+      const rel = await fetchRelacionesPedidos(tx, [input.pedidoId]);
+      return mapDbRowsToPedidos(
+        pedExist,
+        rel.lineasRows,
+        rel.historialRows,
+        rel.asignacionesRows,
+        rel.chequesRows,
+        rel.pagosRows
+      )[0]!;
+    }
+
+    const rows = await tx
+      .select()
+      .from(pedidos)
+      .where(and(eq(pedidos.id, input.pedidoId), isNull(pedidos.deletedAt)))
+      .for('update')
+      .limit(1);
+    const pr = rows[0];
+    if (!pr) throw new Error('Pedido no encontrado.');
+
+    const rel = await fetchRelacionesPedidos(tx, [input.pedidoId]);
+    const actual = mapDbRowsToPedidos(
+      [pr],
+      rel.lineasRows,
+      rel.historialRows,
+      rel.asignacionesRows,
+      rel.chequesRows,
+      rel.pagosRows
+    )[0]!;
+
+    if (actual.version !== input.expectedVersion) {
+      throw new ConflictError();
+    }
+
+    const actualizado = construirActualizadoConPago(actual);
+    const nowDate = new Date(nowMs);
+
+    await tx.insert(pedidoPagos).values(toPagoDbInsertRow(nuevoPago, input.pedidoId, session.userId));
+
+    const updatedRows = await tx
+      .update(pedidos)
+      .set({
+        medioPago: actualizado.medioPago,
+        montoAbonado: toNumericString(actualizado.montoAbonado),
+        montoAbonadoDirecto: toNumericString(actualizado.montoAbonadoDirecto ?? 0),
+        montoCheque: toNumericString(actualizado.montoCheque),
+        chequeAcreditado: actualizado.chequeAcreditado,
+        saldoPendiente: toNumericString(actualizado.saldoPendiente),
+        deudaSinRespaldo: toNumericString(actualizado.deudaSinRespaldo),
+        estadoPago: actualizado.estadoPago,
+        version: actualizado.version,
+        updatedAt: nowDate
+      })
+      .where(and(eq(pedidos.id, input.pedidoId), eq(pedidos.version, actual.version)))
+      .returning({ id: pedidos.id });
+
+    if (updatedRows.length === 0) {
+      throw new ConflictError();
+    }
+
+    const refPart = nuevoPago.referencia ? ` · Ref: ${nuevoPago.referencia}` : '';
+    await tx.insert(pedidoHistorial).values({
+      pedidoId: input.pedidoId,
+      usuarioId: session.userId,
+      usuarioNombre: session.nombre,
+      rol: rolLabel,
+      accion: `Registró cobro de ${formatARS(nuevoPago.monto)} (${nuevoPago.medio} · ${nuevoPago.cuentaDestino}${refPart})`
+    });
+
+    return actualizado;
+  });
+
+  return sanitizePedidoForRole(res, session.rol, session.userId);
+};
+
+export const anularPagoPedidoDal = async (
+  input: AnularPagoPedidoInput
+): Promise<Pedido> => {
+  const session = await requireAdmin();
+  const motivoLimpio = input.motivo.trim();
+  if (motivoLimpio.length < 3) {
+    throw new Error('Indicá el motivo de anulación (mínimo 3 caracteres).');
+  }
+  const rolLabel = rolUsuarioToLabel(session.rol);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const construirActualizadoAnulado = (actual: Pedido): { actualizado: Pedido; target: PagoPedido } => {
+    const lista = actual.pagos ?? [];
+    const target = lista.find((pg) => pg.id === input.pagoId);
+    if (!target) {
+      throw new Error('Movimiento de cobro no encontrado en el pedido.');
+    }
+    if (target.estado === 'ANULADO') {
+      throw new Error('Este cobro ya se encuentra anulado.');
+    }
+
+    const nextPagos = ordenarPagosPedido(
+      lista.map((pg) =>
+        pg.id === input.pagoId
+          ? {
+              ...pg,
+              estado: 'ANULADO' as const,
+              motivoAnulacion: motivoLimpio,
+              anuladoAt: nowIso,
+              anuladoPor: session.nombre
+            }
+          : pg
+      )
+    );
+
+    const accion = `Anuló cobro de ${formatARS(target.monto)} (${target.cuentaDestino}) · Motivo: ${motivoLimpio}`;
+    const actualizado = recalcularPedido({
+      ...actual,
+      pagos: nextPagos,
+      version: actual.version + 1,
+      updatedAt: nowMs,
+      historial: [
+        {
+          fechaHora: formatNowDateTime(),
+          usuario: session.nombre,
+          rol: rolLabel,
+          accion
+        },
+        ...actual.historial
+      ]
+    });
+
+    return { actualizado, target };
+  };
+
+  if (isLocalFallbackMode()) {
+    const store = readLocalStore();
+    const idx = store.pedidos.findIndex((p) => p.id === input.pedidoId && !p.deletedAt);
+    if (idx === -1) throw new Error('Pedido no encontrado.');
+    const actualWithAsig = attachLocalAsignaciones([store.pedidos[idx]!], store.pedidoAsignaciones)[0]!;
+    if (actualWithAsig.version !== input.expectedVersion) {
+      throw new ConflictError();
+    }
+    const { actualizado } = construirActualizadoAnulado(actualWithAsig);
+    const finalAsig = store.pedidoAsignaciones.filter((a) => a.pedidoId === input.pedidoId);
+    store.pedidos[idx] = { ...actualizado, asignaciones: finalAsig };
+    writeLocalStore(store);
+    return sanitizePedidoForRole({ ...actualizado, asignaciones: finalAsig }, session.rol, session.userId);
+  }
+
+  const db = getDb();
+  const res = await db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(pedidos)
+      .where(and(eq(pedidos.id, input.pedidoId), isNull(pedidos.deletedAt)))
+      .for('update')
+      .limit(1);
+    const pr = rows[0];
+    if (!pr) throw new Error('Pedido no encontrado.');
+
+    const rel = await fetchRelacionesPedidos(tx, [input.pedidoId]);
+    const actual = mapDbRowsToPedidos(
+      [pr],
+      rel.lineasRows,
+      rel.historialRows,
+      rel.asignacionesRows,
+      rel.chequesRows,
+      rel.pagosRows
+    )[0]!;
+
+    if (actual.version !== input.expectedVersion) {
+      throw new ConflictError();
+    }
+
+    const { actualizado, target } = construirActualizadoAnulado(actual);
+    const nowDate = new Date(nowMs);
+
+    await tx
+      .update(pedidoPagos)
+      .set({
+        estado: 'ANULADO',
+        motivoAnulacion: motivoLimpio,
+        anuladoAt: nowDate,
+        anuladoPor: session.nombre,
+        updatedAt: nowDate
+      })
+      .where(and(eq(pedidoPagos.id, input.pagoId), eq(pedidoPagos.pedidoId, input.pedidoId)));
+
+    const updatedRows = await tx
+      .update(pedidos)
+      .set({
+        medioPago: actualizado.medioPago,
+        montoAbonado: toNumericString(actualizado.montoAbonado),
+        montoAbonadoDirecto: toNumericString(actualizado.montoAbonadoDirecto ?? 0),
+        montoCheque: toNumericString(actualizado.montoCheque),
+        chequeAcreditado: actualizado.chequeAcreditado,
+        saldoPendiente: toNumericString(actualizado.saldoPendiente),
+        deudaSinRespaldo: toNumericString(actualizado.deudaSinRespaldo),
+        estadoPago: actualizado.estadoPago,
+        version: actualizado.version,
+        updatedAt: nowDate
+      })
+      .where(and(eq(pedidos.id, input.pedidoId), eq(pedidos.version, actual.version)))
+      .returning({ id: pedidos.id });
+
+    if (updatedRows.length === 0) {
+      throw new ConflictError();
+    }
+
+    await tx.insert(pedidoHistorial).values({
+      pedidoId: input.pedidoId,
+      usuarioId: session.userId,
+      usuarioNombre: session.nombre,
+      rol: rolLabel,
+      accion: `Anuló cobro de ${formatARS(target.monto)} (${target.cuentaDestino}) · Motivo: ${motivoLimpio}`
+    });
+
+    return actualizado;
+  });
+
+  return sanitizePedidoForRole(res, session.rol, session.userId);
 };

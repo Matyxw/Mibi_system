@@ -716,3 +716,80 @@ ALTER TABLE public.guias_expreso FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.guias_expreso FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON SEQUENCE public.guias_expreso_numero_seq FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.sync_guias_expreso_numero_seq() FROM PUBLIC, anon, authenticated;
+
+-- ============================================================================
+-- 10. LIBRO MAYOR UNIFICADO DE COBRANZAS (public.pedido_pagos)
+-- 100% Aditivo e idempotente con backfill exacto al centavo desde pedidos previos
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.pedido_pagos (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  pedido_id UUID NOT NULL REFERENCES public.pedidos(id) ON DELETE CASCADE,
+  client_request_id UUID UNIQUE NULL,
+  fecha_pago DATE NOT NULL,
+  monto NUMERIC(14,2) NOT NULL CHECK (monto > 0),
+  medio TEXT NOT NULL DEFAULT 'TRANSFERENCIA'
+    CHECK (medio IN ('TRANSFERENCIA', 'EFECTIVO', 'QR_MODO', 'TARJETA', 'RETENCION_NC')),
+  cuenta_destino TEXT NOT NULL DEFAULT 'Santander'
+    CHECK (cuenta_destino IN ('Santander', 'Supervielle', 'Caja Belgrano', 'Otra')),
+  referencia TEXT NOT NULL DEFAULT '',
+  observaciones TEXT NOT NULL DEFAULT '',
+  estado TEXT NOT NULL DEFAULT 'ACREDITADO'
+    CHECK (estado IN ('ACREDITADO', 'ANULADO')),
+  motivo_anulacion TEXT NOT NULL DEFAULT '',
+  anulado_at TIMESTAMPTZ NULL,
+  anulado_por TEXT NOT NULL DEFAULT '',
+  origen_carga TEXT NOT NULL DEFAULT 'ERP'
+    CHECK (origen_carga IN ('ERP', 'TIENDA_WEB', 'MIGRACION')),
+  pago_online_id UUID UNIQUE NULL REFERENCES public.pagos_online(id) ON DELETE SET NULL,
+  comprobante_storage_provider TEXT NULL
+    CHECK (comprobante_storage_provider IS NULL OR comprobante_storage_provider IN ('R2', 'SUPABASE_STORAGE', 'LOCAL')),
+  comprobante_storage_key TEXT UNIQUE NULL,
+  comprobante_nombre_archivo TEXT NOT NULL DEFAULT '',
+  comprobante_mime_type TEXT NULL
+    CHECK (comprobante_mime_type IS NULL OR comprobante_mime_type IN ('image/webp', 'image/jpeg', 'image/png', 'application/pdf')),
+  comprobante_tamano_bytes INT NULL
+    CHECK (comprobante_tamano_bytes IS NULL OR (comprobante_tamano_bytes > 0 AND comprobante_tamano_bytes <= 2500000)),
+  comprobante_sha256 TEXT NOT NULL DEFAULT '',
+  creado_por_id UUID NULL REFERENCES public.usuarios(id) ON DELETE SET NULL,
+  creado_por_nombre TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pedido_pagos_pedido_id
+  ON public.pedido_pagos (pedido_id, fecha_pago DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pedido_pagos_estado_cuenta
+  ON public.pedido_pagos (estado, cuenta_destino, fecha_pago DESC);
+
+ALTER TABLE public.pedido_pagos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pedido_pagos FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.pedido_pagos FROM PUBLIC, anon, authenticated;
+
+INSERT INTO public.pedido_pagos (
+  pedido_id,
+  fecha_pago,
+  monto,
+  medio,
+  cuenta_destino,
+  referencia,
+  observaciones,
+  estado,
+  origen_carga,
+  creado_por_nombre
+)
+SELECT
+  p.id,
+  p.fecha_pedido,
+  p.monto_abonado_directo,
+  'TRANSFERENCIA',
+  'Santander',
+  'Saldo migrado',
+  'Registro inicial migrado automáticamente desde cobro previo',
+  'ACREDITADO',
+  'MIGRACION',
+  'Sistema (Migración Libro Mayor)'
+FROM public.pedidos p
+WHERE p.monto_abonado_directo > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM public.pedido_pagos pp WHERE pp.pedido_id = p.id
+  );

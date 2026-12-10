@@ -8,6 +8,7 @@ import {
   actualizarArticulosPedidoDal,
   actualizarEstadoChequeDal,
   agregarChequesPedidoDal,
+  anularPagoPedidoDal,
   batchUpdatePedidosDal,
   confirmarChequesRecibidosPedidoDal,
   ConflictError,
@@ -19,6 +20,7 @@ import {
   listarPedidosDal,
   marcarPedidoVistoDal,
   patchPedidoDal,
+  registrarPagoPedidoDal,
   reiniciarSistemaDal,
   reportarIncidenciaDepositoDal,
   resolverIncidenciaDepositoDal,
@@ -84,6 +86,29 @@ const ChequeInputSchema = z.object({
   observaciones: z.string().max(300)
 });
 
+const PagoPedidoInputSchema = z.object({
+  clientRequestId: z.string().trim().min(1).max(120).optional(),
+  fechaPago: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha de cobro inválida.'),
+  monto: z.number().positive('El monto del cobro debe ser mayor a $0.'),
+  medio: z.enum(['TRANSFERENCIA', 'EFECTIVO', 'QR_MODO', 'TARJETA', 'RETENCION_NC']),
+  cuentaDestino: z.enum(['Santander', 'Supervielle', 'Caja Belgrano', 'Otra']),
+  referencia: z.string().max(120).optional(),
+  observaciones: z.string().max(300).optional()
+});
+
+const RegistrarPagoPedidoSchema = z.object({
+  pedidoId: z.string().min(1),
+  expectedVersion: z.number().int().positive(),
+  pago: PagoPedidoInputSchema
+});
+
+const AnularPagoPedidoSchema = z.object({
+  pedidoId: z.string().min(1),
+  pagoId: z.string().min(1),
+  expectedVersion: z.number().int().positive(),
+  motivo: z.string().trim().min(3, 'Indicá el motivo de anulación (mínimo 3 caracteres).').max(300)
+});
+
 const CrearPedidoSchema = z.object({
   cliente: z.string().trim().min(1, 'Ingresá el nombre del cliente o negocio.').max(200),
   vendedor: z.string().trim().min(1).max(80),
@@ -100,6 +125,7 @@ const CrearPedidoSchema = z.object({
   fechaAcreditacionCheque: z.string().max(20),
   detalleCheque: z.string().max(200),
   cheques: z.array(ChequeInputSchema).max(60).optional(),
+  pagosIniciales: z.array(PagoPedidoInputSchema).max(40).optional(),
   lineas: z.array(LineaSchema).min(1, 'Cargá al menos un artículo.')
 });
 
@@ -561,5 +587,27 @@ export async function eliminarChequePedidoAction(
     raw,
     eliminarChequePedidoDal,
     'No se pudo eliminar el cheque.'
+  );
+}
+
+export async function registrarPagoPedidoAction(
+  raw: z.infer<typeof RegistrarPagoPedidoSchema>
+): Promise<ActionResponse<Pedido>> {
+  return runAdminChequeMutation(
+    RegistrarPagoPedidoSchema,
+    raw,
+    registrarPagoPedidoDal,
+    'No se pudo registrar el cobro.'
+  );
+}
+
+export async function anularPagoPedidoAction(
+  raw: z.infer<typeof AnularPagoPedidoSchema>
+): Promise<ActionResponse<Pedido>> {
+  return runAdminChequeMutation(
+    AnularPagoPedidoSchema,
+    raw,
+    anularPagoPedidoDal,
+    'No se pudo anular el cobro.'
   );
 }

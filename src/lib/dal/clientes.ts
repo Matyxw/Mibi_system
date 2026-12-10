@@ -574,7 +574,8 @@ export const listarPedidosClienteDal = async (
     relaciones.lineasRows,
     relaciones.historialRows,
     relaciones.asignacionesRows,
-    relaciones.chequesRows
+    relaciones.chequesRows,
+    relaciones.pagosRows
   );
 
   const pagosByPed = new Map<string, PedidoClientePortalDTO['pagosOnline']>();

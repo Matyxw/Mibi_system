@@ -2321,4 +2321,60 @@ describe('MIBI Tienda Online Mayorista B2B — Inventario Atómico, Pagos, Segur
 
     expect(result.numeroCheque).toBe('00881122');
   });
+
+  it('M12. Webhook de Tienda Mayorista (QR_MODO/TARJETA) espeja cobro único idempotente en pedido_pagos', async () => {
+    await setAdminErpSession();
+    await actualizarTiendaConfigDal({ compraMinimaMontoNeto: 1000, compraMinimaUnidades: 1 });
+    await registrarMayoristaDePrueba({
+      email: 'm12.espejo@mibi.ar',
+      cuit: makeValidCuit(155),
+      nombreFantasia: 'Comercio Espejo Ledger'
+    });
+    const { cliente } = await requireClienteSession();
+
+    const creado = await crearPedidoDesdeTiendaDal({
+      cliente,
+      items: [{ codigo: '6504', cantidad: 1 }],
+      metodo: 'QR_MODO',
+      idempotencyKey: 'm12-webhook-espejo'
+    });
+    const pagoInicial = creado.pagos[0]!;
+
+    const rawWebhook = JSON.stringify({
+      externalPaymentId: pagoInicial.externalPaymentId,
+      estado: 'APROBADO'
+    });
+    const webhookSig = signWebhookHmac(rawWebhook, getSimuladorWebhookSecret());
+
+    const w1 = await procesarWebhookPagoDal({
+      proveedor: 'SIMULADOR',
+      externalPaymentId: pagoInicial.externalPaymentId!,
+      rawBody: rawWebhook,
+      headers: new Headers({ 'x-mibi-signature': webhookSig }),
+      estadoForzado: 'APROBADO'
+    });
+    expect(w1.ok).toBe(true);
+    expect(w1.idempotentReplay).toBe(false);
+
+    // Reintento duplicado del webhook (idempotencia estricta)
+    const w2 = await procesarWebhookPagoDal({
+      proveedor: 'SIMULADOR',
+      externalPaymentId: pagoInicial.externalPaymentId!,
+      rawBody: rawWebhook,
+      headers: new Headers({ 'x-mibi-signature': webhookSig }),
+      estadoForzado: 'APROBADO'
+    });
+    expect(w2.idempotentReplay).toBe(true);
+
+    const storeAfter = readLocalStore();
+    const pedAfter = storeAfter.pedidos.find((p) => p.id === creado.pedido.id)!;
+    expect(pedAfter.pagos?.length).toBe(1);
+    expect(pedAfter.pagos?.[0]?.origenCarga).toBe('TIENDA_WEB');
+    expect(pedAfter.pagos?.[0]?.pagoOnlineId).toBe(pagoInicial.id);
+    expect(pedAfter.pagos?.[0]?.medio).toBe('QR_MODO');
+    expect(pedAfter.pagos?.[0]?.cuentaDestino).toBe('Santander');
+    expect(pedAfter.pagos?.[0]?.monto).toBe(pagoInicial.monto);
+    expect(pedAfter.montoAbonado).toBe(creado.pedido.totalFacturado);
+    expect(pedAfter.estadoPago).toBe('Pagado');
+  });
 });

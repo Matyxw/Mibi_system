@@ -307,7 +307,8 @@ export const listarGuiasExpresoDal = async (
       rel.lineasRows,
       rel.historialRows,
       rel.asignacionesRows,
-      rel.chequesRows
+      rel.chequesRows,
+      rel.pagosRows
     );
     for (const p of mappedPeds) {
       pedMap.set(p.id, p);
@@ -428,7 +429,8 @@ export const obtenerDatosAutocompletadoGuiaPedidoDal = async (
     rel.lineasRows,
     rel.historialRows,
     rel.asignacionesRows,
-    rel.chequesRows
+    rel.chequesRows,
+    rel.pagosRows
   )[0];
   if (!pedRaw) {
     throw new Error('Pedido no encontrado.');
@@ -679,7 +681,8 @@ export const crearGuiaExpresoDal = async (
         rel.lineasRows,
         rel.historialRows,
         rel.asignacionesRows,
-        rel.chequesRows
+        rel.chequesRows,
+        rel.pagosRows
       )[0];
       if (!mapped || !isPedidoVisibleForSession(mapped, session)) {
         throw new AuthError('No tenés acceso a este pedido.', 403);
@@ -989,7 +992,8 @@ export const actualizarGuiaExpresoDal = async (
             rel.lineasRows,
             rel.historialRows,
             rel.asignacionesRows,
-            rel.chequesRows
+            rel.chequesRows,
+            rel.pagosRows
           )[0];
           if (mapped) pedMap.set(mapped.id, mapped);
         }
@@ -1175,7 +1179,8 @@ export const anularGuiaExpresoDal = async (
           rel.lineasRows,
           rel.historialRows,
           rel.asignacionesRows,
-          rel.chequesRows
+          rel.chequesRows,
+          rel.pagosRows
         )[0];
         if (mapped && !isPedidoVisibleForSession(mapped, session)) {
           throw new AuthError('No tenés acceso a esta guía.', 403);

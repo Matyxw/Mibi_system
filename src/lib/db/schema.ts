@@ -16,17 +16,21 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   CondicionIvaCliente,
+  CuentaDestinoPago,
   DesgloseVariante,
   EstadoCheque,
   EstadoCuentaCliente,
   EstadoGuiaExpreso,
+  EstadoPagoLedger,
   EstadoPagoOnline,
   EstadoReservaStock,
   GuiaExpresoItem,
   ImagenProductoTienda,
+  MedioPagoLedger,
   MetodoPagoOnline,
   ModoAccesoTienda,
   OrigenCargaCheque,
+  OrigenCargaPago,
   OrigenCatalogoProducto,
   OrigenPedido,
   PrioridadAsignacion,
@@ -387,3 +391,44 @@ export const guiasExpreso = pgTable('guias_expreso', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
+
+export const pedidoPagos = pgTable(
+  'pedido_pagos',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    pedidoId: uuid('pedido_id')
+      .notNull()
+      .references(() => pedidos.id, { onDelete: 'cascade' }),
+    clientRequestId: uuid('client_request_id').unique(),
+    fechaPago: date('fecha_pago', { mode: 'string' }).notNull(),
+    monto: numeric('monto', { precision: 14, scale: 2 }).notNull(),
+    medio: text('medio').$type<MedioPagoLedger>().notNull().default('TRANSFERENCIA'),
+    cuentaDestino: text('cuenta_destino').$type<CuentaDestinoPago>().notNull().default('Santander'),
+    referencia: text('referencia').notNull().default(''),
+    observaciones: text('observaciones').notNull().default(''),
+    estado: text('estado').$type<EstadoPagoLedger>().notNull().default('ACREDITADO'),
+    motivoAnulacion: text('motivo_anulacion').notNull().default(''),
+    anuladoAt: timestamp('anulado_at', { withTimezone: true }),
+    anuladoPor: text('anulado_por').notNull().default(''),
+    origenCarga: text('origen_carga').$type<OrigenCargaPago>().notNull().default('ERP'),
+    pagoOnlineId: uuid('pago_online_id')
+      .unique()
+      .references(() => pagosOnline.id, { onDelete: 'set null' }),
+    comprobanteStorageProvider: text('comprobante_storage_provider').$type<StorageProviderComprobante | null>(),
+    comprobanteStorageKey: text('comprobante_storage_key').unique(),
+    comprobanteNombreArchivo: text('comprobante_nombre_archivo').notNull().default(''),
+    comprobanteMimeType: text('comprobante_mime_type').$type<
+      'image/webp' | 'image/jpeg' | 'image/png' | 'application/pdf' | null
+    >(),
+    comprobanteTamanoBytes: integer('comprobante_tamano_bytes'),
+    comprobanteSha256: text('comprobante_sha256').notNull().default(''),
+    creadoPorId: uuid('creado_por_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    creadoPorNombre: text('creado_por_nombre').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => [
+    index('idx_pedido_pagos_pedido_id').on(t.pedidoId, t.fechaPago, t.createdAt),
+    index('idx_pedido_pagos_estado_cuenta').on(t.estado, t.cuentaDestino, t.fechaPago)
+  ]
+);

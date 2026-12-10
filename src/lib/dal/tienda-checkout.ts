@@ -11,6 +11,7 @@ import {
   pedidoCheques,
   pedidoHistorial,
   pedidoLineas,
+  pedidoPagos,
   pedidos,
   stockReservas
 } from '@/lib/db/schema';
@@ -21,6 +22,7 @@ import {
   formatNowDateTime,
   fromCents,
   getTodayISO,
+  ordenarPagosPedido,
   recalcularPedido,
   round2,
   toCents,
@@ -37,6 +39,7 @@ import type {
   LineaPedido,
   MetodoPagoOnline,
   PagoOnlineRecord,
+  PagoPedido,
   Pedido,
   ProductoTiendaDTO,
   ProveedorPagoOnline,
@@ -983,7 +986,8 @@ export const crearPedidoDesdeTiendaDal = async (
         relaciones.lineasRows,
         relaciones.historialRows,
         relaciones.asignacionesRows,
-        relaciones.chequesRows
+        relaciones.chequesRows,
+        relaciones.pagosRows
       )[0]!;
       const pagos = pagosRows.map(mapPagoDbRow);
       return {
@@ -1530,7 +1534,8 @@ export const obtenerCheckoutPedidoClienteDal = async (
     relaciones.lineasRows,
     relaciones.historialRows,
     relaciones.asignacionesRows,
-    relaciones.chequesRows
+    relaciones.chequesRows,
+    relaciones.pagosRows
   )[0]!;
   const pagos = pagosRows.map(mapPagoDbRow);
   return {
@@ -2073,13 +2078,38 @@ export const procesarWebhookPagoDal = async (params: {
       pago.acreditadoAt = nowMs;
       pago.updatedAt = nowMs;
 
+      const medioLedger: PagoPedido['medio'] = pago.metodo === 'TARJETA' ? 'TARJETA' : 'QR_MODO';
+      const existeEspejo = (actual.pagos ?? []).some((pg) => pg.pagoOnlineId === pago.id);
+      const espejoPago: PagoPedido = {
+        id: randomUUID(),
+        clientRequestId: `webhook:${pago.id}`,
+        pagoOnlineId: pago.id,
+        fechaPago: getTodayISO(),
+        monto: pago.monto,
+        medio: medioLedger,
+        cuentaDestino: 'Santander',
+        referencia: `${pago.proveedor} #${pago.externalPaymentId} (tramo ${pago.tramoNumero}/${pago.tramosTotales})`,
+        observaciones: `Pago online acreditado automáticamente (${pago.metodo})`,
+        estado: 'ACREDITADO',
+        motivoAnulacion: '',
+        origenCarga: 'TIENDA_WEB',
+        creadoPorNombre: params.proveedor,
+        tieneComprobante: false,
+        createdAt: new Date(nowMs).toISOString()
+      };
+      const pagosActualizados = existeEspejo
+        ? actual.pagos
+        : ordenarPagosPedido([espejoPago, ...(actual.pagos ?? [])]);
+
       const nuevoDirectoCents =
-        toCents(actual.montoAbonadoDirecto ?? actual.montoAbonado) + toCents(pago.monto);
+        toCents(actual.montoAbonadoDirecto ?? actual.montoAbonado) +
+        (existeEspejo ? 0 : toCents(pago.monto));
       const actualizadoBase = recalcularPedido({
         ...actual,
         medioPago: 'Transferencia / Efectivo',
         montoAbonadoDirecto: fromCents(nuevoDirectoCents),
         montoAbonado: fromCents(nuevoDirectoCents),
+        ...(Array.isArray(pagosActualizados) ? { pagos: pagosActualizados } : {}),
         version: actual.version + 1,
         updatedAt: nowMs
       });
@@ -2225,19 +2255,74 @@ export const procesarWebhookPagoDal = async (params: {
       relaciones.lineasRows,
       relaciones.historialRows,
       relaciones.asignacionesRows,
-      relaciones.chequesRows
+      relaciones.chequesRows,
+      relaciones.pagosRows
     )[0]!;
 
     const montoPago = Number(pagoRow.monto) || 0;
+    const medioLedger: PagoPedido['medio'] = pagoRow.metodo === 'TARJETA' ? 'TARJETA' : 'QR_MODO';
+    const existeEspejo = (actual.pagos ?? []).some((pg) => pg.pagoOnlineId === pagoRow.id);
+    const nowMs = nowDate.getTime();
+    const espejoPago: PagoPedido = {
+      id: randomUUID(),
+      clientRequestId: `webhook:${pagoRow.id}`,
+      pagoOnlineId: pagoRow.id,
+      fechaPago: getTodayISO(),
+      monto: montoPago,
+      medio: medioLedger,
+      cuentaDestino: 'Santander',
+      referencia: `${pagoRow.proveedor} #${pagoRow.externalPaymentId} (tramo ${pagoRow.tramoNumero}/${pagoRow.tramosTotales})`,
+      observaciones: `Pago online acreditado automáticamente (${pagoRow.metodo})`,
+      estado: 'ACREDITADO',
+      motivoAnulacion: '',
+      origenCarga: 'TIENDA_WEB',
+      creadoPorNombre: params.proveedor,
+      tieneComprobante: false,
+      createdAt: new Date(nowMs).toISOString()
+    };
+
+    if (!existeEspejo) {
+      await tx
+        .insert(pedidoPagos)
+        .values({
+          id: espejoPago.id,
+          pedidoId: pr.id,
+          clientRequestId: null,
+          pagoOnlineId: pagoRow.id,
+          fechaPago: espejoPago.fechaPago,
+          monto: toNumericStr(espejoPago.monto),
+          medio: espejoPago.medio,
+          cuentaDestino: espejoPago.cuentaDestino,
+          referencia: espejoPago.referencia,
+          observaciones: espejoPago.observaciones,
+          estado: espejoPago.estado,
+          origenCarga: espejoPago.origenCarga,
+          motivoAnulacion: '',
+          anuladoAt: null,
+          anuladoPor: '',
+          creadoPorId: null,
+          creadoPorNombre: espejoPago.creadoPorNombre,
+          createdAt: nowDate,
+          updatedAt: nowDate
+        })
+        .onConflictDoNothing({ target: pedidoPagos.pagoOnlineId });
+    }
+
+    const pagosActualizados = existeEspejo
+      ? actual.pagos
+      : ordenarPagosPedido([espejoPago, ...(actual.pagos ?? [])]);
+
     const nuevoDirectoCents =
-      toCents(actual.montoAbonadoDirecto ?? actual.montoAbonado) + toCents(montoPago);
+      toCents(actual.montoAbonadoDirecto ?? actual.montoAbonado) +
+      (existeEspejo ? 0 : toCents(montoPago));
     const actualizado = recalcularPedido({
       ...actual,
       medioPago: 'Transferencia / Efectivo',
       montoAbonadoDirecto: fromCents(nuevoDirectoCents),
       montoAbonado: fromCents(nuevoDirectoCents),
+      ...(Array.isArray(pagosActualizados) ? { pagos: pagosActualizados } : {}),
       version: actual.version + 1,
-      updatedAt: nowDate.getTime()
+      updatedAt: nowMs
     });
 
     const reservasRows = await tx

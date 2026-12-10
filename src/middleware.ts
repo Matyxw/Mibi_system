@@ -34,7 +34,8 @@ const isErpRestrictedPathOnTiendaHost = (pathname: string): boolean =>
   pathname === '/login' ||
   pathname.startsWith('/api/sync') ||
   pathname.startsWith('/api/export') ||
-  pathname.startsWith('/api/import');
+  pathname.startsWith('/api/import') ||
+  pathname.startsWith('/api/pagos/');
 
 const isDualAuthComprobantePath = (pathname: string): boolean =>
   pathname.startsWith('/api/cheques/');
