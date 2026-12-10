@@ -14,7 +14,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6508-6509',
     nombre: 'Flotador Bracitos Monster (11 a 19 kg)',
     rubro: 'FLOTA',
-    precioNeto: 23800,
+    precioNeto: 26180,
     variantes: [
       { codigo: '6508', etiqueta: 'Green (Verde)', aliases: ['g', 'green', 'verde', '6508'] },
       { codigo: '6509', etiqueta: 'Pink (Rosa)', aliases: ['r', 'pink', 'rosa', '6509'] }
@@ -24,7 +24,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6500-6501',
     nombre: 'Chaleco Bubble Flotación Retirable (15 a 20 kg)',
     rubro: 'CH',
-    precioNeto: 40661,
+    precioNeto: 44730,
     variantes: [
       { codigo: '6500', etiqueta: 'Azul / Aqua', aliases: ['a', 'azul', 'aqua', 'celeste', '6500'] },
       { codigo: '6501', etiqueta: 'Pink (Rosa)', aliases: ['r', 'pink', 'rosa', '6501'] }
@@ -34,7 +34,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6502-6503',
     nombre: 'Chaleco Monster Placa Completa (3 a 6 años)',
     rubro: 'CH',
-    precioNeto: 42645,
+    precioNeto: 46900,
     variantes: [
       { codigo: '6502', etiqueta: 'Green (Verde)', aliases: ['g', 'green', 'verde', '6502'] },
       { codigo: '6503', etiqueta: 'Pink (Rosa)', aliases: ['r', 'pink', 'rosa', '6503'] }
@@ -44,7 +44,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6504-6505',
     nombre: 'Chaleco Shark Flotación Retirable',
     rubro: 'CH',
-    precioNeto: 46612,
+    precioNeto: 51270,
     variantes: [
       { codigo: '6504', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6504'] },
       { codigo: '6505', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6505'] }
@@ -54,7 +54,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6562-6563',
     nombre: 'Chaleco Coco Flotación Retirable',
     rubro: 'CH',
-    precioNeto: 46612,
+    precioNeto: 51270,
     variantes: [
       { codigo: '6562', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6562'] },
       { codigo: '6563', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6563'] }
@@ -64,7 +64,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6564-6565',
     nombre: 'Chaleco Rabb Flotación Retirable',
     rubro: 'CH',
-    precioNeto: 46612,
+    precioNeto: 51270,
     variantes: [
       { codigo: '6564', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6564'] },
       { codigo: '6565', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6565'] }
@@ -74,7 +74,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6566-6567',
     nombre: 'Chaleco Lovely Flotación Retirable',
     rubro: 'CH',
-    precioNeto: 46612,
+    precioNeto: 51270,
     variantes: [
       { codigo: '6566', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6566'] },
       { codigo: '6567', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6567'] }
@@ -84,7 +84,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6540-6568',
     nombre: 'Chaleco Bug Flotación Retirable',
     rubro: 'CH',
-    precioNeto: 46612,
+    precioNeto: 51270,
     variantes: [
       { codigo: '6540', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6540'] },
       { codigo: '6568', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6568'] }
@@ -94,7 +94,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6541-6569',
     nombre: 'Chaleco Margarita Flotación Retirable',
     rubro: 'CH',
-    precioNeto: 46612,
+    precioNeto: 51270,
     variantes: [
       { codigo: '6541', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6541'] },
       { codigo: '6569', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6569'] }
@@ -134,35 +134,35 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6510',
     nombre: 'Antiparras Dino',
     rubro: 'ANTI',
-    precioNeto: 9505,
+    precioNeto: 10450,
     variantes: [{ codigo: '6510', etiqueta: 'Único Kids', aliases: ['unico', '6510'] }]
   },
   {
     idGrupo: '6511',
     nombre: 'Antiparras Pop',
     rubro: 'ANTI',
-    precioNeto: 9505,
+    precioNeto: 10450,
     variantes: [{ codigo: '6511', etiqueta: 'Único Kids', aliases: ['unico', '6511'] }]
   },
   {
     idGrupo: '6512',
     nombre: 'Antiparras Unicorn',
     rubro: 'ANTI',
-    precioNeto: 10744,
+    precioNeto: 11820,
     variantes: [{ codigo: '6512', etiqueta: 'Único Kids', aliases: ['unico', '6512'] }]
   },
   {
     idGrupo: '6513',
     nombre: 'Antiparras Sweet',
     rubro: 'ANTI',
-    precioNeto: 10744,
+    precioNeto: 11820,
     variantes: [{ codigo: '6513', etiqueta: 'Único Kids', aliases: ['unico', '6513'] }]
   },
   {
     idGrupo: '6528',
     nombre: 'Antiparras Candy',
     rubro: 'ANTI',
-    precioNeto: 14050,
+    precioNeto: 15460,
     variantes: [{ codigo: '6528', etiqueta: 'Único Kids', aliases: ['unico', '6528'] }]
   },
   {
@@ -176,28 +176,28 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6536',
     nombre: 'Antiparras Siren',
     rubro: 'ANTI',
-    precioNeto: 17850,
+    precioNeto: 19640,
     variantes: [{ codigo: '6536', etiqueta: 'Único Kids', aliases: ['unico', '6536'] }]
   },
   {
     idGrupo: '6537',
     nombre: 'Antiparras Shark',
     rubro: 'ANTI',
-    precioNeto: 17850,
+    precioNeto: 19640,
     variantes: [{ codigo: '6537', etiqueta: 'Único Kids', aliases: ['unico', '6537'] }]
   },
   {
     idGrupo: '6594',
     nombre: 'Máscara Snorkel Hipo',
     rubro: 'MASCA',
-    precioNeto: 28100,
+    precioNeto: 30910,
     variantes: [{ codigo: '6594', etiqueta: 'Único Kids', aliases: ['unico', '6594'] }]
   },
   {
     idGrupo: '6595',
     nombre: 'Máscara Snorkel Sharky',
     rubro: 'MASCA',
-    precioNeto: 28100,
+    precioNeto: 30910,
     variantes: [{ codigo: '6595', etiqueta: 'Único Kids', aliases: ['unico', '6595'] }]
   },
 
@@ -206,49 +206,49 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6570',
     nombre: 'Pañal de Agua Shark (12-24m)',
     rubro: 'PAÑA',
-    precioNeto: 18182,
+    precioNeto: 20000,
     variantes: [{ codigo: '6570', etiqueta: 'Único (12-24m)', aliases: ['unico', '6570'] }]
   },
   {
     idGrupo: '6571',
     nombre: 'Pañal de Agua Rabb (12-24m)',
     rubro: 'PAÑA',
-    precioNeto: 18182,
+    precioNeto: 20000,
     variantes: [{ codigo: '6571', etiqueta: 'Único (12-24m)', aliases: ['unico', '6571'] }]
   },
   {
     idGrupo: '6572',
     nombre: 'Pañal de Agua Margarita (12-24m)',
     rubro: 'PAÑA',
-    precioNeto: 18182,
+    precioNeto: 20000,
     variantes: [{ codigo: '6572', etiqueta: 'Único (12-24m)', aliases: ['unico', '6572'] }]
   },
   {
     idGrupo: '6573',
     nombre: 'Pañal de Agua Coco (12-24m)',
     rubro: 'PAÑA',
-    precioNeto: 18182,
+    precioNeto: 20000,
     variantes: [{ codigo: '6573', etiqueta: 'Único (12-24m)', aliases: ['unico', '6573'] }]
   },
   {
     idGrupo: '6574',
     nombre: 'Pañal de Agua Bug (12-24m)',
     rubro: 'PAÑA',
-    precioNeto: 18182,
+    precioNeto: 20000,
     variantes: [{ codigo: '6574', etiqueta: 'Único (12-24m)', aliases: ['unico', '6574'] }]
   },
   {
     idGrupo: '6575',
     nombre: 'Pañal de Agua Lovely (12-24m)',
     rubro: 'PAÑA',
-    precioNeto: 18182,
+    precioNeto: 20000,
     variantes: [{ codigo: '6575', etiqueta: 'Único (12-24m)', aliases: ['unico', '6575'] }]
   },
   {
     idGrupo: '6576-6577',
     nombre: 'Zapatillas de Agua Shark',
     rubro: 'ZAPA',
-    precioNeto: 16530,
+    precioNeto: 18190,
     variantes: [
       { codigo: '6576', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6576'] },
       { codigo: '6577', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6577'] }
@@ -258,7 +258,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6578-6579',
     nombre: 'Zapatillas de Agua Rabb',
     rubro: 'ZAPA',
-    precioNeto: 16530,
+    precioNeto: 18190,
     variantes: [
       { codigo: '6578', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6578'] },
       { codigo: '6579', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6579'] }
@@ -268,7 +268,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6580-6581',
     nombre: 'Zapatillas de Agua Margarita',
     rubro: 'ZAPA',
-    precioNeto: 16530,
+    precioNeto: 18190,
     variantes: [
       { codigo: '6580', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6580'] },
       { codigo: '6581', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6581'] }
@@ -278,7 +278,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6582-6583',
     nombre: 'Zapatillas de Agua Coco',
     rubro: 'ZAPA',
-    precioNeto: 16530,
+    precioNeto: 18190,
     variantes: [
       { codigo: '6582', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6582'] },
       { codigo: '6583', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6583'] }
@@ -288,7 +288,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6584-6585',
     nombre: 'Zapatillas de Agua Bug',
     rubro: 'ZAPA',
-    precioNeto: 16530,
+    precioNeto: 18190,
     variantes: [
       { codigo: '6584', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6584'] },
       { codigo: '6585', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6585'] }
@@ -298,7 +298,7 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6586-6587',
     nombre: 'Zapatillas de Agua Lovely',
     rubro: 'ZAPA',
-    precioNeto: 16530,
+    precioNeto: 18190,
     variantes: [
       { codigo: '6586', etiqueta: 'T1 (1-3 años)', aliases: ['t1', '1 a 3', '1-3', 'talle 1', '6586'] },
       { codigo: '6587', etiqueta: 'T2 (3-6 años)', aliases: ['t2', '3 a 6', '3-6', 'talle 2', '6587'] }
@@ -308,42 +308,42 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6588',
     nombre: 'Mochila de Arena Shark',
     rubro: 'MOCHI',
-    precioNeto: 20662,
+    precioNeto: 22730,
     variantes: [{ codigo: '6588', etiqueta: 'Único Kids', aliases: ['unico', '6588'] }]
   },
   {
     idGrupo: '6589',
     nombre: 'Mochila de Arena Rabb',
     rubro: 'MOCHI',
-    precioNeto: 20662,
+    precioNeto: 22730,
     variantes: [{ codigo: '6589', etiqueta: 'Único Kids', aliases: ['unico', '6589'] }]
   },
   {
     idGrupo: '6590',
     nombre: 'Mochila de Arena Coco',
     rubro: 'MOCHI',
-    precioNeto: 20662,
+    precioNeto: 22730,
     variantes: [{ codigo: '6590', etiqueta: 'Único Kids', aliases: ['unico', '6590'] }]
   },
   {
     idGrupo: '6591',
     nombre: 'Mochila de Arena Margarita',
     rubro: 'MOCHI',
-    precioNeto: 20662,
+    precioNeto: 22730,
     variantes: [{ codigo: '6591', etiqueta: 'Único Kids', aliases: ['unico', '6591'] }]
   },
   {
     idGrupo: '6592',
     nombre: 'Mochila de Arena Bug',
     rubro: 'MOCHI',
-    precioNeto: 20662,
+    precioNeto: 22730,
     variantes: [{ codigo: '6592', etiqueta: 'Único Kids', aliases: ['unico', '6592'] }]
   },
   {
     idGrupo: '6593',
     nombre: 'Mochila de Arena Lovely',
     rubro: 'MOCHI',
-    precioNeto: 20662,
+    precioNeto: 22730,
     variantes: [{ codigo: '6593', etiqueta: 'Único Kids', aliases: ['unico', '6593'] }]
   },
 
@@ -352,56 +352,56 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6602',
     nombre: 'Inflable Sunny Pink',
     rubro: 'INFLA',
-    precioNeto: 30580,
+    precioNeto: 33640,
     variantes: [{ codigo: '6602', etiqueta: 'Único', aliases: ['unico', '6602'] }]
   },
   {
     idGrupo: '6603',
     nombre: 'Inflable Sunny Aqua',
     rubro: 'INFLA',
-    precioNeto: 30580,
+    precioNeto: 33640,
     variantes: [{ codigo: '6603', etiqueta: 'Único', aliases: ['unico', '6603'] }]
   },
   {
     idGrupo: '6604',
     nombre: 'Inflable Wave Pink',
     rubro: 'INFLA',
-    precioNeto: 27275,
+    precioNeto: 30000,
     variantes: [{ codigo: '6604', etiqueta: 'Único', aliases: ['unico', '6604'] }]
   },
   {
     idGrupo: '6605',
     nombre: 'Inflable Wave Blue',
     rubro: 'INFLA',
-    precioNeto: 27275,
+    precioNeto: 30000,
     variantes: [{ codigo: '6605', etiqueta: 'Único', aliases: ['unico', '6605'] }]
   },
   {
     idGrupo: '6606',
     nombre: 'Flotador Bunny Hug',
     rubro: 'FLOTA',
-    precioNeto: 37190,
+    precioNeto: 40910,
     variantes: [{ codigo: '6606', etiqueta: 'Único', aliases: ['unico', '6606'] }]
   },
   {
     idGrupo: '6607',
     nombre: 'Flotador Dino Hug',
     rubro: 'FLOTA',
-    precioNeto: 37190,
+    precioNeto: 40910,
     variantes: [{ codigo: '6607', etiqueta: 'Único', aliases: ['unico', '6607'] }]
   },
   {
     idGrupo: '6608',
     nombre: 'Pileta Love Pool',
     rubro: 'INFLA',
-    precioNeto: 28925,
+    precioNeto: 31820,
     variantes: [{ codigo: '6608', etiqueta: 'Único', aliases: ['unico', '6608'] }]
   },
   {
     idGrupo: '6609',
     nombre: 'Pileta Baby Dino',
     rubro: 'INFLA',
-    precioNeto: 29752,
+    precioNeto: 32730,
     variantes: [{ codigo: '6609', etiqueta: 'Único', aliases: ['unico', '6609'] }]
   },
 
@@ -410,35 +410,35 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
     idGrupo: '6610',
     nombre: 'Pelela Lola V1',
     rubro: 'PELELAS',
-    precioNeto: 33060,
+    precioNeto: 36370,
     variantes: [{ codigo: '6610', etiqueta: 'Único', aliases: ['unico', '6610'] }]
   },
   {
     idGrupo: '6611',
     nombre: 'Pelela Lola V2',
     rubro: 'PELELAS',
-    precioNeto: 33060,
+    precioNeto: 36370,
     variantes: [{ codigo: '6611', etiqueta: 'Único', aliases: ['unico', '6611'] }]
   },
   {
     idGrupo: '6612',
     nombre: 'Bolsa Troquelada 33x35',
     rubro: 'PACK',
-    precioNeto: 3000,
+    precioNeto: 3300,
     variantes: [{ codigo: '6612', etiqueta: 'Único', aliases: ['unico', '6612'] }]
   },
   {
     idGrupo: '6613',
     nombre: 'Bolso Playero con Fuelle',
     rubro: 'PACK',
-    precioNeto: 7000,
+    precioNeto: 7700,
     variantes: [{ codigo: '6613', etiqueta: 'Único', aliases: ['unico', '6613'] }]
   },
   {
     idGrupo: '6614',
     nombre: 'Bolsa PVC 28x28',
     rubro: 'PACK',
-    precioNeto: 3500,
+    precioNeto: 3850,
     variantes: [{ codigo: '6614', etiqueta: 'Único', aliases: ['unico', '6614'] }]
   }
 ];

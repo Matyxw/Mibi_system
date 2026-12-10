@@ -120,9 +120,15 @@ export const ejecutarSuiteQA = (): ResultadoQA[] => {
   };
 
   const pedDemo = recalcularPedido(pedBase);
+  const esperadoDemoNeto = round2(
+    pedBase.lineas.reduce((acc, l) => acc + l.precioUnitarioNeto * l.cantidadTotal, 0)
+  );
+  const esperadoDemoIva = round2(esperadoDemoNeto * 0.21);
   check(
-    'Caso real Lista 006: $2.942.705 neto / $617.968,05 IVA / $3.560.673,05 total',
-    pedDemo.subtotalNeto === 2942705 && pedDemo.iva21 === 617968.05 && pedDemo.totalFacturado === 3560673.05,
+    'Caso real Lista 006: cálculo exacto neto + IVA 21%',
+    pedDemo.subtotalNeto === esperadoDemoNeto &&
+      pedDemo.iva21 === esperadoDemoIva &&
+      pedDemo.totalFacturado === round2(esperadoDemoNeto + esperadoDemoIva),
     `${formatARS(pedDemo.totalFacturado)}`
   );
 
@@ -185,7 +191,7 @@ export const ejecutarSuiteQA = (): ResultadoQA[] => {
   );
 
   const desc10 = recalcularPedido({ ...pedBase, lineas: [lUnica], descuentoPorc: 10 });
-  const baseEsp = round2(round2(3 * 9505) * 0.9);
+  const baseEsp = round2(round2(3 * dino.precioNeto) * 0.9);
   const totEsp = round2(baseEsp * 1.21);
   check(
     'Descuento 10% + IVA 21% exacto',

@@ -49,6 +49,12 @@ import {
   generarMensajeWhatsApp
 } from '@/lib/whatsapp';
 import { ejecutarSuiteQA } from '@/lib/qa-suite';
+import {
+  LISTA_PRECIOS_VIGENTE_META,
+  PRECIOS_LISTA_006_DIC_2026,
+  repreciarPedidoConLista,
+  resolverPrecioListaParaLinea
+} from '@/lib/precios-lista';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import type { PedidoBase, SessionUser } from '@/lib/types';
 
@@ -161,8 +167,8 @@ describe('MIBI Core — Catálogo, Centavos, Excel, Seguridad y RBAC', () => {
   it('1. Catálogo oficial contiene los 54 grupos y 69 códigos (6500-6614)', () => {
     expect(CATALOGO_MIBI.length).toBe(54);
     expect(CATALOGO_BY_CODIGO.size).toBe(69);
-    expect(CATALOGO_BY_CODIGO.get('6502')?.precioNeto).toBe(42645);
-    expect(CATALOGO_BY_CODIGO.get('6614')?.precioNeto).toBe(3500);
+    expect(CATALOGO_BY_CODIGO.get('6502')?.precioNeto).toBe(46900);
+    expect(CATALOGO_BY_CODIGO.get('6614')?.precioNeto).toBe(3850);
   });
 
   it('2. Conversión exacta pesos <-> centavos enteros sin deriva IEEE-754', () => {
@@ -172,11 +178,19 @@ describe('MIBI Core — Catálogo, Centavos, Excel, Seguridad y RBAC', () => {
     expect(round2(1.005)).toBe(1.01);
   });
 
-  it('3. Caso real auditado Lista N° 006: $2.942.705,00 neto / $617.968,05 IVA / $3.560.673,05 total', () => {
+  it('3. Caso real auditado Lista N° 006: invariante matemático $2.942.705 / $3.560.673,05 y ejemplo vigente Dic 26', () => {
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const pHistorico = recalcularPedido(
+      makePedidoBase({ lineas: [{ ...resolverLinea(dino, 1, ''), precioUnitarioNeto: 2942705 }] })
+    );
+    expect(pHistorico.subtotalNeto).toBe(2942705);
+    expect(pHistorico.iva21).toBe(617968.05);
+    expect(pHistorico.totalFacturado).toBe(3560673.05);
+
     const p = recalcularPedido(makePedidoBase({ lineas: crearLineasEjemploLista006() }));
-    expect(p.subtotalNeto).toBe(2942705);
-    expect(p.iva21).toBe(617968.05);
-    expect(p.totalFacturado).toBe(3560673.05);
+    expect(p.subtotalNeto).toBe(3158152);
+    expect(p.iva21).toBe(663211.92);
+    expect(p.totalFacturado).toBe(3821363.92);
     expect(p.faltantesVariante).toBe(1);
     expect(p.estadoArmado).toBe('Falta talle o color');
   });
@@ -184,11 +198,11 @@ describe('MIBI Core — Catálogo, Centavos, Excel, Seguridad y RBAC', () => {
   it('4. Descuento 10% + IVA 21% calculado exactamente en centavos', () => {
     const dino = CATALOGO_BY_CODIGO.get('6510')!;
     const p = recalcularPedido(makePedidoBase({ lineas: [resolverLinea(dino, 3, '')], descuentoPorc: 10 }));
-    expect(p.subtotalNeto).toBe(28515);
-    expect(p.montoDescuento).toBe(2851.5);
-    expect(p.baseImponible).toBe(25663.5);
-    expect(p.iva21).toBe(5389.34);
-    expect(p.totalFacturado).toBe(31052.84);
+    expect(p.subtotalNeto).toBe(31350);
+    expect(p.montoDescuento).toBe(3135);
+    expect(p.baseImponible).toBe(28215);
+    expect(p.iva21).toBe(5925.15);
+    expect(p.totalFacturado).toBe(34140.15);
   });
 
   // 5-13: Reglas determinísticas de talles/colores
@@ -302,7 +316,7 @@ describe('MIBI Core — Catálogo, Centavos, Excel, Seguridad y RBAC', () => {
   it('16. Resumen financiero agrega correctamente los 4 indicadores', () => {
     const dino = CATALOGO_BY_CODIGO.get('6510')!;
     const p1 = recalcularPedido(
-      makePedidoBase({ id: '1', lineas: [resolverLinea(dino, 1, '')], medioPago: 'Transferencia / Efectivo', montoAbonado: 11501.05 })
+      makePedidoBase({ id: '1', lineas: [resolverLinea(dino, 1, '')], medioPago: 'Transferencia / Efectivo', montoAbonado: 12644.5 })
     );
     const p2 = recalcularPedido(
       makePedidoBase({
@@ -315,10 +329,10 @@ describe('MIBI Core — Catálogo, Centavos, Excel, Seguridad y RBAC', () => {
     const p3 = recalcularPedido(makePedidoBase({ id: '3', lineas: [resolverLinea(dino, 1, '')], medioPago: 'Sin pagar' }));
     const res = calcularResumenFinanciero([p1, p2, p3]);
     expect(res.porArmar).toBe(3);
-    expect(res.cobradoEnMano).toBe(11501.05);
-    expect(res.enCheques).toBe(11501.05);
+    expect(res.cobradoEnMano).toBe(12644.5);
+    expect(res.enCheques).toBe(12644.5);
     expect(res.chequesPorVencer).toBe(1);
-    expect(res.faltaPago).toBe(11501.05);
+    expect(res.faltaPago).toBe(12644.5);
   });
 
   // 17-24: Parser Excel & CSV & Importador histórico
@@ -636,7 +650,7 @@ describe('MIBI Core — Catálogo, Centavos, Excel, Seguridad y RBAC', () => {
       detalleCheque: '',
       lineas: [lineaManipulada]
     });
-    expect(creado.subtotalNeto).toBe(2 * 9505);
+    expect(creado.subtotalNeto).toBe(2 * 10450);
   });
 
   it('36. DAL: permite editar cliente y whatsapp desde el panel de pedido sin alterar importes ni perder historial', async () => {
@@ -1211,7 +1225,7 @@ describe('MIBI Core — Catálogo, Centavos, Excel, Seguridad y RBAC', () => {
       descuentoPorc: 0,
       medioPago: 'Cheque',
       montoAbonado: 0,
-      montoCheque: 2 * 9505 * 1.21,
+      montoCheque: 2 * 10450 * 1.21,
       fechaRecepcionCheque: hoy,
       fechaAcreditacionCheque: addDaysISO(hoy, 30),
       detalleCheque: 'Banco Nación',
@@ -3482,8 +3496,22 @@ Mandar sin falta antes del viernes</text>
     expect(textoHoja).not.toContain('Secreto financiero');
   });
 
-  it('90. Multi-cheques Test G: Retrocompatibilidad 100% (Lista 006 $3.560.673,05 y migración sin deriva)', async () => {
+  it('90. Multi-cheques Test G: Retrocompatibilidad 100% (invariante $3.560.673,05, Lista 006 Dic 26 y migración sin deriva)', async () => {
     const hoy = getTodayISO();
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const calcHistorico = recalcularPedido(
+      makePedidoBase({
+        lineas: [{ ...resolverLinea(dino, 1, ''), precioUnitarioNeto: 2942705 }],
+        descuentoPorc: 0,
+        medioPago: 'Sin pagar',
+        montoAbonado: 0,
+        montoCheque: 0
+      })
+    );
+    expect(calcHistorico.subtotalNeto).toBe(2942705);
+    expect(calcHistorico.iva21).toBe(617968.05);
+    expect(calcHistorico.totalFacturado).toBe(3560673.05);
+
     const ejemplo = crearLineasEjemploLista006();
     const baseLista006 = makePedidoBase({
       lineas: ejemplo,
@@ -3493,9 +3521,9 @@ Mandar sin falta antes del viernes</text>
       montoCheque: 0
     });
     const calc006 = recalcularPedido(baseLista006);
-    expect(calc006.subtotalNeto).toBe(2942705);
-    expect(calc006.iva21).toBe(617968.05);
-    expect(calc006.totalFacturado).toBe(3560673.05);
+    expect(calc006.subtotalNeto).toBe(3158152);
+    expect(calc006.iva21).toBe(663211.92);
+    expect(calc006.totalFacturado).toBe(3821363.92);
 
     // Equivalencia exacta entre registro legacy (cheques undefined) y fila única migrada a pedido_cheques
     const prod = CATALOGO_MIBI.find((p) => p.variantes.length === 1)!;
@@ -3576,5 +3604,144 @@ Mandar sin falta antes del viernes</text>
     expect(conSegundo.montoAbonadoDirecto).toBe(5000);
     expect(conSegundo.montoAbonado).toBe(5000);
     expect(conSegundo.montoCheque).toBe(15000);
+  });
+
+  // L1-L5: Lista Oficial N. 006 (01/12/2026) y motor de re-preciado transaccional
+  it('L1. Lista N. 006 (01/12/2026) cubre exactamente 49 grupos oficiales en CATALOGO_MIBI y preserva los 32 fuera del PDF', () => {
+    const keys = Object.keys(PRECIOS_LISTA_006_DIC_2026);
+    expect(LISTA_PRECIOS_VIGENTE_META.numero).toBe('006');
+    expect(LISTA_PRECIOS_VIGENTE_META.fechaVigencia).toBe('2026-12-01');
+    expect(keys).toHaveLength(49);
+
+    const catalogoByGrupo = new Map(CATALOGO_EXTENDIDO_MIBI.map((p) => [p.idGrupo, p]));
+    for (const [idGrupo, precioOficial] of Object.entries(PRECIOS_LISTA_006_DIC_2026)) {
+      const prod = catalogoByGrupo.get(idGrupo);
+      expect(prod, `Falta idGrupo oficial ${idGrupo}`).toBeDefined();
+      expect(prod?.precioNeto).toBe(precioOficial);
+    }
+
+    const fueraDePdf = CATALOGO_EXTENDIDO_MIBI.filter((p) => !(p.idGrupo in PRECIOS_LISTA_006_DIC_2026));
+    expect(fueraDePdf).toHaveLength(32);
+    expect(catalogoByGrupo.get('6610')?.precioNeto).toBe(36370);
+    expect(catalogoByGrupo.get('6611')?.precioNeto).toBe(36370);
+    expect(catalogoByGrupo.get('6539')?.precioNeto).toBe(46612);
+  });
+
+  it('L2. resolverPrecioListaParaLinea mapea idGrupo, variantes sueltas y desglose, y excluye ADHOC/CUSTOM/fuera de lista', () => {
+    expect(resolverPrecioListaParaLinea({ idGrupo: '6504-6505' })).toEqual({
+      matched: true,
+      idGrupoOficial: '6504-6505',
+      precioNeto: 51270
+    });
+    expect(resolverPrecioListaParaLinea({ idGrupo: '6504' })).toEqual({
+      matched: true,
+      idGrupoOficial: '6504-6505',
+      precioNeto: 51270
+    });
+    expect(
+      resolverPrecioListaParaLinea({
+        idGrupo: 'LEGADO',
+        desglose: [{ codigo: '6568' }]
+      })
+    ).toEqual({
+      matched: true,
+      idGrupoOficial: '6540-6568',
+      precioNeto: 51270
+    });
+    expect(resolverPrecioListaParaLinea({ idGrupo: 'ADHOC-6504' })).toEqual({ matched: false });
+    expect(resolverPrecioListaParaLinea({ idGrupo: 'CUSTOM-99' })).toEqual({ matched: false });
+    expect(resolverPrecioListaParaLinea({ idGrupo: '6539' })).toEqual({ matched: false });
+    expect(resolverPrecioListaParaLinea({ idGrupo: '6526' })).toEqual({ matched: false });
+  });
+
+  it('L3. repreciarPedidoConLista aplica descuento e IVA en centavos, preserva líneas fuera de lista y respeta override vacío', () => {
+    const shark = CATALOGO_BY_CODIGO.get('6504')!;
+    const chalecoNeon = CATALOGO_BY_CODIGO.get('6539')!;
+    const lineaSharkVieja = { ...resolverLinea(shark, 2, '2 y 0'), precioUnitarioNeto: 46611.57 };
+    const lineaNeonPreservada = resolverLinea(chalecoNeon, 1, '');
+
+    const pedido = recalcularPedido(
+      makePedidoBase({
+        numeroPedido: '0099',
+        descuentoPorc: 15,
+        lineas: [lineaSharkVieja, lineaNeonPreservada]
+      })
+    );
+
+    const res = repreciarPedidoConLista(pedido);
+    expect(res.modificado).toBe(true);
+    expect(res.omitidoPorOverride).toBe(false);
+    expect(res.lineasActualizadasCount).toBe(1);
+    expect(res.lineasFueraDeLista).toHaveLength(1);
+    expect(res.lineasFueraDeLista[0]?.idGrupo).toBe('6539');
+    expect(res.requiereRevisionCobranza).toBe(false);
+
+    // 2 * 51270 + 46612 = 149152.00 neto -> -15% desc = 126779.20 -> +21% IVA = 153402.83
+    expect(res.pedidoRecalculado.subtotalNeto).toBe(149152);
+    expect(res.totalNuevo).toBe(153402.83);
+    expect(res.totalNuevo).toBe(res.pedidoRecalculado.totalFacturado);
+
+    const pedidoOverrideVacio = recalcularPedido(
+      makePedidoBase({
+        numeroPedido: '0100',
+        lineas: [],
+        totalFacturadoOverride: 50000
+      })
+    );
+    const resOverride = repreciarPedidoConLista(pedidoOverrideVacio);
+    expect(resOverride.modificado).toBe(false);
+    expect(resOverride.omitidoPorOverride).toBe(true);
+  });
+
+  it('L4. repreciarPedidoConLista detecta requiereRevisionCobranza con cheques o señas y blinda sobre-cobertura', () => {
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const lineaVieja = { ...resolverLinea(dino, 4, ''), precioUnitarioNeto: 9505 };
+    const hoy = getTodayISO();
+    const pedConCheque = recalcularPedido(
+      makePedidoBase({
+        numeroPedido: '0101',
+        medioPago: 'Cheque',
+        montoAbonado: 5000,
+        montoCheque: 30000,
+        fechaRecepcionCheque: hoy,
+        fechaAcreditacionCheque: addDaysISO(hoy, 30),
+        lineas: [lineaVieja]
+      })
+    );
+
+    const res = repreciarPedidoConLista(pedConCheque);
+    expect(res.modificado).toBe(true);
+    expect(res.requiereRevisionCobranza).toBe(true);
+    // 4 * 10450 * 1.21 = 50578.00 -> saldo = 50578 - 5000 = 45578 -> sin respaldo = 45578 - 30000 = 15578
+    expect(res.totalNuevo).toBe(50578);
+    expect(res.saldoNuevo).toBe(45578);
+    expect(res.pedidoRecalculado.deudaSinRespaldo).toBe(15578);
+
+    // Si una lista promocional bajara el total por debajo de abonado + cheques ya acreditados/cargados, lanza error de invariante
+    expect(() =>
+      repreciarPedidoConLista(pedConCheque, {
+        [dino.idGrupo]: 1000
+      })
+    ).toThrow(/Invariante contable/);
+  });
+
+  it('L5. repreciarPedidoConLista es 100% idempotente al ejecutarse una segunda vez sobre el pedido re-preciado', () => {
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const pedidoInicial = recalcularPedido(
+      makePedidoBase({
+        numeroPedido: '0102',
+        lineas: [{ ...resolverLinea(dino, 3, ''), precioUnitarioNeto: 9505 }]
+      })
+    );
+    const primera = repreciarPedidoConLista(pedidoInicial);
+    expect(primera.modificado).toBe(true);
+    expect(primera.lineasActualizadasCount).toBe(1);
+
+    const segunda = repreciarPedidoConLista(primera.pedidoRecalculado);
+    expect(segunda.modificado).toBe(false);
+    expect(segunda.lineasActualizadasCount).toBe(0);
+    expect(segunda.diferenciaTotal).toBe(0);
+    expect(segunda.totalNuevo).toBe(primera.totalNuevo);
+    expect(segunda.requiereRevisionCobranza).toBe(false);
   });
 });

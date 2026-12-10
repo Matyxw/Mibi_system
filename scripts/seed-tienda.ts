@@ -1,9 +1,11 @@
 /**
  * Seed idempotente para poblar catalogo_productos, catalogo_variantes y tienda_config
  * desde CATALOGO_EXTENDIDO_MIBI + productos_custom + src/lib/tienda-imagenes-seed.json.
- * Nunca sobrescribe stock_actual ni stock_reservado de variantes existentes.
+ * Nunca sobrescribe stock_actual, stock_reservado ni publicado_tienda de registros existentes.
  *
- * Uso: npx.cmd tsx scripts/seed-tienda.ts
+ * Uso:
+ *   npx.cmd tsx scripts/seed-tienda.ts
+ *   npx.cmd tsx scripts/seed-tienda.ts --sync-prices   (sincroniza precio_neto desde PRECIOS_LISTA_006_DIC_2026)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +24,8 @@ import {
   productosCustom,
   tiendaConfig
 } from '../src/lib/db/schema';
-import { round2 } from '../src/lib/finanzas';
+import { fromCents, round2, toCents } from '../src/lib/finanzas';
+import { PRECIOS_LISTA_006_DIC_2026 } from '../src/lib/precios-lista';
 import type { ImagenProductoTienda, ProductoCustomRecord } from '../src/lib/types';
 
 const SEED_IMGS_PATH = path.resolve(process.cwd(), 'src/lib/tienda-imagenes-seed.json');
@@ -40,6 +43,7 @@ const slugify = (nombre: string, idGrupo: string): string => {
 };
 
 async function main(): Promise<void> {
+  const syncPrices = process.argv.includes('--sync-prices');
   const imgsMap: Record<string, ImagenProductoTienda[]> = fs.existsSync(SEED_IMGS_PATH)
     ? (JSON.parse(fs.readFileSync(SEED_IMGS_PATH, 'utf8')) as Record<string, ImagenProductoTienda[]>)
     : {};
@@ -55,12 +59,14 @@ async function main(): Promise<void> {
       ...customActivos.map((c) => ({ ...c, esCustomOrigen: true }))
     ];
     let nuevosProds = 0;
+    let preciosSincronizados = 0;
     let nuevasVars = 0;
     const now = Date.now();
 
     items.forEach((p, idx) => {
       const imgs = imgsMap[p.idGrupo] ?? [];
-      if (!store.catalogoProductos.some((x) => x.idGrupo === p.idGrupo)) {
+      const existing = store.catalogoProductos.find((x) => x.idGrupo === p.idGrupo);
+      if (!existing) {
         store.catalogoProductos.push({
           idGrupo: p.idGrupo,
           slug: slugify(p.nombre, p.idGrupo),
@@ -82,6 +88,20 @@ async function main(): Promise<void> {
           updatedAt: now
         });
         nuevosProds += 1;
+      } else if (syncPrices && !p.esCustomOrigen) {
+        const oficialPrecio = PRECIOS_LISTA_006_DIC_2026[p.idGrupo];
+        if (oficialPrecio !== undefined) {
+          const nuevoNeto = fromCents(toCents(oficialPrecio));
+          existing.precioNeto = nuevoNeto;
+          if (
+            existing.precioListaAnterior !== null &&
+            toCents(existing.precioListaAnterior) <= toCents(nuevoNeto)
+          ) {
+            existing.precioListaAnterior = null;
+          }
+          existing.updatedAt = now;
+          preciosSincronizados += 1;
+        }
       }
       p.variantes.forEach((v, vIdx) => {
         if (!store.catalogoVariantes.some((x) => x.codigo === v.codigo)) {
@@ -106,7 +126,9 @@ async function main(): Promise<void> {
     }
     writeLocalStore(store);
     console.log(
-      `Seed local OK (.local-data/mibi-dev.json): ${nuevosProds} productos nuevos, ${nuevasVars} variantes nuevas.`
+      `Seed local OK (.local-data/mibi-dev.json): ${nuevosProds} productos nuevos, ${nuevasVars} variantes nuevas${
+        syncPrices ? `, ${preciosSincronizados} precios sincronizados` : ''
+      }.`
     );
     return;
   }
@@ -143,6 +165,7 @@ async function main(): Promise<void> {
     ];
 
     let nuevosProds = 0;
+    let preciosSincronizados = 0;
     let nuevasVars = 0;
 
     for (let idx = 0; idx < items.length; idx++) {
@@ -168,16 +191,37 @@ async function main(): Promise<void> {
         nuevosProds += 1;
       } else {
         const curImgs = Array.isArray(ex.imagenesJson) ? ex.imagenesJson : [];
-        await tx
-          .update(catalogoProductos)
-          .set({
-            nombre: p.nombre,
-            rubro: p.rubro,
-            precioNeto: round2(p.precioNeto).toFixed(2),
-            imagenesJson: curImgs.length === 0 && imgs.length > 0 ? imgs : curImgs,
-            updatedAt: new Date()
-          })
-          .where(eq(catalogoProductos.idGrupo, p.idGrupo));
+        const imgsFallback = curImgs.length === 0 && imgs.length > 0 ? imgs : null;
+        const oficialPrecio = !p.esCustomOrigen ? PRECIOS_LISTA_006_DIC_2026[p.idGrupo] : undefined;
+
+        if (syncPrices && oficialPrecio !== undefined) {
+          const nuevoNeto = fromCents(toCents(oficialPrecio));
+          const prevListaAnt =
+            ex.precioListaAnterior !== null ? Number(ex.precioListaAnterior) : null;
+          const nextListaAnt =
+            prevListaAnt !== null && toCents(prevListaAnt) <= toCents(nuevoNeto)
+              ? null
+              : ex.precioListaAnterior;
+
+          await tx
+            .update(catalogoProductos)
+            .set({
+              precioNeto: nuevoNeto.toFixed(2),
+              precioListaAnterior: nextListaAnt,
+              ...(imgsFallback ? { imagenesJson: imgsFallback } : {}),
+              updatedAt: new Date()
+            })
+            .where(eq(catalogoProductos.idGrupo, p.idGrupo));
+          preciosSincronizados += 1;
+        } else if (imgsFallback) {
+          await tx
+            .update(catalogoProductos)
+            .set({
+              imagenesJson: imgsFallback,
+              updatedAt: new Date()
+            })
+            .where(eq(catalogoProductos.idGrupo, p.idGrupo));
+        }
       }
 
       for (let vIdx = 0; vIdx < p.variantes.length; vIdx++) {
@@ -201,7 +245,9 @@ async function main(): Promise<void> {
 
     await tx.insert(tiendaConfig).values({ id: 1 }).onConflictDoNothing();
     console.log(
-      `Seed Supabase OK: ${nuevosProds} productos nuevos, ${nuevasVars} variantes nuevas (stock existente preservado).`
+      `Seed Supabase OK: ${nuevosProds} productos nuevos, ${nuevasVars} variantes nuevas (stock existente preservado${
+        syncPrices ? `, ${preciosSincronizados} precios Lista N. 006 sincronizados` : ''
+      }).`
     );
   });
 
