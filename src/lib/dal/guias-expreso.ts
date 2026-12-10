@@ -12,6 +12,7 @@ import {
 } from '@/lib/db/schema';
 import { normalizarTexto } from '@/lib/excel-parser';
 import { fromCents, getTodayISO, toCents } from '@/lib/finanzas';
+import { formatDateTimeAR } from '@/lib/tiempo-ar';
 import {
   calcularTotalesGuia,
   EXPRESOS_SUGERIDOS,
@@ -619,8 +620,7 @@ export const crearGuiaExpresoDal = async (
 
     if (pedRef) {
       const kgTxt = totales.totalKilos > 0 ? ` · ${totales.totalKilos} kg` : '';
-      const d = new Date(now);
-      const fechaHora = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const fechaHora = formatDateTimeAR(now);
       pedRef.historial.unshift({
         fechaHora,
         usuario: session.nombre,
@@ -919,8 +919,7 @@ export const actualizarGuiaExpresoDal = async (
     if (prev.pedidoId) {
       const ped = store.pedidos.find((p) => p.id === prev.pedidoId && !p.deletedAt);
       if (ped) {
-        const d = new Date(now);
-        const fechaHora = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const fechaHora = formatDateTimeAR(now);
         const kgTxt = next.totales.totalKilos > 0 ? ` · ${next.totales.totalKilos} kg` : '';
         ped.historial.unshift({
           fechaHora,
@@ -1128,8 +1127,7 @@ export const anularGuiaExpresoDal = async (
     if (prev.pedidoId) {
       const ped = store.pedidos.find((p) => p.id === prev.pedidoId && !p.deletedAt);
       if (ped) {
-        const d = new Date(now);
-        const fechaHora = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const fechaHora = formatDateTimeAR(now);
         ped.historial.unshift({
           fechaHora,
           usuario: session.nombre,

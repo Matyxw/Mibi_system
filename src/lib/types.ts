@@ -221,6 +221,7 @@ export interface DesgloseVariante {
 export interface LineaPedido {
   idLinea: string;
   idGrupo: string;
+  orden?: number;
   nombreProducto: string;
   rubro: string;
   precioUnitarioNeto: number;

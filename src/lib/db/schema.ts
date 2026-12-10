@@ -3,6 +3,7 @@ import 'server-only';
 import {
   boolean,
   date,
+  index,
   integer,
   jsonb,
   numeric,
@@ -161,23 +162,28 @@ export const pedidos = pgTable('pedidos', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
 
-export const pedidoLineas = pgTable('pedido_lineas', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  pedidoId: uuid('pedido_id')
-    .notNull()
-    .references(() => pedidos.id, { onDelete: 'cascade' }),
-  idLinea: text('id_linea').notNull(),
-  idGrupo: text('id_grupo').notNull(),
-  nombreProducto: text('nombre_producto').notNull(),
-  rubro: text('rubro').notNull(),
-  precioUnitarioNeto: numeric('precio_unitario_neto', { precision: 14, scale: 2 }).notNull(),
-  cantidadTotal: integer('cantidad_total').notNull(),
-  notaCliente: text('nota_cliente').notNull().default(''),
-  estado: text('estado').$type<'OK' | 'REQUIERE_REVISION'>().notNull(),
-  requiereRevision: boolean('requiere_revision').notNull().default(false),
-  motivoRevision: text('motivo_revision'),
-  desgloseJson: jsonb('desglose_json').$type<DesgloseVariante[]>().notNull().default([])
-});
+export const pedidoLineas = pgTable(
+  'pedido_lineas',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    pedidoId: uuid('pedido_id')
+      .notNull()
+      .references(() => pedidos.id, { onDelete: 'cascade' }),
+    idLinea: text('id_linea').notNull(),
+    idGrupo: text('id_grupo').notNull(),
+    orden: integer('orden').notNull().default(0),
+    nombreProducto: text('nombre_producto').notNull(),
+    rubro: text('rubro').notNull(),
+    precioUnitarioNeto: numeric('precio_unitario_neto', { precision: 14, scale: 2 }).notNull(),
+    cantidadTotal: integer('cantidad_total').notNull(),
+    notaCliente: text('nota_cliente').notNull().default(''),
+    estado: text('estado').$type<'OK' | 'REQUIERE_REVISION'>().notNull(),
+    requiereRevision: boolean('requiere_revision').notNull().default(false),
+    motivoRevision: text('motivo_revision'),
+    desgloseJson: jsonb('desglose_json').$type<DesgloseVariante[]>().notNull().default([])
+  },
+  (t) => [index('idx_pedido_lineas_pedido_orden').on(t.pedidoId, t.orden)]
+);
 
 export const pedidoHistorial = pgTable('pedido_historial', {
   id: uuid('id').defaultRandom().primaryKey(),

@@ -408,17 +408,17 @@ export const CATALOGO_MIBI: ReadonlyArray<ProductoCatalogo> = [
   // 5. VARIOS Y PACKAGING
   {
     idGrupo: '6610',
-    nombre: 'Pelela Lola V1',
+    nombre: 'Pelela Lolo',
     rubro: 'PELELAS',
     precioNeto: 36370,
-    variantes: [{ codigo: '6610', etiqueta: 'Único', aliases: ['unico', '6610'] }]
+    variantes: [{ codigo: '6610', etiqueta: 'Único', aliases: ['unico', '6610', 'pelela lolo', 'lolo'] }]
   },
   {
     idGrupo: '6611',
-    nombre: 'Pelela Lola V2',
+    nombre: 'Pelela Lola',
     rubro: 'PELELAS',
     precioNeto: 36370,
-    variantes: [{ codigo: '6611', etiqueta: 'Único', aliases: ['unico', '6611'] }]
+    variantes: [{ codigo: '6611', etiqueta: 'Único', aliases: ['unico', '6611', 'pelela lola', 'lola'] }]
   },
   {
     idGrupo: '6612',

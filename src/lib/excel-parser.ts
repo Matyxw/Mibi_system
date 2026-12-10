@@ -6,6 +6,7 @@ import {
   CATALOGO_EXTENDIDO_MIBI
 } from './catalogo-mibi';
 import { addDaysISO, formatNowDateTime, getTodayISO, recalcularPedido, round2 } from './finanzas';
+import { getDatePartsAR } from './tiempo-ar';
 import { normalizarCuit, validarCuit } from './import/numeros';
 import { limpiarTextoComentarioExcel } from './import/xlsx-estilos';
 import type {
@@ -642,7 +643,10 @@ export const expandirCeldasCombinadas = (ws: SheetJSWorkSheet): CellPrimitive[][
         row.push(null);
       } else if (cell && cell.v !== undefined) {
         if (cell.v instanceof Date) {
-          row.push(cell.v.toISOString().slice(0, 10));
+          const y = String(cell.v.getUTCFullYear()).padStart(4, '0');
+          const m = String(cell.v.getUTCMonth() + 1).padStart(2, '0');
+          const d = String(cell.v.getUTCDate()).padStart(2, '0');
+          row.push(`${y}-${m}-${d}`);
         } else if (typeof cell.v === 'string') {
           row.push(limpiarTextoInvisible(cell.v));
         } else {
@@ -2890,7 +2894,7 @@ export const parsearFechaExcel = (raw: CellPrimitive, fallbackISO: string): stri
   if (dmy) {
     const day = (dmy[1] ?? '').padStart(2, '0');
     const month = (dmy[2] ?? '').padStart(2, '0');
-    let year = dmy[3] ? (dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3]) : String(new Date().getFullYear());
+    let year = dmy[3] ? (dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3]) : String(getDatePartsAR().year);
     if (year === '2006') year = '2026';
     return `${year}-${month}-${day}`;
   }

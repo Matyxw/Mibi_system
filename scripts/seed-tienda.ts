@@ -206,6 +206,8 @@ async function main(): Promise<void> {
           await tx
             .update(catalogoProductos)
             .set({
+              slug: slugify(p.nombre, p.idGrupo),
+              nombre: p.nombre,
               precioNeto: nuevoNeto.toFixed(2),
               precioListaAnterior: nextListaAnt,
               ...(imgsFallback ? { imagenesJson: imgsFallback } : {}),

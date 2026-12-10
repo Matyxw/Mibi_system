@@ -22,9 +22,23 @@ import {
   recalcularPedido,
   resumirChequesPedido,
   round2,
+  sortLineasDeterministico,
   toCents
 } from '@/lib/finanzas';
 import {
+  diferenciaDiasCalendarioISO,
+  endOfDayARMs,
+  formatDateAR,
+  formatDateTimeAR,
+  formatTimeAR,
+  getTodayARISO,
+  startOfDayARMs,
+  sumarDiasISO,
+  TIMEZONE_AR
+} from '@/lib/tiempo-ar';
+import { detectarMundoMibi } from '@/lib/tienda-identidad';
+import {
+  identificarProductoPorDescripcion,
   aplicarLineaAlBorrador,
   aplicarResolucionLinea,
   crearLineasEjemploLista006,
@@ -109,6 +123,7 @@ import {
   eliminarChequePedidoDal,
   enviarPedidosACuentasDal,
   listarPedidosDal,
+  mapDbRowsToPedidos,
   marcarPedidoVistoDal,
   normalizarDesgloseJson,
   obtenerPedidoPorIdDal,
@@ -119,8 +134,13 @@ import {
   resolverIncidenciaDepositoDal,
   restorePedidosDal,
   retirarAsignacionDal,
+  sanitizePedidoForRole,
   softDeletePedidosDal
 } from '@/lib/dal/pedidos';
+import {
+  obtenerProductoTiendaPorSlugDal,
+  seedCatalogoTiendaInternal
+} from '@/lib/dal/tienda-catalogo';
 import { cambiarRolUsuarioDal, listarUsuariosDal, toggleActivoUsuarioDal } from '@/lib/dal/usuarios';
 import {
   crearProductoCatalogoDal,
@@ -4463,5 +4483,380 @@ Mandar sin falta antes del viernes</text>
     expect(rotulosName).toMatch(/^Rotulos_Bultos_MIBI_00001_[A-Za-z0-9_]+$/);
     expect(guiaName).not.toMatch(/[<>:"/\\|?*]/);
     expect(rotulosName).not.toMatch(/[<>:"/\\|?*]/);
+  });
+});
+
+describe('PILAR 1 — Motor Canónico de Hora Argentina (America/Argentina/Buenos_Aires · UTC-3)', () => {
+  it('T1. Formatea fechas y cambio de día AR correctamente respecto a UTC', () => {
+    expect(TIMEZONE_AR).toBe('America/Argentina/Buenos_Aires');
+    expect(formatDateTimeAR('2026-12-10T16:30:00.000Z')).toBe('10/12/2026 13:30');
+    expect(formatDateTimeAR('2026-12-11T01:30:00.000Z')).toBe('10/12/2026 22:30');
+    expect(formatDateAR('2026-12-11T01:30:00.000Z')).toBe('10/12/2026');
+    expect(getTodayARISO(new Date('2026-12-11T01:30:00.000Z'))).toBe('2026-12-10');
+    expect(formatTimeAR(new Date('2026-12-11T03:05:00.000Z'))).toBe('00:05');
+  });
+
+  it('T2. Salida idéntica bajo husos hostiles (UTC, Asia/Tokyo, America/Los_Angeles)', () => {
+    const prevTz = process.env.TZ;
+    const instante = new Date('2026-12-11T02:15:00.000Z');
+    const outputs: string[] = [];
+    try {
+      for (const tz of ['UTC', 'Asia/Tokyo', 'America/Los_Angeles']) {
+        process.env.TZ = tz;
+        outputs.push(`${getTodayARISO(instante)}|${formatDateTimeAR(instante)}|${formatTimeAR(instante)}`);
+      }
+    } finally {
+      if (prevTz === undefined) delete process.env.TZ;
+      else process.env.TZ = prevTz;
+    }
+    expect(outputs).toEqual([
+      '2026-12-10|10/12/2026 23:15|23:15',
+      '2026-12-10|10/12/2026 23:15|23:15',
+      '2026-12-10|10/12/2026 23:15|23:15'
+    ]);
+  });
+
+  it('T3. Aritmética de calendario ISO cruza mes y año sin deriva de zona horaria', () => {
+    expect(sumarDiasISO('2026-12-30', 5)).toBe('2027-01-04');
+    expect(sumarDiasISO('2026-03-01', -1)).toBe('2026-02-28');
+    expect(diferenciaDiasCalendarioISO('2027-01-04', '2026-12-30')).toBe(5);
+    expect(diferenciaDiasCalendarioISO('2026-12-30', '2027-01-04')).toBe(-5);
+  });
+
+  it('T4. mapDbRowsToPedidos formatea historial[].fechaHora en Argentina independientemente de TZ', () => {
+    const prevTz = process.env.TZ;
+    try {
+      process.env.TZ = 'Asia/Tokyo';
+      const baseDate = new Date('2026-12-10T16:30:00.000Z');
+      const mapped = mapDbRowsToPedidos(
+        [
+          {
+            id: 'ped_tz_1',
+            numeroPedido: '0099',
+            cliente: 'Comercio Test TZ',
+            vendedor: 'Administración',
+            whatsapp: '',
+            fechaPedido: '2026-12-10',
+            despachoPrevisto: '2026-12-15',
+            fechaDespacho: null,
+            fechaEntrega: null,
+            descuentoPorc: '0.00',
+            subtotalNeto: '0.00',
+            montoDescuento: '0.00',
+            baseImponible: '0.00',
+            iva21: '0.00',
+            totalFacturado: '0.00',
+            totalFacturadoOverride: null,
+            medioPago: 'Sin pagar',
+            montoAbonado: '0.00',
+            montoAbonadoDirecto: '0.00',
+            montoCheque: '0.00',
+            chequeAcreditado: false,
+            fechaRecepcionCheque: null,
+            fechaAcreditacionCheque: null,
+            detalleCheque: '',
+            saldoPendiente: '0.00',
+            deudaSinRespaldo: '0.00',
+            estadoPago: 'Falta pago',
+            estadoArmado: 'Por armar',
+            estadoEnvio: 'Pendiente',
+            transporte: '',
+            nroSeguimiento: '',
+            observaciones: '',
+            detalleManualImportado: null,
+            createdBy: null,
+            incidenciaDeposito: '',
+            incidenciaAt: null,
+            incidenciaPor: '',
+            clienteId: null,
+            origen: 'ERP',
+            checkoutIdempotencyKey: null,
+            checkoutPayloadHash: null,
+            version: 1,
+            deletedAt: null,
+            createdAt: baseDate,
+            updatedAt: baseDate
+          }
+        ],
+        [],
+        [
+          {
+            id: 'hist_1',
+            pedidoId: 'ped_tz_1',
+            usuarioId: null,
+            usuarioNombre: 'Admin',
+            rol: 'Administración',
+            accion: 'Evento UTC-3',
+            createdAt: baseDate
+          }
+        ],
+        [],
+        []
+      );
+      expect(mapped[0]?.historial[0]?.fechaHora).toBe('10/12/2026 13:30');
+    } finally {
+      if (prevTz === undefined) delete process.env.TZ;
+      else process.env.TZ = prevTz;
+    }
+  });
+
+  it('T5. startOfDayARMs y endOfDayARMs delimitan exactamente la jornada 00:00..23:59 UTC-3', () => {
+    const start = startOfDayARMs('2026-12-10');
+    const end = endOfDayARMs('2026-12-10');
+    expect(new Date('2026-12-10T03:00:00.000Z').getTime()).toBe(start);
+    expect(new Date('2026-12-11T02:59:59.000Z').getTime()).toBeLessThanOrEqual(end);
+    expect(new Date('2026-12-11T03:00:00.000Z').getTime()).toBeGreaterThan(end);
+  });
+});
+
+describe('PILAR 2 — Ordenamiento Determinístico Inmutable de Líneas (pedido_lineas.orden)', () => {
+  beforeEach(() => {
+    mockSession = {
+      userId: '00000000-0000-4000-8000-000000000001',
+      username: 'admin',
+      nombre: 'Administración',
+      rol: 'ADMIN',
+      tokenVersion: 1
+    };
+  });
+
+  it('O1. sortLineasDeterministico ordena por orden ASC y desempata por idLinea ASC', () => {
+    const dino = resolverLinea(CATALOGO_BY_CODIGO.get('6510')!, 2, '');
+    const pileta = resolverLinea(CATALOGO_BY_CODIGO.get('6609')!, 1, '');
+    const shark = resolverLinea(CATALOGO_BY_CODIGO.get('6504')!, 2, '2 y 0');
+
+    const sorted = sortLineasDeterministico([
+      { ...shark, orden: 1 },
+      { ...dino, orden: 1 },
+      { ...pileta, orden: 0 }
+    ]);
+    expect(sorted.map((l) => l.idGrupo)).toEqual(['6609', '6504-6505', '6510']);
+  });
+
+  it('O2. crearPedidoDal asigna orden correlativo (0, 1, 2) respetando orden de ingreso', async () => {
+    const store = readLocalStore();
+    store.pedidos = [];
+    store.nextNumeroSeq = 0;
+    writeLocalStore(store);
+
+    const hoy = getTodayISO();
+    const l0 = resolverLinea(CATALOGO_BY_CODIGO.get('6609')!, 1, '');
+    const l1 = resolverLinea(CATALOGO_BY_CODIGO.get('6510')!, 2, '');
+    const l2 = resolverLinea(CATALOGO_BY_CODIGO.get('6610')!, 1, '');
+
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente Orden O2',
+      vendedor: 'Administración',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 5),
+      lineas: [l0, l1, l2],
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      observaciones: ''
+    });
+
+    expect(ped.lineas.map((l) => `${l.idGrupo}:${l.orden}`)).toEqual(['6609:0', '6510:1', '6610:2']);
+  });
+
+  it('O3. actualizarArticulosPedidoDal preserva orden original de supervivientes y agrega nuevas líneas al final', async () => {
+    const store = readLocalStore();
+    store.pedidos = [];
+    store.nextNumeroSeq = 0;
+    writeLocalStore(store);
+
+    const hoy = getTodayISO();
+    const l0 = resolverLinea(CATALOGO_BY_CODIGO.get('6609')!, 1, '');
+    const l1 = resolverLinea(CATALOGO_BY_CODIGO.get('6570')!, 2, '');
+    const l2 = resolverLinea(CATALOGO_BY_CODIGO.get('6510')!, 3, '');
+    const lNueva = resolverLinea(CATALOGO_BY_CODIGO.get('6611')!, 1, '');
+
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente Orden O3',
+      vendedor: 'Administración',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 5),
+      lineas: [l0, l1, l2],
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      observaciones: ''
+    });
+
+    const editRes = await actualizarArticulosPedidoDal({
+      pedidoId: ped.id,
+      expectedVersion: ped.version,
+      lineas: [l2, lNueva, { ...l0, cantidadTotal: 4, desglose: [{ ...l0.desglose[0]!, cantidad: 4 }] }]
+    });
+
+    expect(editRes.pedido.lineas.map((l) => `${l.idGrupo}:${l.orden}`)).toEqual([
+      '6609:0',
+      '6510:2',
+      '6611:3'
+    ]);
+  });
+
+  it('O4. N ediciones sucesivas sobre línea con múltiples variantes mantienen orden de líneas y desglose invariante', async () => {
+    const store = readLocalStore();
+    store.pedidos = [];
+    store.nextNumeroSeq = 0;
+    writeLocalStore(store);
+
+    const hoy = getTodayISO();
+    const chaleco = resolverLinea(CATALOGO_BY_CODIGO.get('6504')!, 4, '2 y 2');
+    const dino = resolverLinea(CATALOGO_BY_CODIGO.get('6510')!, 2, '');
+
+    let ped = await crearPedidoDal({
+      cliente: 'Cliente Orden O4',
+      vendedor: 'Administración',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 5),
+      lineas: [chaleco, dino],
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      observaciones: ''
+    });
+
+    for (let i = 1; i <= 3; i++) {
+      const chUpdated = {
+        ...ped.lineas[0]!,
+        cantidadTotal: 4 + i,
+        desglose: [...ped.lineas[0]!.desglose].reverse().map((d) =>
+          d.codigo === '6504' ? { ...d, cantidad: 2 + i } : { ...d }
+        )
+      };
+      const res = await actualizarArticulosPedidoDal({
+        pedidoId: ped.id,
+        expectedVersion: ped.version,
+        lineas: [ped.lineas[1]!, chUpdated]
+      });
+      ped = res.pedido;
+    }
+
+    expect(ped.lineas.map((l) => l.idGrupo)).toEqual(['6504-6505', '6510']);
+    expect(ped.lineas[0]?.desglose.map((d) => d.codigo)).toEqual(['6504', '6505']);
+  });
+
+  it('O5. generarBufferHojaDeposito y generarBufferPickingConsolidado exportan líneas en el orden exacto de pedido.lineas', () => {
+    const l6609 = { ...resolverLinea(CATALOGO_BY_CODIGO.get('6609')!, 1, ''), orden: 0 };
+    const l6510 = { ...resolverLinea(CATALOGO_BY_CODIGO.get('6510')!, 2, ''), orden: 1 };
+    const ped = recalcularPedido(
+      makePedidoBase({
+        numeroPedido: '0088',
+        lineas: [l6510, l6609]
+      })
+    );
+
+    const depRes = generarBufferHojaDeposito(ped);
+    expect(depRes.success).toBe(true);
+    const wbDep = XLSX.read(depRes.buffer!, { type: 'buffer' });
+    const rowsDep = XLSX.utils.sheet_to_json<string[]>(wbDep.Sheets[wbDep.SheetNames[0]!]!, { header: 1 });
+    const codesDep = rowsDep.map((r) => String(r[0] ?? '')).filter((c) => /^\d{4}$/.test(c));
+    expect(codesDep).toEqual(['6609', '6510']);
+
+    const pickRes = generarBufferPickingConsolidado([ped]);
+    expect(pickRes.success).toBe(true);
+    const wbPick = XLSX.read(pickRes.buffer!, { type: 'buffer' });
+    const rowsCli = XLSX.utils.sheet_to_json<string[]>(wbPick.Sheets['Desglose por Cliente']!, { header: 1 });
+    const codesCli = rowsCli.map((r) => String(r[3] ?? '')).filter((c) => /^\d{4}$/.test(c));
+    expect(codesCli).toEqual(['6609', '6510']);
+  });
+});
+
+describe('PILAR 3 — Corrección Canónica 6610 (Pelela Lolo) y 6611 (Pelela Lola)', () => {
+  it('P1. Catálogo oficial tiene 6610 = Pelela Lolo y 6611 = Pelela Lola con precio Lista 006 ($36.370)', () => {
+    const p6610 = CATALOGO_EXTENDIDO_MIBI.find((p) => p.idGrupo === '6610');
+    const p6611 = CATALOGO_EXTENDIDO_MIBI.find((p) => p.idGrupo === '6611');
+    expect(p6610?.nombre).toBe('Pelela Lolo');
+    expect(p6610?.rubro).toBe('PELELAS');
+    expect(p6610?.precioNeto).toBe(36370);
+    expect(p6611?.nombre).toBe('Pelela Lola');
+    expect(p6611?.rubro).toBe('PELELAS');
+    expect(p6611?.precioNeto).toBe(36370);
+    expect(CATALOGO_MIBI.some((p) => p.nombre === 'Pelela Lola V1' || p.nombre === 'Pelela Lola V2')).toBe(false);
+  });
+
+  it('P2. Aliases e identidad separan estrictamente Lolo (6610) de Lola (6611) sin colisiones', () => {
+    const v6610 = CATALOGO_BY_CODIGO.get('6610')?.variantes[0];
+    const v6611 = CATALOGO_BY_CODIGO.get('6611')?.variantes[0];
+    expect(v6610?.aliases).not.toContain('lola');
+    expect(v6610?.aliases).toContain('lolo');
+    expect(v6611?.aliases).not.toContain('lolo');
+    expect(v6611?.aliases).toContain('lola');
+    expect(detectarMundoMibi('Pelela Lolo')?.id).toBe('lolo');
+    expect(detectarMundoMibi('Pelela Lola')?.id).toBe('lola');
+  });
+
+  it('P3. identificarProductoPorDescripcion desambigua PELELA LOLO -> 6610 y PELELA LOLA -> 6611', () => {
+    const mLolo = identificarProductoPorDescripcion('PELELA LOLO');
+    const mLola = identificarProductoPorDescripcion('PELELA LOLA');
+    expect(mLolo?.idGrupo).toBe('6610');
+    expect(mLola?.idGrupo).toBe('6611');
+  });
+
+  it('P4. obtenerProductoTiendaPorSlugDal resuelve slugs canónicos y preserva retrocompatibilidad de slugs legacy', async () => {
+    await seedCatalogoTiendaInternal(40);
+    const canonLolo = await obtenerProductoTiendaPorSlugDal('pelela-lolo-6610');
+    const canonLola = await obtenerProductoTiendaPorSlugDal('pelela-lola-6611');
+    const legacyV1 = await obtenerProductoTiendaPorSlugDal('pelela-lola-v1-6610');
+    const legacyV2 = await obtenerProductoTiendaPorSlugDal('pelela-lola-v2-6611');
+
+    expect(canonLolo?.producto.idGrupo).toBe('6610');
+    expect(canonLolo?.producto.nombre).toBe('Pelela Lolo');
+    expect(canonLola?.producto.idGrupo).toBe('6611');
+    expect(canonLola?.producto.nombre).toBe('Pelela Lola');
+    expect(legacyV1?.producto.idGrupo).toBe('6610');
+    expect(legacyV2?.producto.idGrupo).toBe('6611');
+  });
+});
+
+describe('PILAR 4 — Invariantes Lista N. 006 y Zero-Leak Depósito con Orden Preso', () => {
+  it('V1. Repreciado con Lista N. 006 preserva orden de líneas y actualiza precios al centavo en Pelelas', () => {
+    const l0 = { ...resolverLinea(CATALOGO_BY_CODIGO.get('6610')!, 2, ''), orden: 0, precioUnitarioNeto: 33060 };
+    const l1 = { ...resolverLinea(CATALOGO_BY_CODIGO.get('6611')!, 3, ''), orden: 1, precioUnitarioNeto: 33060 };
+    const ped = recalcularPedido(makePedidoBase({ numeroPedido: '0035', lineas: [l0, l1] }));
+
+    const rep = repreciarPedidoConLista(ped, PRECIOS_LISTA_006_DIC_2026);
+    expect(rep.pedidoRecalculado.lineas.map((l) => `${l.idGrupo}:${l.orden}:${l.precioUnitarioNeto}`)).toEqual([
+      '6610:0:36370',
+      '6611:1:36370'
+    ]);
+  });
+
+  it('V2. sanitizePedidoForRole(DEPOSITO) censura montos y preserva orden determinístico de artículos', () => {
+    const ped = recalcularPedido(
+      makePedidoBase({
+        numeroPedido: '0040',
+        lineas: [
+          { ...resolverLinea(CATALOGO_BY_CODIGO.get('6611')!, 1, ''), orden: 1 },
+          { ...resolverLinea(CATALOGO_BY_CODIGO.get('6610')!, 2, ''), orden: 0 }
+        ]
+      })
+    );
+    const san = sanitizePedidoForRole(ped, 'DEPOSITO');
+    expect(san.lineas.map((l) => `${l.idGrupo}:${l.orden}:${l.precioUnitarioNeto}`)).toEqual([
+      '6610:0:0',
+      '6611:1:0'
+    ]);
+    expect(san.totalFacturado).toBe(0);
+    const dep = generarBufferHojaDeposito(san);
+    expect(dep.success).toBe(true);
+    expect(Buffer.from(dep.buffer!).toString('utf8')).not.toContain('36370');
   });
 });

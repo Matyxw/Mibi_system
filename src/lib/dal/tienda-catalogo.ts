@@ -411,8 +411,12 @@ export const seedCatalogoTiendaInternal = async (
         const mergedImgs =
           exProd.imagenes.length === 0 && producto.imagenes.length > 0
             ? producto.imagenes
-            : exProd.imagenes;
+            : exProd.imagenes.map((img, i) => ({
+                ...img,
+                alt: producto.imagenes[i]?.alt ?? img.alt
+              }));
         Object.assign(exProd, {
+          slug: producto.slug,
           nombre: producto.nombre,
           rubro: producto.rubro,
           precioNeto: producto.precioNeto,
@@ -497,13 +501,19 @@ export const seedCatalogoTiendaInternal = async (
         creadosProductos += 1;
       } else {
         const currentImgs = Array.isArray(exProd.imagenesJson) ? exProd.imagenesJson : [];
+        const syncImgs = currentImgs.map((img, i) => ({
+          ...img,
+          alt: producto.imagenes[i]?.alt ?? img.alt,
+          orden: img.orden ?? i + 1
+        }));
         const mergedImgs =
           currentImgs.length === 0 && producto.imagenes.length > 0
             ? producto.imagenes
-            : currentImgs;
+            : syncImgs;
         await tx
           .update(catalogoProductos)
           .set({
+            slug: producto.slug,
             nombre: producto.nombre,
             rubro: producto.rubro,
             precioNeto: producto.precioNeto.toFixed(2),
@@ -698,12 +708,20 @@ export const listarCatalogoTiendaDal = async (options?: {
   );
 };
 
+const LEGACY_PRODUCTO_SLUGS: Readonly<Record<string, string>> = {
+  'pelela-lola-v1-6610': '6610',
+  'pelela-lola-v2-6611': '6611'
+};
+
 export const obtenerProductoTiendaPorSlugDal = async (
   slug: string
 ): Promise<{ producto: ProductoTiendaDTO; relacionados: ProductoTiendaDTO[] } | null> =>
   withCatalogCache(['tienda-producto-slug-v1', slug], ['catalogo'], async () => {
     const todos = await listarCatalogoTiendaDal({ incluirOcultos: false });
-    const target = todos.find((p) => p.slug === slug);
+    const legacyGrupo = LEGACY_PRODUCTO_SLUGS[slug];
+    const target =
+      todos.find((p) => p.slug === slug) ??
+      (legacyGrupo ? todos.find((p) => p.idGrupo === legacyGrupo) : undefined);
     if (!target) return null;
     const relacionados = todos
       .filter((p) => p.idGrupo !== target.idGrupo && p.rubro === target.rubro)

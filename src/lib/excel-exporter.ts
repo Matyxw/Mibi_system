@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { MIBI_BRAND } from './catalogo-mibi';
 import { limpiarTextoInvisible } from './excel-parser';
-import { esDespachoAtrasado, formatShortDate, getTodayISO, resumirChequesPedido, round2 } from './finanzas';
+import { esDespachoAtrasado, formatShortDate, getTodayISO, resumirChequesPedido, round2, sortLineasDeterministico } from './finanzas';
 import type {
   CellPrimitive,
   Pedido,
@@ -102,7 +102,7 @@ export const generarBufferHojaDeposito = (pedido: Pedido): BufferHojaDepositoRes
 
   const filasArticulos: CellPrimitive[][] = [];
   let totalUnidades = 0;
-  for (const l of pedido.lineas) {
+  for (const l of sortLineasDeterministico(pedido.lineas)) {
     for (const d of l.desglose.filter((x) => x.cantidad > 0)) {
       totalUnidades += d.cantidad;
       filasArticulos.push([d.codigo, l.nombreProducto, d.etiqueta, d.cantidad]);
@@ -193,7 +193,7 @@ export const generarBufferPickingConsolidado = (
   let totalUnidades = 0;
 
   for (const p of validos) {
-    for (const l of p.lineas) {
+    for (const l of sortLineasDeterministico(p.lineas)) {
       for (const d of l.desglose.filter((x) => x.cantidad > 0)) {
         totalUnidades += d.cantidad;
         const existente = porSku.get(d.codigo);

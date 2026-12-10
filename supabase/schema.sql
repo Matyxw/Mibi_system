@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS public.pedido_lineas (
   pedido_id UUID NOT NULL REFERENCES public.pedidos(id) ON DELETE CASCADE,
   id_linea TEXT NOT NULL,
   id_grupo TEXT NOT NULL,
+  orden INTEGER NOT NULL DEFAULT 0,
   nombre_producto TEXT NOT NULL,
   rubro TEXT NOT NULL,
   precio_unitario_neto NUMERIC(14,2) NOT NULL CHECK (precio_unitario_neto >= 0),
@@ -181,6 +182,12 @@ CREATE TABLE IF NOT EXISTS public.pedido_lineas (
   motivo_revision TEXT,
   desglose_json JSONB NOT NULL DEFAULT '[]'::jsonb
 );
+
+ALTER TABLE public.pedido_lineas
+  ADD COLUMN IF NOT EXISTS orden INTEGER NOT NULL DEFAULT 0;
+
+CREATE INDEX IF NOT EXISTS idx_pedido_lineas_pedido_orden
+  ON public.pedido_lineas (pedido_id, orden);
 
 DO $$
 BEGIN

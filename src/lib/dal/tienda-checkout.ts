@@ -146,9 +146,10 @@ const construirLineasDesdeCatalogo = (
     byGrupo.set(match.prod.idGrupo, entry);
   }
 
-  return Array.from(byGrupo.values()).map(({ prod, desglose }) => ({
+  return Array.from(byGrupo.values()).map(({ prod, desglose }, idx) => ({
     idLinea: `web-${prod.idGrupo}`,
     idGrupo: prod.idGrupo,
+    orden: idx,
     nombreProducto: prod.nombre,
     rubro: prod.rubro,
     precioUnitarioNeto: prod.precioNeto,
@@ -1266,10 +1267,11 @@ export const crearPedidoDesdeTiendaDal = async (
     });
 
     await tx.insert(pedidoLineas).values(
-      nuevo.lineas.map((l) => ({
+      nuevo.lineas.map((l, idx) => ({
         pedidoId: nuevo.id,
         idLinea: l.idLinea,
         idGrupo: l.idGrupo,
+        orden: typeof l.orden === 'number' && Number.isFinite(l.orden) ? l.orden : idx,
         nombreProducto: l.nombreProducto,
         rubro: l.rubro,
         precioUnitarioNeto: toNumericStr(l.precioUnitarioNeto),

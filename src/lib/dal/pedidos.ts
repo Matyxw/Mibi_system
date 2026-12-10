@@ -29,8 +29,10 @@ import {
   ordenarChequesPedido,
   recalcularPedido,
   round2,
+  sortLineasDeterministico,
   toCents
 } from '@/lib/finanzas';
+import { formatDateTimeAR } from '@/lib/tiempo-ar';
 import {
   isDepositoRole,
   rolUsuarioToLabel,
@@ -210,6 +212,72 @@ export interface ActualizarArticulosResult {
   resumenAjuste: ResumenAjusteArticulos;
 }
 
+const ordenarDesgloseDeterministico = (
+  desglose: ReadonlyArray<DesgloseVariante>,
+  ordenPreferidoCodigos: ReadonlyArray<string>
+): DesgloseVariante[] => {
+  if (desglose.length <= 1 || ordenPreferidoCodigos.length === 0) {
+    return [...desglose];
+  }
+  const rankByCodigo = new Map<string, number>();
+  ordenPreferidoCodigos.forEach((cod, idx) => {
+    const key = cod.trim().toUpperCase();
+    if (key && !rankByCodigo.has(key)) {
+      rankByCodigo.set(key, idx);
+    }
+  });
+  return desglose
+    .map((d, idx) => ({ d, idx }))
+    .sort((a, b) => {
+      const ra = rankByCodigo.get(a.d.codigo.trim().toUpperCase());
+      const rb = rankByCodigo.get(b.d.codigo.trim().toUpperCase());
+      if (ra !== undefined && rb !== undefined && ra !== rb) return ra - rb;
+      if (ra !== undefined && rb === undefined) return -1;
+      if (ra === undefined && rb !== undefined) return 1;
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.d);
+};
+
+const asignarOrdenLineas = (
+  nuevas: ReadonlyArray<LineaPedido>,
+  existentes?: ReadonlyArray<LineaPedido>
+): LineaPedido[] => {
+  const existingByIdLinea = new Map<string, number>();
+  const existingByGrupo = new Map<string, number>();
+  let maxOrden = -1;
+
+  if (existentes) {
+    existentes.forEach((h, idx) => {
+      const ord = typeof h.orden === 'number' && Number.isFinite(h.orden) ? h.orden : idx;
+      if (ord > maxOrden) maxOrden = ord;
+      if (h.idLinea && !existingByIdLinea.has(h.idLinea)) {
+        existingByIdLinea.set(h.idLinea, ord);
+      }
+      if (h.idGrupo && !existingByGrupo.has(h.idGrupo)) {
+        existingByGrupo.set(h.idGrupo, ord);
+      }
+    });
+  }
+
+  let nextNewOrden = maxOrden + 1;
+  const conOrden = nuevas.map((l, idx) => {
+    if (existentes && existentes.length > 0) {
+      const prevOrd = existingByIdLinea.get(l.idLinea) ?? existingByGrupo.get(l.idGrupo);
+      if (prevOrd !== undefined) {
+        return { ...l, orden: prevOrd };
+      }
+      const assigned = nextNewOrden;
+      nextNewOrden += 1;
+      return { ...l, orden: assigned };
+    }
+    const ord = typeof l.orden === 'number' && Number.isFinite(l.orden) ? l.orden : idx;
+    return { ...l, orden: ord };
+  });
+
+  return sortLineasDeterministico(conOrden);
+};
+
 const sanitizarLineasContraCatalogo = (
   lineas: ReadonlyArray<LineaPedido>,
   customCatalogo: ReadonlyArray<ProductoCustomRecord>,
@@ -229,19 +297,30 @@ const sanitizarLineasContraCatalogo = (
     }
   }
 
-  return lineas.map((l) => {
-    const desgloseLimpio = l.desglose.map((d) => ({
+  const sanitizadas = lineas.map((l) => {
+    const rawDesglose = l.desglose.map((d) => ({
       codigo: d.codigo.trim(),
       etiqueta: d.etiqueta.trim(),
       cantidad: Math.max(0, Math.trunc(d.cantidad))
     }));
+    const prodOficialRef = CATALOGO_EXTENDIDO_BY_GRUPO.get(l.idGrupo);
+    const prodCustomRef = customActivosByGrupo.get(l.idGrupo);
+    const historica = historicasByGrupo.get(l.idGrupo);
+    const ordenCodigosPreferido = historica?.desglose.length
+      ? historica.desglose.map((d) => d.codigo)
+      : prodOficialRef
+        ? prodOficialRef.variantes.map((v) => v.codigo)
+        : prodCustomRef
+          ? prodCustomRef.variantes.map((v) => v.codigo)
+          : [];
+    const desgloseLimpio = ordenarDesgloseDeterministico(rawDesglose, ordenCodigosPreferido);
+
     const cantidadTotal = Math.max(1, Math.trunc(l.cantidadTotal));
     const sumaDesglose = desgloseLimpio.reduce((acc, d) => acc + d.cantidad, 0);
     const desgloseValido =
       desgloseLimpio.length > 0 && l.estado === 'OK' && !l.requiereRevision && sumaDesglose === cantidadTotal;
 
     // Precio histórico congelado para cualquier línea cuyo idGrupo ya existía en el pedido
-    const historica = historicasByGrupo.get(l.idGrupo);
     if (historica) {
       return {
         ...l,
@@ -254,11 +333,11 @@ const sanitizarLineasContraCatalogo = (
         requiereRevision: !desgloseValido,
         motivoRevision: desgloseValido ? undefined : (l.motivoRevision ?? 'Falta definir talle o color'),
         desglose: desgloseLimpio
-      };
+      } satisfies LineaPedido;
     }
 
-    const prodOficial = CATALOGO_EXTENDIDO_BY_GRUPO.get(l.idGrupo);
-    const prodCustom = customActivosByGrupo.get(l.idGrupo);
+    const prodOficial = prodOficialRef;
+    const prodCustom = prodCustomRef;
     const esAdhoc = l.idGrupo.startsWith('ADHOC-');
 
     if (!prodOficial && !prodCustom && !esAdhoc) {
@@ -277,7 +356,7 @@ const sanitizarLineasContraCatalogo = (
         requiereRevision: !desgloseValido,
         motivoRevision: desgloseValido ? undefined : (l.motivoRevision ?? 'Falta definir talle o color'),
         desglose: desgloseLimpio
-      };
+      } satisfies LineaPedido;
     }
 
     if (prodCustom) {
@@ -292,7 +371,7 @@ const sanitizarLineasContraCatalogo = (
         requiereRevision: !desgloseValido,
         motivoRevision: desgloseValido ? undefined : (l.motivoRevision ?? 'Falta definir talle o color'),
         desglose: desgloseLimpio
-      };
+      } satisfies LineaPedido;
     }
 
     // Producto fuera de planilla ad-hoc nuevo (solo para este pedido)
@@ -311,8 +390,10 @@ const sanitizarLineasContraCatalogo = (
       requiereRevision: !desgloseValido,
       motivoRevision: desgloseValido ? undefined : (l.motivoRevision ?? 'Falta definir talle o color'),
       desglose: desgloseLimpio
-    };
+    } satisfies LineaPedido;
   });
+
+  return asignarOrdenLineas(sanitizadas, lineasExistentes);
 };
 
 const sortPedidos = (list: Pedido[]): Pedido[] =>
@@ -325,7 +406,10 @@ const sortPedidos = (list: Pedido[]): Pedido[] =>
 const FINANCIAL_HISTORY_RE = /\$|pagad|cobrad|cheque|monto|descuento|acredit|facturado|sin pagar|falta pago/i;
 
 export const sanitizePedidoForRole = (pedido: Pedido, rol: RolUsuario, viewerUserId?: string): Pedido => {
-  if (!isDepositoRole(rol)) return pedido;
+  const lineasOrdenadas = sortLineasDeterministico(pedido.lineas);
+  if (!isDepositoRole(rol)) {
+    return lineasOrdenadas === pedido.lineas ? pedido : { ...pedido, lineas: lineasOrdenadas };
+  }
 
   const observacionesLimpias = pedido.observaciones
     .split('·')
@@ -343,7 +427,7 @@ export const sanitizePedidoForRole = (pedido: Pedido, rol: RolUsuario, viewerUse
 
   return {
     ...pedido,
-    lineas: pedido.lineas.map((l) => ({
+    lineas: lineasOrdenadas.map((l) => ({
       ...l,
       precioUnitarioNeto: 0
     })),
@@ -431,6 +515,7 @@ export const mapDbRowsToPedidos = (
     arr.push({
       idLinea: lr.idLinea,
       idGrupo: lr.idGrupo,
+      orden: lr.orden,
       nombreProducto: lr.nombreProducto,
       rubro: lr.rubro,
       precioUnitarioNeto: fromNumericString(lr.precioUnitarioNeto),
@@ -443,16 +528,15 @@ export const mapDbRowsToPedidos = (
     });
     lineasByPedido.set(lr.pedidoId, arr);
   }
+  for (const [pedId, arr] of lineasByPedido) {
+    lineasByPedido.set(pedId, sortLineasDeterministico(arr));
+  }
 
   const histByPedido = new Map<string, HistorialEvento[]>();
   for (const hr of historialRows) {
     const arr = histByPedido.get(hr.pedidoId) ?? [];
-    const dd = String(hr.createdAt.getDate()).padStart(2, '0');
-    const mm = String(hr.createdAt.getMonth() + 1).padStart(2, '0');
-    const hh = String(hr.createdAt.getHours()).padStart(2, '0');
-    const min = String(hr.createdAt.getMinutes()).padStart(2, '0');
     arr.push({
-      fechaHora: `${dd}/${mm} ${hh}:${min}`,
+      fechaHora: formatDateTimeAR(hr.createdAt),
       usuario: hr.usuarioNombre,
       rol:
         hr.rol === 'Administración'
@@ -598,7 +682,11 @@ const fetchRelacionesPedidos = async (dbOrTx: DbQueryExecutor, ids: ReadonlyArra
   }
   const idArr = [...ids];
   const [lineasRows, historialRows, asignacionesRows, chequesRows] = await Promise.all([
-    dbOrTx.select().from(pedidoLineas).where(inArray(pedidoLineas.pedidoId, idArr)),
+    dbOrTx
+      .select()
+      .from(pedidoLineas)
+      .where(inArray(pedidoLineas.pedidoId, idArr))
+      .orderBy(asc(pedidoLineas.orden), asc(pedidoLineas.idLinea)),
     dbOrTx
       .select()
       .from(pedidoHistorial)
@@ -1106,10 +1194,11 @@ export const crearPedidoDal = async (input: CrearPedidoInput): Promise<Pedido> =
     }
 
     await tx.insert(pedidoLineas).values(
-      nuevo.lineas.map((l) => ({
+      nuevo.lineas.map((l, idx) => ({
         pedidoId: nuevo.id,
         idLinea: l.idLinea,
         idGrupo: l.idGrupo,
+        orden: typeof l.orden === 'number' && Number.isFinite(l.orden) ? l.orden : idx,
         nombreProducto: l.nombreProducto,
         rubro: l.rubro,
         precioUnitarioNeto: toNumericString(l.precioUnitarioNeto),
@@ -1513,10 +1602,11 @@ export const patchPedidoDal = async (
       await tx.delete(pedidoLineas).where(eq(pedidoLineas.pedidoId, pedidoId));
       if (actualizado.lineas.length > 0) {
         await tx.insert(pedidoLineas).values(
-          actualizado.lineas.map((l) => ({
+          actualizado.lineas.map((l, idx) => ({
             pedidoId,
             idLinea: l.idLinea,
             idGrupo: l.idGrupo,
+            orden: typeof l.orden === 'number' && Number.isFinite(l.orden) ? l.orden : idx,
             nombreProducto: l.nombreProducto,
             rubro: l.rubro,
             precioUnitarioNeto: toNumericString(l.precioUnitarioNeto),
@@ -1786,7 +1876,11 @@ export const enviarPedidosACuentasDal = async (
     const [lineasRows, chequesRows] =
       foundIds.length > 0
         ? await Promise.all([
-            tx.select().from(pedidoLineas).where(inArray(pedidoLineas.pedidoId, foundIds)),
+            tx
+              .select()
+              .from(pedidoLineas)
+              .where(inArray(pedidoLineas.pedidoId, foundIds))
+              .orderBy(asc(pedidoLineas.orden), asc(pedidoLineas.idLinea)),
             tx.select().from(pedidoCheques).where(inArray(pedidoCheques.pedidoId, foundIds))
           ])
         : [[], []];
@@ -3242,10 +3336,11 @@ export const actualizarArticulosPedidoDal = async (
 
     await tx.delete(pedidoLineas).where(eq(pedidoLineas.pedidoId, input.pedidoId));
     await tx.insert(pedidoLineas).values(
-      actualizado.lineas.map((l) => ({
+      actualizado.lineas.map((l, idx) => ({
         pedidoId: input.pedidoId,
         idLinea: l.idLinea,
         idGrupo: l.idGrupo,
+        orden: typeof l.orden === 'number' && Number.isFinite(l.orden) ? l.orden : idx,
         nombreProducto: l.nombreProducto,
         rubro: l.rubro,
         precioUnitarioNeto: toNumericString(l.precioUnitarioNeto),

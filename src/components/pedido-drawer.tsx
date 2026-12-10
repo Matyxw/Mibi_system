@@ -32,8 +32,10 @@ import {
   recalcularPedido,
   resumirChequesPedido,
   round2,
+  sortLineasDeterministico,
   toCents
 } from '@/lib/finanzas';
+import { formatTimeAR } from '@/lib/tiempo-ar';
 import {
   isDepositoRole,
   type ChequeInput,
@@ -126,8 +128,7 @@ interface PedidoDrawerProps {
 
 const formatHoraCorta = (ts: number | null): string => {
   if (!ts) return '';
-  const d = new Date(ts);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return formatTimeAR(ts);
 };
 
 const QUICK_INCIDENCIA_CHIPS = ['Falta stock', 'Artículo dañado', 'Falta dato de envío'] as const;
@@ -1152,7 +1153,7 @@ export function PedidoDrawer({
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-200/70 tabular-nums">
-          {pedido.lineas.flatMap((l) =>
+          {sortLineasDeterministico(pedido.lineas).flatMap((l) =>
             l.desglose
               .filter((d) => d.cantidad > 0)
               .map((d) => (
@@ -2445,7 +2446,7 @@ export function PedidoDrawer({
                   {!editandoArticulos ? (
                     pedido.lineas.length > 0 ? (
                       <div className="divide-y divide-zinc-200/60 dark:divide-[#26262B]/80 border border-zinc-200/80 dark:border-[#26262B] rounded-xl">
-                        {pedido.lineas.map((l) => {
+                        {sortLineasDeterministico(pedido.lineas).map((l) => {
                           const prod = catalogoCompleto.find((p) => p.idGrupo === l.idGrupo);
                           const variantes = prod ? prod.variantes : l.desglose;
                           const puedeEditarTalles = !esDeposito && !l.requiereRevision && variantes.length >= 2;

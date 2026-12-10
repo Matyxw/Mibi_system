@@ -1,3 +1,10 @@
+import {
+  diferenciaDiasCalendarioISO,
+  formatDateTimeAR,
+  formatShortDateAR,
+  getTodayARISO,
+  sumarDiasISO
+} from './tiempo-ar';
 import type {
   AlertaCheque,
   ChequeDeclaradoInput,
@@ -37,39 +44,37 @@ export const multiplyPercentCents = (cents: number, ratePercent: number): number
   return (cents < 0 ? -1 : 1) * rounded;
 };
 
-export const getTodayISO = (): string => {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
+export const getTodayISO = (): string => getTodayARISO();
 
-export const addDaysISO = (isoDate: string, days: number): string => {
-  const base = /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? isoDate : getTodayISO();
-  const dt = new Date(`${base}T12:00:00`);
-  dt.setDate(dt.getDate() + days);
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
+export const addDaysISO = (isoDate: string, days: number): string =>
+  sumarDiasISO(isoDate, days);
 
-export const formatShortDate = (isoDate: string): string => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '—';
-  const parts = isoDate.split('-');
-  const m = parts[1] ?? '';
-  const d = parts[2] ?? '';
-  return `${d}/${m}`;
-};
+export const formatShortDate = (isoDate: string): string =>
+  formatShortDateAR(isoDate);
 
-export const formatNowDateTime = (): string => {
-  const now = new Date();
-  const dd = String(now.getDate()).padStart(2, '0');
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const hh = String(now.getHours()).padStart(2, '0');
-  const min = String(now.getMinutes()).padStart(2, '0');
-  return `${dd}/${mm} ${hh}:${min}`;
+export const formatNowDateTime = (): string => formatDateTimeAR();
+
+export const sortLineasDeterministico = <T extends LineaPedido>(
+  lineas: ReadonlyArray<T>
+): T[] => {
+  if (lineas.length <= 1) return [...lineas];
+  return lineas
+    .map((linea, idx) => ({ linea, idx }))
+    .sort((a, b) => {
+      const aHas = typeof a.linea.orden === 'number' && Number.isFinite(a.linea.orden);
+      const bHas = typeof b.linea.orden === 'number' && Number.isFinite(b.linea.orden);
+      if (aHas && bHas) {
+        const diff = (a.linea.orden as number) - (b.linea.orden as number);
+        if (diff !== 0) return diff;
+        const idCmp = a.linea.idLinea.localeCompare(b.linea.idLinea);
+        if (idCmp !== 0) return idCmp;
+        return a.idx - b.idx;
+      }
+      if (aHas && !bHas) return -1;
+      if (!aHas && bHas) return 1;
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.linea);
 };
 
 export const formatARS = (val: number): string =>
@@ -107,12 +112,8 @@ export const ordenarChequesPedido = (cheques: ReadonlyArray<ChequePedido>): Cheq
   });
 };
 
-export const diffDaysISO = (targetISO: string, baseISO: string): number | null => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetISO) || !/^\d{4}-\d{2}-\d{2}$/.test(baseISO)) return null;
-  const baseMs = new Date(`${baseISO}T12:00:00`).getTime();
-  const targetMs = new Date(`${targetISO}T12:00:00`).getTime();
-  return Math.round((targetMs - baseMs) / 86400000);
-};
+export const diffDaysISO = (targetISO: string, baseISO: string): number | null =>
+  diferenciaDiasCalendarioISO(targetISO, baseISO);
 
 export const resumirChequesPedido = (
   cheques: ReadonlyArray<ChequePedido>,
@@ -471,10 +472,11 @@ export const construirDetalleResumen = (lineas: ReadonlyArray<LineaPedido>, fall
 };
 
 export const recalcularPedido = (base: PedidoBase): Pedido => {
+  const lineasOrdenadas = sortLineasDeterministico(base.lineas);
   const descuentoPorc = Math.max(0, Math.min(100, Number.isFinite(base.descuentoPorc) ? round2(base.descuentoPorc) : 0));
 
   let subtotalCents = 0;
-  for (const linea of base.lineas) {
+  for (const linea of lineasOrdenadas) {
     const unitCents = toCents(linea.precioUnitarioNeto);
     subtotalCents += unitCents * Math.max(0, Math.trunc(linea.cantidadTotal));
   }
@@ -485,7 +487,7 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
   const totalFacturadoCents = baseImponibleCents + iva21Cents;
 
   const usarOverride =
-    base.lineas.length === 0 &&
+    lineasOrdenadas.length === 0 &&
     typeof base.totalFacturadoOverride === 'number' &&
     Number.isFinite(base.totalFacturadoOverride) &&
     base.totalFacturadoOverride >= 0;
@@ -504,7 +506,7 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
     finalDescuentoCents = 0;
   }
 
-  const faltantesVariante = base.lineas.filter((l) => l.requiereRevision || l.estado !== 'OK').length;
+  const faltantesVariante = lineasOrdenadas.filter((l) => l.requiereRevision || l.estado !== 'OK').length;
 
   let estadoArmado: EstadoArmado = base.estadoArmado;
   if (faltantesVariante > 0) {
@@ -598,6 +600,7 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
 
     return {
       ...base,
+      lineas: lineasOrdenadas,
       descuentoPorc,
       medioPago,
       montoAbonado: fromCents(montoAbonadoCents),
@@ -618,7 +621,7 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
       deudaSinRespaldo: fromCents(deudaSinRespaldoCents),
       estadoPago,
       faltantesVariante,
-      detalleResumen: construirDetalleResumen(base.lineas, base.detalleManualImportado),
+      detalleResumen: construirDetalleResumen(lineasOrdenadas, base.detalleManualImportado),
       incidenciaDeposito: base.incidenciaDeposito ?? '',
       incidenciaAt: base.incidenciaAt ?? null,
       incidenciaPor: base.incidenciaPor ?? '',
@@ -662,6 +665,7 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
 
   return {
     ...base,
+    lineas: lineasOrdenadas,
     descuentoPorc,
     montoAbonado: fromCents(abonadoCents),
     montoCheque: fromCents(chequeCents),
@@ -676,7 +680,7 @@ export const recalcularPedido = (base: PedidoBase): Pedido => {
     deudaSinRespaldo: fromCents(deudaSinRespaldoCents),
     estadoPago,
     faltantesVariante,
-    detalleResumen: construirDetalleResumen(base.lineas, base.detalleManualImportado),
+    detalleResumen: construirDetalleResumen(lineasOrdenadas, base.detalleManualImportado),
     incidenciaDeposito: base.incidenciaDeposito ?? '',
     incidenciaAt: base.incidenciaAt ?? null,
     incidenciaPor: base.incidenciaPor ?? '',

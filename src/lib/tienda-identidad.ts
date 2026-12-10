@@ -168,6 +168,12 @@ export const MUNDOS_MIBI: ReadonlyArray<MundoMibiInfo> = [
     tokens: ['candy']
   },
   {
+    id: 'lolo',
+    nombre: 'Lolo',
+    tagline: 'Compañero dulce para primera infancia',
+    tokens: ['lolo']
+  },
+  {
     id: 'lola',
     nombre: 'Lola',
     tagline: 'Compañera dulce para primera infancia',
