@@ -69,4 +69,77 @@ html.dark {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  /* Portal aislado para Guía para Expresos MIBI y Plancha de Rótulos A4 */
+  body.mibi-printing-guia > *:not(.mibi-guia-print-root) {
+    display: none !important;
+  }
+
+  html:has(body.mibi-printing-guia),
+  body.mibi-printing-guia {
+    color-scheme: light !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    overflow: visible !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .mibi-guia-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    color-scheme: light !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .mibi-guia-print-root .mibi-guia-sheet {
+    width: 100% !important;
+    min-height: 268mm !important;
+    max-height: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  .mibi-guia-print-root .mibi-rotulos-page {
+    width: 100% !important;
+    height: 270mm !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .mibi-guia-print-root thead {
+    display: table-header-group;
+  }
+
+  .mibi-guia-print-root tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .mibi-guia-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+}
+
+@page mibi-guia-a4 {
+  size: A4 portrait;
+  margin: 8mm;
+}
+
+.mibi-guia-print-root {
+  page: mibi-guia-a4;
 }

@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Store,
+  Truck,
   Undo2,
   Upload,
   Users,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { logoutAction } from '@/app/actions/auth-actions';
 import { listarProductosCustomAction } from '@/app/actions/catalogo-actions';
+import { listarGuiasExpresoAction } from '@/app/actions/guias-expreso-actions';
 import {
   acreditarChequesVencidosPedidoAction,
   actualizarArticulosPedidoAction,
@@ -82,6 +84,7 @@ import { CatalogoModal } from './catalogo-modal';
 import { ClientesModal } from './clientes-modal';
 import { EquipoModal } from './equipo-modal';
 import { FloatingBatchBar } from './floating-batch-bar';
+import { GuiaExpresoModal } from './guia-expreso-modal';
 import { MibiLogo } from './mibi-logo';
 import { crearFormInicial, NuevoPedidoView, type FormNuevoPedidoState } from './nuevo-pedido-view';
 import { PedidoDrawer } from './pedido-drawer';
@@ -168,6 +171,13 @@ export function ErpShell({
   const [modalEquipoAbierto, setModalEquipoAbierto] = useState<boolean>(false);
   const [modalCatalogoAbierto, setModalCatalogoAbierto] = useState<boolean>(false);
   const [modalClientesAbierto, setModalClientesAbierto] = useState<boolean>(false);
+  const [modalGuiaState, setModalGuiaState] = useState<{ open: boolean; pedido: Pedido | null }>({
+    open: false,
+    pedido: null
+  });
+  const [guiasNumeroByPedidoId, setGuiasNumeroByPedidoId] = useState<Map<string, string>>(
+    () => new Map()
+  );
   const [menuAbierto, setMenuAbierto] = useState<'herramientas' | 'cuenta' | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [conflictoVersion, setConflictoVersion] = useState<boolean>(false);
@@ -383,6 +393,27 @@ export function ErpShell({
     }
   }, []);
 
+  const refrescarGuiasResumen = useCallback(async (): Promise<void> => {
+    try {
+      const res = await listarGuiasExpresoAction({ incluirAnuladas: false });
+      if (res.ok && res.data) {
+        const nextMap = new Map<string, string>();
+        for (const g of res.data) {
+          if (g.pedidoId && !nextMap.has(g.pedidoId)) {
+            nextMap.set(g.pedidoId, g.numeroGuia);
+          }
+        }
+        setGuiasNumeroByPedidoId(nextMap);
+      }
+    } catch {
+      // No bloquear ERP si falla carga auxiliar de badges de guía
+    }
+  }, []);
+
+  useEffect(() => {
+    void refrescarGuiasResumen();
+  }, [refrescarGuiasResumen]);
+
   useEffect(() => {
     let active = true;
     const pollSync = async (): Promise<void> => {
@@ -393,7 +424,11 @@ export function ErpShell({
         const data = (await res.json()) as SyncStatusResult;
         if (data.fingerprint !== lastSyncRef.current.fingerprint) {
           lastSyncRef.current.fingerprint = data.fingerprint;
-          await Promise.all([refrescarPedidosDesdeServidor(), refrescarCatalogoDesdeServidor()]);
+          await Promise.all([
+            refrescarPedidosDesdeServidor(),
+            refrescarCatalogoDesdeServidor(),
+            refrescarGuiasResumen()
+          ]);
         }
       } catch {
         // Reintento en el siguiente ciclo
@@ -416,7 +451,7 @@ export function ErpShell({
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [refrescarPedidosDesdeServidor, refrescarCatalogoDesdeServidor]);
+  }, [refrescarPedidosDesdeServidor, refrescarCatalogoDesdeServidor, refrescarGuiasResumen]);
 
   // Limpiar selección de IDs inexistentes
   useEffect(() => {
@@ -466,6 +501,10 @@ export function ErpShell({
       );
 
       if (e.key === 'Escape') {
+        if (modalGuiaState.open) {
+          setModalGuiaState({ open: false, pedido: null });
+          return;
+        }
         if (modalClientesAbierto) {
           setModalClientesAbierto(false);
           return;
@@ -515,6 +554,7 @@ export function ErpShell({
         !e.ctrlKey &&
         !e.altKey &&
         e.key.toLowerCase() === 'n' &&
+        !modalGuiaState.open &&
         !modalEquipoAbierto &&
         !modalCatalogoAbierto &&
         !modalClientesAbierto &&
@@ -531,6 +571,7 @@ export function ErpShell({
     vista,
     esDeposito,
     menuAbierto,
+    modalGuiaState.open,
     modalEquipoAbierto,
     modalCatalogoAbierto,
     modalClientesAbierto,
@@ -1788,6 +1829,18 @@ export function ErpShell({
                         <span>Clientes mayoristas y link privado</span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuAbierto(null);
+                        setModalGuiaState({ open: true, pedido: null });
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-[#111111] dark:text-[#F4F4F5] hover:bg-zinc-100 dark:hover:bg-[#24242B] transition-colors"
+                    >
+                      <Truck className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
+                      <span>Guías para Expresos</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -2204,6 +2257,8 @@ export function ErpShell({
           onResolverLinea={handleResolverEnDrawer}
           onActualizarArticulos={handleActualizarArticulos}
           onExportarHojaDeposito={handleExportarHojaDeposito}
+          onAbrirGuiaExpreso={(ped) => setModalGuiaState({ open: true, pedido: ped })}
+          guiaNumeroExistente={guiasNumeroByPedidoId.get(pedidoDrawer.id) ?? null}
           onDuplicarComoNuevo={handleDuplicarComoNuevoPedido}
           onEliminarIndividual={handleEliminarIndividual}
           onEnviarACuentas={handleEnviarACuentas}
@@ -2238,6 +2293,19 @@ export function ErpShell({
         <ClientesModal
           onClose={() => setModalClientesAbierto(false)}
           onNotify={notify}
+        />
+      )}
+
+      {modalGuiaState.open && (
+        <GuiaExpresoModal
+          pedidoInicial={modalGuiaState.pedido}
+          esDeposito={esDeposito}
+          onClose={() => setModalGuiaState({ open: false, pedido: null })}
+          onNotify={notify}
+          onCopyText={handleCopyText}
+          onPedidoSincronizado={async () => {
+            await Promise.all([refrescarPedidosDesdeServidor(), refrescarGuiasResumen()]);
+          }}
         />
       )}
     </div>

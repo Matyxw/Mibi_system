@@ -18,6 +18,7 @@ import {
   Search,
   Send,
   Trash2,
+  Truck,
   UserCheck,
   X
 } from 'lucide-react';
@@ -105,6 +106,8 @@ interface PedidoDrawerProps {
     confirmarSobreDespachado?: boolean;
   }) => Promise<ResumenAjusteArticulos | null>;
   onExportarHojaDeposito: (pedido: Pedido) => void;
+  onAbrirGuiaExpreso: (pedido: Pedido) => void;
+  guiaNumeroExistente?: string | null;
   onDuplicarComoNuevo: (pedido: Pedido) => void;
   onEliminarIndividual: (pedido: Pedido) => void;
   onEnviarACuentas: (params: {
@@ -154,6 +157,8 @@ export function PedidoDrawer({
   onResolverLinea,
   onActualizarArticulos,
   onExportarHojaDeposito,
+  onAbrirGuiaExpreso,
+  guiaNumeroExistente = null,
   onDuplicarComoNuevo,
   onEliminarIndividual,
   onEnviarACuentas,
@@ -1269,6 +1274,22 @@ export function PedidoDrawer({
                     Imprimir
                   </button>
                 </>
+              )}
+
+              {!mostrarHojaImprimible && (
+                <button
+                  type="button"
+                  onClick={() => onAbrirGuiaExpreso(pedido)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium bg-[#FCEBF2] border border-[#EBC6D7] text-[#111111] hover:bg-[#F7DCE8] dark:bg-[#F4B6CE]/15 dark:border-[#F4B6CE]/35 dark:text-[#F4B6CE] dark:hover:bg-[#F4B6CE]/25 transition-colors"
+                >
+                  <Truck className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span>Guía de Expreso</span>
+                  {guiaNumeroExistente && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums bg-white/90 text-[#111111] border border-[#E5C8D6] dark:bg-[#141417] dark:text-[#F4B6CE] dark:border-[#F4B6CE]/30">
+                      N° {guiaNumeroExistente}
+                    </span>
+                  )}
+                </button>
               )}
 
               {mostrarHojaImprimible && (

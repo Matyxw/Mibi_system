@@ -635,3 +635,77 @@ VALUES (
   ARRAY['image/webp', 'image/jpeg', 'image/png', 'application/pdf']
 )
 ON CONFLICT (id) DO NOTHING;
+
+-- ============================================================================
+-- 11. MÓDULO LOGÍSTICO INTEGRAL: GUÍA PARA EXPRESOS MIBI
+-- 100% Idempotente y aditivo — CERO alteración sobre tablas existentes
+-- ============================================================================
+
+CREATE SEQUENCE IF NOT EXISTS public.guias_expreso_numero_seq START WITH 1 INCREMENT BY 1;
+
+CREATE TABLE IF NOT EXISTS public.guias_expreso (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  numero_guia TEXT UNIQUE NOT NULL,
+  client_request_id UUID UNIQUE NULL,
+  pedido_id UUID NULL REFERENCES public.pedidos(id) ON DELETE SET NULL,
+  numero_pedido_ref TEXT NOT NULL DEFAULT '',
+  cliente_id UUID NULL REFERENCES public.clientes(id) ON DELETE SET NULL,
+  cliente_nombre_norm TEXT NOT NULL DEFAULT '',
+  fecha_emision DATE NOT NULL,
+  procedencia TEXT NOT NULL DEFAULT 'Villa Bosch, Buenos Aires',
+  destino TEXT NOT NULL DEFAULT '',
+  consignatario TEXT NOT NULL DEFAULT '',
+  expreso TEXT NOT NULL DEFAULT '',
+  documentacion_acompania TEXT NOT NULL DEFAULT '',
+  items_json JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(items_json) = 'array'),
+  total_bultos INT NOT NULL DEFAULT 0 CHECK (total_bultos >= 0),
+  total_kilos NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (total_kilos >= 0),
+  total_importe NUMERIC(14,2) NULL CHECK (total_importe IS NULL OR total_importe >= 0),
+  valor_declarado NUMERIC(14,2) NULL CHECK (valor_declarado IS NULL OR valor_declarado >= 0),
+  importe_seguro NUMERIC(14,2) NULL CHECK (importe_seguro IS NULL OR importe_seguro >= 0),
+  fecha_recepcion DATE NULL,
+  observaciones_generales TEXT NOT NULL DEFAULT '',
+  estado TEXT NOT NULL DEFAULT 'EMITIDA' CHECK (estado IN ('EMITIDA', 'ANULADA')),
+  motivo_anulacion TEXT NOT NULL DEFAULT '',
+  creado_por_id UUID NULL REFERENCES public.usuarios(id) ON DELETE SET NULL,
+  creado_por_nombre TEXT NOT NULL DEFAULT '',
+  version INT NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_guias_expreso_pedido_id
+  ON public.guias_expreso (pedido_id);
+CREATE INDEX IF NOT EXISTS idx_guias_expreso_cliente_norm
+  ON public.guias_expreso (cliente_nombre_norm, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guias_expreso_fecha_emision
+  ON public.guias_expreso (fecha_emision DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guias_expreso_estado
+  ON public.guias_expreso (estado);
+
+CREATE OR REPLACE FUNCTION public.sync_guias_expreso_numero_seq()
+RETURNS BIGINT
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  max_num BIGINT;
+BEGIN
+  SELECT COALESCE(MAX(NULLIF(regexp_replace(numero_guia, '\D', '', 'g'), '')::BIGINT), 0)
+    INTO max_num
+    FROM public.guias_expreso;
+  IF max_num < 1 THEN
+    PERFORM setval('public.guias_expreso_numero_seq', 1, false);
+    RETURN 0;
+  ELSE
+    PERFORM setval('public.guias_expreso_numero_seq', max_num, true);
+    RETURN max_num;
+  END IF;
+END;
+$$;
+
+ALTER TABLE public.guias_expreso ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.guias_expreso FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.guias_expreso FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON SEQUENCE public.guias_expreso_numero_seq FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_guias_expreso_numero_seq() FROM PUBLIC, anon, authenticated;

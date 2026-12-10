@@ -10,6 +10,7 @@ import type {
   CatalogoVarianteTiendaRecord,
   ClienteMayorista,
   ComprobanteChequeRecord,
+  GuiaExpresoRecord,
   PagoOnlineRecord,
   Pedido,
   PedidoAsignacion,
@@ -35,6 +36,7 @@ export interface LocalUsuarioRecord {
 export interface LocalDevStore {
   nextNumeroSeq: number;
   nextCustomCodeSeq: number;
+  nextGuiaExpresoNum: number;
   usuarios: LocalUsuarioRecord[];
   pedidos: Pedido[];
   productosCustom: ProductoCustomRecord[];
@@ -46,6 +48,7 @@ export interface LocalDevStore {
   tiendaConfig: TiendaConfigRecord;
   pagosOnline: PagoOnlineRecord[];
   comprobantesCheques: ComprobanteChequeRecord[];
+  guiasExpreso: GuiaExpresoRecord[];
 }
 
 export const buildDefaultTiendaConfig = (): TiendaConfigRecord => ({
@@ -211,6 +214,7 @@ export const readLocalStore = (): LocalDevStore => {
     const initial: LocalDevStore = {
       nextNumeroSeq: 0,
       nextCustomCodeSeq: 0,
+      nextGuiaExpresoNum: 0,
       usuarios: buildDefaultLocalUsers(),
       pedidos: [],
       productosCustom: [],
@@ -221,7 +225,8 @@ export const readLocalStore = (): LocalDevStore => {
       clientes: [],
       tiendaConfig: buildDefaultTiendaConfig(),
       pagosOnline: [],
-      comprobantesCheques: []
+      comprobantesCheques: [],
+      guiasExpreso: []
     };
     fs.writeFileSync(filePath, JSON.stringify(initial, null, 2), 'utf-8');
     return initial;
@@ -256,11 +261,14 @@ export const readLocalStore = (): LocalDevStore => {
     const comprobantesCheques = Array.isArray(parsed.comprobantesCheques)
       ? parsed.comprobantesCheques
       : [];
+    const guiasExpreso = Array.isArray(parsed.guiasExpreso) ? parsed.guiasExpreso : [];
     const nextNumeroSeq = typeof parsed.nextNumeroSeq === 'number' ? parsed.nextNumeroSeq : 0;
     const nextCustomCodeSeq = typeof parsed.nextCustomCodeSeq === 'number' ? parsed.nextCustomCodeSeq : 0;
+    const nextGuiaExpresoNum = typeof parsed.nextGuiaExpresoNum === 'number' ? parsed.nextGuiaExpresoNum : 0;
     return {
       nextNumeroSeq,
       nextCustomCodeSeq,
+      nextGuiaExpresoNum,
       usuarios,
       pedidos,
       productosCustom,
@@ -271,12 +279,14 @@ export const readLocalStore = (): LocalDevStore => {
       clientes,
       tiendaConfig,
       pagosOnline,
-      comprobantesCheques
+      comprobantesCheques,
+      guiasExpreso
     };
   } catch {
     const fallback: LocalDevStore = {
       nextNumeroSeq: 0,
       nextCustomCodeSeq: 0,
+      nextGuiaExpresoNum: 0,
       usuarios: buildDefaultLocalUsers(),
       pedidos: [],
       productosCustom: [],
@@ -287,7 +297,8 @@ export const readLocalStore = (): LocalDevStore => {
       clientes: [],
       tiendaConfig: buildDefaultTiendaConfig(),
       pagosOnline: [],
-      comprobantesCheques: []
+      comprobantesCheques: [],
+      guiasExpreso: []
     };
     fs.writeFileSync(filePath, JSON.stringify(fallback, null, 2), 'utf-8');
     return fallback;

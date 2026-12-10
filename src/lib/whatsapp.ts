@@ -1,6 +1,13 @@
 import { CATALOGO_EXTENDIDO_BY_GRUPO } from './catalogo-mibi';
 import { formatARS, formatShortDate } from './finanzas';
-import type { ChequePedido, LineaPedido, Pedido, ProductoCatalogo, ResumenAjusteArticulos } from './types';
+import type {
+  ChequePedido,
+  GuiaExpresoRecord,
+  LineaPedido,
+  Pedido,
+  ProductoCatalogo,
+  ResumenAjusteArticulos
+} from './types';
 
 export const generarMensajeWhatsApp = (
   cliente: string,
@@ -37,6 +44,33 @@ export const generarMensajeDespachoWhatsApp = (
   const guia = pedido.nroSeguimiento.trim();
   if (!transporte || !guia) return '';
   return `¡Hola ${pedido.cliente}! Tu pedido #${pedido.numeroPedido} de Mibi® ya fue despachado por ${transporte}. Guía de seguimiento: ${guia}`;
+};
+
+export const generarMensajeGuiaExpresoWhatsApp = (
+  guia: Pick<
+    GuiaExpresoRecord,
+    | 'numeroGuia'
+    | 'consignatario'
+    | 'expreso'
+    | 'destino'
+    | 'totalBultos'
+    | 'totalKilos'
+    | 'documentacionAcompania'
+    | 'numeroPedidoRef'
+  >
+): string => {
+  const destinatario = guia.consignatario.trim();
+  const saludo = destinatario ? `¡Hola ${destinatario}!` : '¡Hola!';
+  const ref = guia.numeroPedidoRef.trim() ? ` (Pedido #${guia.numeroPedidoRef.trim()})` : '';
+  const expreso = guia.expreso.trim() || 'Expreso a confirmar';
+  const destino = guia.destino.trim();
+  const kilosPart = guia.totalKilos > 0 ? ` · ${guia.totalKilos} kg` : '';
+  const docPart = guia.documentacionAcompania.trim()
+    ? `\n• Documentación: ${guia.documentacionAcompania.trim()}`
+    : '';
+  const destinoPart = destino ? `\n• Destino: ${destino}` : '';
+
+  return `${saludo} Te confirmamos el despacho desde Mibi®${ref}.\n\n• Guía N°: ${guia.numeroGuia}\n• Expreso: ${expreso}\n• Bultos: ${guia.totalBultos}${kilosPart}${destinoPart}${docPart}\n\n¡Muchas gracias!`;
 };
 
 export const generarMensajeAjusteStockWhatsApp = (

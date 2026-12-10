@@ -6,6 +6,7 @@ import { CATALOGO_EXTENDIDO_BY_GRUPO } from '@/lib/catalogo-mibi';
 import { getDb, isLocalFallbackMode, readLocalStore, writeLocalStore, type LocalDevStore } from '@/lib/db';
 import {
   catalogoVariantes,
+  guiasExpreso,
   pagosOnline,
   pedidoAsignaciones,
   pedidoChequeComprobantes,
@@ -777,15 +778,16 @@ export const getSyncStatusDal = async (): Promise<SyncStatusResult> => {
       0
     );
     const maxCat = store.productosCustom.reduce((acc, c) => Math.max(acc, c.updatedAt), 0);
+    const maxGuia = store.guiasExpreso.reduce((acc, g) => Math.max(acc, g.updatedAt), 0);
     const asigCount = visibles.reduce((acc, p) => acc + p.asignaciones.length, 0);
     const chequesCount = visibles.reduce((acc, p) => acc + (p.cheques?.length ?? 0), 0);
-    const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat);
-    const fingerprint = `${visibles.length}:${asigCount}:${chequesCount}:${store.productosCustom.length}:${maxUpdatedAt}`;
+    const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat, maxGuia);
+    const fingerprint = `${visibles.length}:${asigCount}:${chequesCount}:${store.productosCustom.length}:${store.guiasExpreso.length}:${maxUpdatedAt}`;
     return { maxUpdatedAt, activeCount: visibles.length, fingerprint };
   }
 
   const db = getDb();
-  const [pedRows, asigRows, catRows, chequeRows] = await Promise.all([
+  const [pedRows, asigRows, catRows, chequeRows, guiaRows] = await Promise.all([
     db
       .select({
         maxUpdated: sql<Date | null>`max(${pedidos.updatedAt})`,
@@ -818,22 +820,30 @@ export const getSyncStatusDal = async (): Promise<SyncStatusResult> => {
         maxUpdated: sql<Date | null>`max(${pedidoCheques.updatedAt})`,
         count: sql<number>`count(*)::int`
       })
-      .from(pedidoCheques)
+      .from(pedidoCheques),
+    db
+      .select({
+        maxUpdated: sql<Date | null>`max(${guiasExpreso.updatedAt})`,
+        count: sql<number>`count(*)::int`
+      })
+      .from(guiasExpreso)
   ]);
 
   const maxPed = pedRows[0]?.maxUpdated ? new Date(pedRows[0].maxUpdated).getTime() : 0;
   const maxAsig = asigRows[0]?.maxUpdated ? new Date(asigRows[0].maxUpdated).getTime() : 0;
   const maxCat = catRows[0]?.maxUpdated ? new Date(catRows[0].maxUpdated).getTime() : 0;
   const maxChq = chequeRows[0]?.maxUpdated ? new Date(chequeRows[0].maxUpdated).getTime() : 0;
-  const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat, maxChq);
+  const maxGuia = guiaRows[0]?.maxUpdated ? new Date(guiaRows[0].maxUpdated).getTime() : 0;
+  const maxUpdatedAt = Math.max(maxPed, maxAsig, maxCat, maxChq, maxGuia);
   const pCount = pedRows[0]?.count ?? 0;
   const aCount = asigRows[0]?.count ?? 0;
   const cCount = catRows[0]?.count ?? 0;
   const qCount = chequeRows[0]?.count ?? 0;
+  const gCount = guiaRows[0]?.count ?? 0;
   return {
     maxUpdatedAt,
     activeCount: pCount,
-    fingerprint: `${pCount}:${aCount}:${qCount}:${cCount}:${maxUpdatedAt}`
+    fingerprint: `${pCount}:${aCount}:${qCount}:${cCount}:${gCount}:${maxUpdatedAt}`
   };
 };
 

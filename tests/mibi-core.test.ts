@@ -46,8 +46,19 @@ import {
   buildWhatsAppUrl,
   generarMensajeAjusteStockWhatsApp,
   generarMensajeDespachoWhatsApp,
+  generarMensajeGuiaExpresoWhatsApp,
   generarMensajeWhatsApp
 } from '@/lib/whatsapp';
+import {
+  buildNombreArchivoPdfGuia,
+  calcularSeguroPorcentaje,
+  calcularTotalesGuia,
+  construirBorradorGuiaDesdePedido,
+  construirRotulosBultos,
+  formatNumeroGuia,
+  parseFechaGuiaPartes
+} from '@/lib/guias-expreso';
+import { readLocalStore, writeLocalStore } from '@/lib/db';
 import { ejecutarSuiteQA } from '@/lib/qa-suite';
 import {
   LISTA_PRECIOS_VIGENTE_META,
@@ -71,6 +82,20 @@ vi.mock('@/lib/auth/session', () => ({
   setSessionCookie: async () => {},
   clearSessionCookie: async () => {}
 }));
+
+vi.mock('next/cache', () => ({
+  revalidatePath: () => {},
+  revalidateTag: () => {}
+}));
+
+import {
+  actualizarGuiaExpresoDal,
+  anularGuiaExpresoDal,
+  crearGuiaExpresoDal,
+  listarGuiasExpresoDal,
+  obtenerDatosAutocompletadoGuiaPedidoDal
+} from '@/lib/dal/guias-expreso';
+import { crearGuiaExpresoAction } from '@/app/actions/guias-expreso-actions';
 
 import {
   acreditarChequesVencidosPedidoDal,
@@ -3743,5 +3768,700 @@ Mandar sin falta antes del viernes</text>
     expect(segunda.diferenciaTotal).toBe(0);
     expect(segunda.totalNuevo).toBe(primera.totalNuevo);
     expect(segunda.requiereRevisionCobranza).toBe(false);
+  });
+
+  // G1-G12: Módulo Logístico Integral Guía para Expresos MIBI
+  it('G1. Cálculos puros exactos de bultos, kilos en centésimas, importe en centavos, seguro y fecha sin UTC drift', () => {
+    const totalesDec = calcularTotalesGuia([
+      {
+        id: 'i1',
+        cantBultos: 2,
+        envase: 'Caja',
+        marcas: 'MIBI',
+        contenido: 'Chalecos',
+        kilos: 12.35,
+        tarifa: 6250.25,
+        importe: 12500.5,
+        observaciones: ''
+      },
+      {
+        id: 'i2',
+        cantBultos: 3,
+        envase: 'Bolsa',
+        marcas: 'MIBI',
+        contenido: 'Pañales',
+        kilos: 4.15,
+        tarifa: null,
+        importe: 8499.5,
+        observaciones: ''
+      }
+    ]);
+    expect(totalesDec.totalBultos).toBe(5);
+    expect(totalesDec.totalKilos).toBe(16.5);
+    expect(totalesDec.totalImporte).toBe(21000);
+
+    const sinFloatDrift = calcularTotalesGuia([
+      {
+        id: 'k1',
+        cantBultos: 1,
+        envase: 'Caja',
+        marcas: 'MIBI',
+        contenido: 'A',
+        kilos: 0.1,
+        tarifa: null,
+        importe: null,
+        observaciones: ''
+      },
+      {
+        id: 'k2',
+        cantBultos: 1,
+        envase: 'Caja',
+        marcas: 'MIBI',
+        contenido: 'B',
+        kilos: 0.2,
+        tarifa: null,
+        importe: null,
+        observaciones: ''
+      }
+    ]);
+    expect(sinFloatDrift.totalKilos).toBe(0.3);
+    expect(sinFloatDrift.totalImporte).toBeNull();
+    expect(calcularSeguroPorcentaje(1000000, 0.5)).toBe(5000);
+    expect(formatNumeroGuia(7)).toBe('00007');
+    expect(parseFechaGuiaPartes('2026-12-10')).toEqual({
+      dia: '10',
+      mes: '12',
+      anio: '2026'
+    });
+  });
+
+  it('G2. Autocompletado inteligente extrae Factura AFIP, resume contenido y completa desde cliente', () => {
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const shark = CATALOGO_BY_CODIGO.get('6504')!;
+    const pedido = recalcularPedido(
+      makePedidoBase({
+        id: 'ped-g2',
+        numeroPedido: '0019',
+        cliente: 'Almanero SRL',
+        transporte: '',
+        observaciones: 'Se adjunta Factura A 00009-00000043 · Entregar de mañana',
+        lineas: [resolverLinea(shark, 4, '2 y 2'), resolverLinea(dino, 10, '')]
+      })
+    );
+
+    const borrador = construirBorradorGuiaDesdePedido({
+      pedido,
+      cliente: {
+        id: 'cli-1',
+        razonSocial: 'Almanero SRL',
+        nombreFantasia: 'Le Bebot',
+        cuit: '30712345678',
+        condicionIva: 'RI',
+        email: 'compras@lebebot.com.ar',
+        whatsapp: '1155551111',
+        domicilioFiscal: 'Corrientes 1200',
+        domicilioEntrega: 'Av. Cabildo 2400',
+        localidad: 'CABA',
+        provincia: 'Buenos Aires',
+        transporteHabitual: 'Cruz del Sur',
+        descuentoPorc: 0,
+        permiteCuentaCorriente: false,
+        permiteCheques: false,
+        plazoMaxChequesDias: null,
+        estadoCuenta: 'APROBADO'
+      },
+      ocultarMontos: false,
+      fechaHoyISO: '2026-12-10'
+    });
+
+    expect(borrador.documentacionAcompania).toBe('Factura A 00009-00000043 · Pedido #0019');
+    expect(borrador.expreso).toBe('Cruz del Sur');
+    expect(borrador.destino).toBe('Av. Cabildo 2400, CABA, Buenos Aires');
+    expect(borrador.consignatario).toContain('Almanero SRL (Le Bebot)');
+    expect(borrador.items[0]?.contenido).toContain('14 u.');
+    expect(borrador.valorDeclarado).toBe(pedido.totalFacturado);
+  });
+
+  it('G3. Memoria Inteligente por Cliente (Auto-Recall sin clienteId) recuerda destino, expreso y envase', async () => {
+    await reiniciarSistemaDal();
+    const s = readLocalStore();
+    writeLocalStore({ ...s, guiasExpreso: [], nextGuiaExpresoNum: 0 });
+
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const hoy = getTodayISO();
+    const ped1 = await crearPedidoDal({
+      cliente: 'MAULINI Junin',
+      vendedor: 'Administración',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 3),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(dino, 2, '')]
+    });
+
+    await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: '11111111-1111-4111-8111-111111111111',
+      pedidoId: ped1.id,
+      fechaEmision: hoy,
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Av. Rivadavia 450, Junín, Buenos Aires',
+      consignatario: 'MAULINI Junin',
+      expreso: 'Expreso Demonte',
+      documentacionAcompania: `Pedido #${ped1.numeroPedido}`,
+      items: [
+        {
+          id: 'g3-row-1',
+          cantBultos: 2,
+          envase: 'Bolsa',
+          marcas: 'MIBI',
+          contenido: 'Antiparras',
+          kilos: 8,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+
+    const ped2 = await crearPedidoDal({
+      cliente: 'maulini junin',
+      vendedor: 'Administración',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 4),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(dino, 4, '')]
+    });
+
+    const auto = await obtenerDatosAutocompletadoGuiaPedidoDal(mockSession, ped2.id);
+    expect(auto.ultimaGuiaCliente).toEqual({
+      destino: 'Av. Rivadavia 450, Junín, Buenos Aires',
+      consignatario: 'MAULINI Junin',
+      expreso: 'Expreso Demonte',
+      envaseHabitual: 'Bolsa'
+    });
+  });
+
+  it('G4. Numeración correlativa atómica + Idempotencia (clientRequestId) y sincronización con pedido', async () => {
+    await reiniciarSistemaDal();
+    const s = readLocalStore();
+    writeLocalStore({ ...s, guiasExpreso: [], nextGuiaExpresoNum: 0 });
+
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const hoy = getTodayISO();
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente Idempotente',
+      vendedor: 'Administración',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 3),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(dino, 3, '')]
+    });
+
+    const reqId1 = '22222222-2222-4222-8222-222222222221';
+    const g1a = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: reqId1,
+      pedidoId: ped.id,
+      fechaEmision: hoy,
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Rosario, Santa Fe',
+      consignatario: 'Cliente Idempotente',
+      expreso: 'Vía Cargo',
+      documentacionAcompania: `Pedido #${ped.numeroPedido}`,
+      sincronizarTransporte: true,
+      guardarEnSeguimiento: true,
+      items: [
+        {
+          id: 'g4-1',
+          cantBultos: 2,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Antiparras',
+          kilos: 6.5,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+    const g1b = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: reqId1,
+      pedidoId: ped.id,
+      fechaEmision: hoy,
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Rosario, Santa Fe',
+      consignatario: 'Cliente Idempotente',
+      expreso: 'Vía Cargo',
+      documentacionAcompania: `Pedido #${ped.numeroPedido}`,
+      items: [
+        {
+          id: 'g4-1',
+          cantBultos: 2,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Antiparras',
+          kilos: 6.5,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+
+    expect(g1a.numeroGuia).toBe('00001');
+    expect(g1b.id).toBe(g1a.id);
+    expect(g1b.numeroGuia).toBe('00001');
+
+    const g2 = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: '22222222-2222-4222-8222-222222222222',
+      pedidoId: ped.id,
+      fechaEmision: hoy,
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Rosario, Santa Fe',
+      consignatario: 'Cliente Idempotente',
+      expreso: 'Vía Cargo',
+      documentacionAcompania: `Pedido #${ped.numeroPedido}`,
+      items: [
+        {
+          id: 'g4-2',
+          cantBultos: 1,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Refuerzo',
+          kilos: 2,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+    expect(g2.numeroGuia).toBe('00002');
+
+    const pedActualizado = await obtenerPedidoPorIdDal(ped.id);
+    expect(pedActualizado?.transporte).toBe('Vía Cargo');
+    expect(pedActualizado?.nroSeguimiento).toBe('Guía #00001');
+    expect(pedActualizado?.historial.some((h) => h.accion.includes('Guía para Expresos N° 00001'))).toBe(
+      true
+    );
+  });
+
+  it('G5. Guía libre sin pedido (pedidoId: null): emisión, listado, edición y reapertura', async () => {
+    const s = readLocalStore();
+    writeLocalStore({ ...s, guiasExpreso: [], nextGuiaExpresoNum: 0 });
+
+    const libre = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: '33333333-3333-4333-8333-333333333331',
+      pedidoId: null,
+      fechaEmision: getTodayISO(),
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Córdoba Capital',
+      consignatario: 'Muestra Showroom Córdoba',
+      expreso: 'Andreani',
+      documentacionAcompania: 'Remito interno',
+      items: [
+        {
+          id: 'g5-1',
+          cantBultos: 1,
+          envase: 'Paquete',
+          marcas: 'MIBI',
+          contenido: 'Muestras verano',
+          kilos: 3.2,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+    expect(libre.pedidoId).toBeNull();
+    expect(libre.numeroGuia).toBe('00001');
+
+    const editada = await actualizarGuiaExpresoDal(mockSession, libre.id, libre.version, {
+      destino: 'Nueva Córdoba, Córdoba',
+      expreso: 'Buspack'
+    });
+    expect(editada.destino).toBe('Nueva Córdoba, Córdoba');
+    expect(editada.expreso).toBe('Buspack');
+
+    const listadas = await listarGuiasExpresoDal(mockSession);
+    expect(listadas.some((g) => g.id === libre.id && g.expreso === 'Buspack')).toBe(true);
+  });
+
+  it('G6. Concurrencia optimista (ConflictError) y anulación auditable con bloqueo a DEPOSITO', async () => {
+    const g = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: '44444444-4444-4444-8444-444444444441',
+      pedidoId: null,
+      fechaEmision: getTodayISO(),
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Mendoza',
+      consignatario: 'Andes Kids',
+      expreso: 'Expreso Luján',
+      documentacionAcompania: '',
+      items: [
+        {
+          id: 'g6-1',
+          cantBultos: 1,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Varios',
+          kilos: 5,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+
+    const v2 = await actualizarGuiaExpresoDal(mockSession, g.id, g.version, { destino: 'San Rafael, Mendoza' });
+    await expect(
+      actualizarGuiaExpresoDal(mockSession, g.id, g.version, { destino: 'Choque' })
+    ).rejects.toThrow(ConflictError);
+
+    const depositoSession: SessionUser = {
+      userId: '00000000-0000-4000-8000-000000000006',
+      username: 'deposito',
+      nombre: 'Depósito',
+      rol: 'DEPOSITO',
+      tokenVersion: 1
+    };
+    await expect(
+      anularGuiaExpresoDal(depositoSession, v2.id, v2.version, 'Intento no autorizado')
+    ).rejects.toThrow(AuthError);
+
+    const anulada = await anularGuiaExpresoDal(mockSession, v2.id, v2.version, 'Cambio de transporte');
+    expect(anulada.estado).toBe('ANULADA');
+    expect(anulada.motivoAnulacion).toBe('Cambio de transporte');
+
+    const activas = await listarGuiasExpresoDal(mockSession, { incluirAnuladas: false });
+    expect(activas.some((x) => x.id === anulada.id)).toBe(false);
+    const todas = await listarGuiasExpresoDal(mockSession, { incluirAnuladas: true });
+    expect(todas.some((x) => x.id === anulada.id && x.estado === 'ANULADA')).toBe(true);
+
+    await expect(
+      actualizarGuiaExpresoDal(mockSession, anulada.id, anulada.version, { destino: 'No debe editar' })
+    ).rejects.toThrow(/anulada/i);
+  });
+
+  it('G7. Zero-Leak DEPOSITO en borrador, creación y lectura censura todos los valores monetarios', async () => {
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const pedido = recalcularPedido(
+      makePedidoBase({
+        id: 'ped-g7',
+        numeroPedido: '0077',
+        lineas: [resolverLinea(dino, 2, '')]
+      })
+    );
+    const borradorDep = construirBorradorGuiaDesdePedido({
+      pedido,
+      ocultarMontos: true,
+      fechaHoyISO: getTodayISO()
+    });
+    expect(borradorDep.valorDeclarado).toBeNull();
+
+    const depositoSession: SessionUser = {
+      userId: '00000000-0000-4000-8000-000000000006',
+      username: 'deposito',
+      nombre: 'Depósito',
+      rol: 'DEPOSITO',
+      tokenVersion: 1
+    };
+
+    const creadaPorDep = await crearGuiaExpresoDal(depositoSession, {
+      clientRequestId: '55555555-5555-4555-8555-555555555551',
+      pedidoId: null,
+      fechaEmision: getTodayISO(),
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'La Plata',
+      consignatario: 'Tienda Sur',
+      expreso: 'OCA',
+      documentacionAcompania: '',
+      valorDeclarado: 999999,
+      importeSeguro: 5000,
+      items: [
+        {
+          id: 'g7-row-1',
+          cantBultos: 2,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Cajas',
+          kilos: 10,
+          tarifa: 5000,
+          importe: 10000,
+          observaciones: ''
+        }
+      ]
+    });
+
+    expect(creadaPorDep.valorDeclarado).toBeNull();
+    expect(creadaPorDep.importeSeguro).toBeNull();
+    expect(creadaPorDep.totalImporte).toBeNull();
+    expect(creadaPorDep.items[0]?.tarifa).toBeNull();
+    expect(creadaPorDep.items[0]?.importe).toBeNull();
+
+    const leidasPorDep = await listarGuiasExpresoDal(depositoSession);
+    const found = leidasPorDep.find((g) => g.id === creadaPorDep.id);
+    expect(found?.valorDeclarado).toBeNull();
+    expect(found?.totalImporte).toBeNull();
+  });
+
+  it('G8. Zero-Leak DEPOSITO con preservación granular por item.id al editar bultos/kilos', async () => {
+    await reiniciarSistemaDal();
+    const s = readLocalStore();
+    writeLocalStore({ ...s, guiasExpreso: [], nextGuiaExpresoNum: 0 });
+
+    const dino = CATALOGO_BY_CODIGO.get('6510')!;
+    const hoy = getTodayISO();
+    const ped = await crearPedidoDal({
+      cliente: 'Granular ZeroLeak',
+      vendedor: 'Administración',
+      whatsapp: '',
+      fechaPedido: hoy,
+      despachoPrevisto: addDaysISO(hoy, 3),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Transferencia / Efectivo',
+      montoAbonado: 25289,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(dino, 2, '')]
+    });
+
+    const depositoSession: SessionUser = {
+      userId: '00000000-0000-4000-8000-000000000006',
+      username: 'deposito',
+      nombre: 'Depósito',
+      rol: 'DEPOSITO',
+      tokenVersion: 1
+    };
+
+    await enviarPedidosACuentasDal({
+      pedidoIds: [ped.id],
+      usuarioIds: [depositoSession.userId],
+      prioridad: 'NORMAL',
+      notaEnvio: 'Embalar',
+      forzarSinPago: true
+    });
+
+    const guiaAdmin = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: '66666666-6666-4666-8666-666666666661',
+      pedidoId: ped.id,
+      fechaEmision: hoy,
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Mar del Plata',
+      consignatario: 'Granular ZeroLeak',
+      expreso: 'Vía Cargo',
+      documentacionAcompania: `Pedido #${ped.numeroPedido}`,
+      valorDeclarado: 1500000,
+      importeSeguro: 7500,
+      items: [
+        {
+          id: 'row-1',
+          cantBultos: 2,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Artículos',
+          kilos: null,
+          tarifa: 12000,
+          importe: 24000,
+          observaciones: ''
+        }
+      ]
+    });
+
+    const dtoParaDep = await obtenerDatosAutocompletadoGuiaPedidoDal(depositoSession, ped.id);
+    const guiaVistaPorDep = dtoParaDep.guiasExistentes[0]!;
+    expect(guiaVistaPorDep.valorDeclarado).toBeNull();
+    expect(guiaVistaPorDep.items[0]?.tarifa).toBeNull();
+    expect(guiaVistaPorDep.items[0]?.importe).toBeNull();
+
+    const editadaPorDep = await actualizarGuiaExpresoDal(
+      depositoSession,
+      guiaVistaPorDep.id,
+      guiaVistaPorDep.version,
+      {
+        items: [
+          {
+            id: 'row-1',
+            cantBultos: 3,
+            envase: 'Caja',
+            marcas: 'MIBI',
+            contenido: 'Artículos',
+            kilos: 18.5,
+            tarifa: null,
+            importe: null,
+            observaciones: 'Pesado en depósito'
+          }
+        ]
+      }
+    );
+
+    // La respuesta a DEPOSITO sigue censurada
+    expect(editadaPorDep.valorDeclarado).toBeNull();
+    expect(editadaPorDep.totalImporte).toBeNull();
+    expect(editadaPorDep.items[0]?.kilos).toBe(18.5);
+    expect(editadaPorDep.items[0]?.cantBultos).toBe(3);
+
+    // ADMIN recupera los valores monetarios intactos en DB!
+    const vistaAdmin = await listarGuiasExpresoDal(mockSession, { pedidoId: ped.id });
+    const gAdminPost = vistaAdmin.find((x) => x.id === guiaAdmin.id)!;
+    expect(gAdminPost.valorDeclarado).toBe(1500000);
+    expect(gAdminPost.importeSeguro).toBe(7500);
+    expect(gAdminPost.totalImporte).toBe(24000);
+    expect(gAdminPost.items[0]?.tarifa).toBe(12000);
+    expect(gAdminPost.items[0]?.importe).toBe(24000);
+    expect(gAdminPost.items[0]?.kilos).toBe(18.5);
+    expect(gAdminPost.items[0]?.cantBultos).toBe(3);
+  });
+
+  it('G9. Generador de rótulos BULTO 1 DE N .. N DE N respeta envases por renglón y oculta precios', () => {
+    const rotulos = construirRotulosBultos({
+      numeroGuia: '00005',
+      consignatario: 'Almanero SRL',
+      destino: 'CABA',
+      expreso: 'Cruz del Sur',
+      procedencia: 'Villa Bosch, Buenos Aires',
+      fechaEmision: '2026-12-10',
+      numeroPedidoRef: '0028',
+      totalBultos: 5,
+      items: [
+        {
+          id: 'r1',
+          cantBultos: 3,
+          envase: 'Caja',
+          marcas: 'MIBI / #0028',
+          contenido: 'Chalecos',
+          kilos: 20,
+          tarifa: 5000,
+          importe: 15000,
+          observaciones: ''
+        },
+        {
+          id: 'r2',
+          cantBultos: 2,
+          envase: 'Bolsa',
+          marcas: 'MIBI / #0028',
+          contenido: 'Pañales',
+          kilos: 8,
+          tarifa: 2000,
+          importe: 4000,
+          observaciones: ''
+        }
+      ]
+    });
+
+    expect(rotulos).toHaveLength(5);
+    expect(rotulos.map((r) => `${r.bultoIndice}/${r.totalBultos}:${r.envase}`)).toEqual([
+      '1/5:Caja',
+      '2/5:Caja',
+      '3/5:Caja',
+      '4/5:Bolsa',
+      '5/5:Bolsa'
+    ]);
+    expect(JSON.stringify(rotulos)).not.toMatch(/tarifa|importe|valorDeclarado/i);
+  });
+
+  it('G10. Validación zod estricta en crearGuiaExpresoAction rechaza entradas inválidas antes de tocar DB', async () => {
+    const baseValid = {
+      fechaEmision: '2026-12-10',
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'CABA',
+      consignatario: 'Test Cliente',
+      expreso: 'Andreani',
+      documentacionAcompania: '',
+      items: [
+        {
+          id: 'x1',
+          cantBultos: 1,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Varios',
+          kilos: 5,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    };
+
+    const r1 = await crearGuiaExpresoAction({
+      ...baseValid,
+      items: [{ ...baseValid.items[0]!, cantBultos: -1 }]
+    });
+    expect(r1.ok).toBe(false);
+
+    const r2 = await crearGuiaExpresoAction({
+      ...baseValid,
+      items: []
+    });
+    expect(r2.ok).toBe(false);
+
+    const r3 = await crearGuiaExpresoAction({
+      ...baseValid,
+      fechaEmision: 'invalid'
+    });
+    expect(r3.ok).toBe(false);
+
+    const r4 = await crearGuiaExpresoAction({
+      ...baseValid,
+      valorDeclarado: -100
+    });
+    expect(r4.ok).toBe(false);
+  });
+
+  it('G11. Mensaje WhatsApp de despacho incluye guía, expreso, destino, bultos y kilos sin filtrar montos', () => {
+    const msg = generarMensajeGuiaExpresoWhatsApp({
+      numeroGuia: '00012',
+      consignatario: 'Luzcart',
+      expreso: 'Expreso Demonte',
+      destino: 'Junín, Buenos Aires',
+      totalBultos: 4,
+      totalKilos: 28.5,
+      documentacionAcompania: 'Factura A 00009-00000043 · Pedido #0029',
+      numeroPedidoRef: '0029'
+    });
+
+    expect(msg).toContain('00012');
+    expect(msg).toContain('Expreso Demonte');
+    expect(msg).toContain('Junín, Buenos Aires');
+    expect(msg).toContain('4');
+    expect(msg).toContain('28.5 kg');
+    expect(msg).not.toMatch(/\$|tarifa|importe|valor declarado/i);
+  });
+
+  it('G12. buildNombreArchivoPdfGuia sanitiza tildes y caracteres prohibidos de Windows en guía y rótulos', () => {
+    const guiaName = buildNombreArchivoPdfGuia(
+      '00001',
+      'Almanero S.R.L. / "Le Bebot": Ñandú*?',
+      'guia'
+    );
+    const rotulosName = buildNombreArchivoPdfGuia('00001', 'Almanero / Le Bebot <CABA>', 'rotulos');
+
+    expect(guiaName).toMatch(/^Guia_Expreso_MIBI_00001_[A-Za-z0-9_]+$/);
+    expect(rotulosName).toMatch(/^Rotulos_Bultos_MIBI_00001_[A-Za-z0-9_]+$/);
+    expect(guiaName).not.toMatch(/[<>:"/\\|?*]/);
+    expect(rotulosName).not.toMatch(/[<>:"/\\|?*]/);
   });
 });

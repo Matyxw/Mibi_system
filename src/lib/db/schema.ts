@@ -18,8 +18,10 @@ import type {
   DesgloseVariante,
   EstadoCheque,
   EstadoCuentaCliente,
+  EstadoGuiaExpreso,
   EstadoPagoOnline,
   EstadoReservaStock,
+  GuiaExpresoItem,
   ImagenProductoTienda,
   MetodoPagoOnline,
   ModoAccesoTienda,
@@ -343,6 +345,39 @@ export const pagosOnline = pgTable('pagos_online', {
   expiraAt: timestamp('expira_at', { withTimezone: true }),
   acreditadoAt: timestamp('acreditado_at', { withTimezone: true }),
   payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const guiasExpresoNumeroSeq = pgSequence('guias_expreso_numero_seq', { startWith: 1 });
+
+export const guiasExpreso = pgTable('guias_expreso', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  numeroGuia: text('numero_guia').notNull().unique(),
+  clientRequestId: uuid('client_request_id').unique(),
+  pedidoId: uuid('pedido_id').references(() => pedidos.id, { onDelete: 'set null' }),
+  numeroPedidoRef: text('numero_pedido_ref').notNull().default(''),
+  clienteId: uuid('cliente_id').references(() => clientes.id, { onDelete: 'set null' }),
+  clienteNombreNorm: text('cliente_nombre_norm').notNull().default(''),
+  fechaEmision: date('fecha_emision', { mode: 'string' }).notNull(),
+  procedencia: text('procedencia').notNull().default('Villa Bosch, Buenos Aires'),
+  destino: text('destino').notNull().default(''),
+  consignatario: text('consignatario').notNull().default(''),
+  expreso: text('expreso').notNull().default(''),
+  documentacionAcompania: text('documentacion_acompania').notNull().default(''),
+  itemsJson: jsonb('items_json').$type<GuiaExpresoItem[]>().notNull().default([]),
+  totalBultos: integer('total_bultos').notNull().default(0),
+  totalKilos: numeric('total_kilos', { precision: 10, scale: 2 }).notNull().default('0.00'),
+  totalImporte: numeric('total_importe', { precision: 14, scale: 2 }),
+  valorDeclarado: numeric('valor_declarado', { precision: 14, scale: 2 }),
+  importeSeguro: numeric('importe_seguro', { precision: 14, scale: 2 }),
+  fechaRecepcion: date('fecha_recepcion', { mode: 'string' }),
+  observacionesGenerales: text('observaciones_generales').notNull().default(''),
+  estado: text('estado').$type<EstadoGuiaExpreso>().notNull().default('EMITIDA'),
+  motivoAnulacion: text('motivo_anulacion').notNull().default(''),
+  creadoPorId: uuid('creado_por_id').references(() => usuarios.id, { onDelete: 'set null' }),
+  creadoPorNombre: text('creado_por_nombre').notNull().default(''),
+  version: integer('version').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });

@@ -756,3 +756,75 @@ export interface ResumenAjusteArticulos {
   avisoRelecturaDeposito: boolean;
   incidenciaResuelta: boolean;
 }
+
+export type EstadoGuiaExpreso = 'EMITIDA' | 'ANULADA';
+
+export interface GuiaExpresoItem {
+  id: string;
+  cantBultos: number;
+  envase: string;
+  marcas: string;
+  contenido: string;
+  kilos: number | null;
+  tarifa: number | null;
+  importe: number | null;
+  observaciones: string;
+}
+
+export interface GuiaExpresoRecord {
+  id: string;
+  numeroGuia: string;
+  clientRequestId: string | null;
+  pedidoId: string | null;
+  numeroPedidoRef: string;
+  clienteId: string | null;
+  clienteNombreNorm: string;
+  fechaEmision: string;
+  procedencia: string;
+  destino: string;
+  consignatario: string;
+  expreso: string;
+  documentacionAcompania: string;
+  items: GuiaExpresoItem[];
+  totalBultos: number;
+  totalKilos: number;
+  totalImporte: number | null;
+  valorDeclarado: number | null;
+  importeSeguro: number | null;
+  fechaRecepcion: string | null;
+  observacionesGenerales: string;
+  estado: EstadoGuiaExpreso;
+  motivoAnulacion: string;
+  creadoPorId: string | null;
+  creadoPorNombre: string;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface UltimaGuiaClienteRecall {
+  destino: string;
+  consignatario: string;
+  expreso: string;
+  envaseHabitual: string;
+}
+
+export interface GuiaExpresoAutocompletadoDTO {
+  pedido: {
+    id: string;
+    numeroPedido: string;
+    cliente: string;
+    whatsapp: string;
+    transporte: string;
+    nroSeguimiento: string;
+    observaciones: string;
+    clienteId: string | null;
+    subtotalNeto: number;
+    totalFacturado: number;
+    lineas: LineaPedido[];
+  };
+  cliente: ClientePublicoDTO | null;
+  ultimaGuiaCliente?: UltimaGuiaClienteRecall | null;
+  guiasExistentes: GuiaExpresoRecord[];
+  expresosRecientes: string[];
+}
