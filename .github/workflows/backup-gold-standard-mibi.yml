@@ -1,0 +1,589 @@
+name: Backup Gold Standard MIBI (3-2-1-1-0)
+
+on:
+  schedule:
+    # 04:00 hs Argentina (UTC-3). Gracias a la deduplicacion SHA-256 los dias sin movimientos generan 0 copias duplicadas.
+    - cron: '0 7 * * *'
+    # - cron: '0 7 * * 0' # Alternativa semanal (solo domingos 04:00 hs AR)
+  workflow_dispatch:
+    inputs:
+      forzar_backup:
+        type: boolean
+        default: false
+        required: false
+        description: 'Guardar copia y correr Restore Drill aunque no haya cambios'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mibi-gold-standard-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Backup Cifrado + Restore Drill PG17 (3-2-1-1-0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TZ: America/Argentina/Buenos_Aires
+
+    steps:
+      - name: Paso 1 — Guardia Fail-Closed de Privacidad del Repositorio
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          set +x
+          IS_PRIVATE="$(gh api "repos/${{ github.repository }}" --jq .private)"
+          if [ "$IS_PRIVATE" != "true" ]; then
+            echo "ERROR CRÍTICO: El repositorio no es privado (private=${IS_PRIVATE}). Abortando inmediatamente para evitar exposición de datos." >&2
+            exit 1
+          fi
+          echo "OK: Repositorio privado verificado (private=true)."
+
+      - name: Checkout del código fuente
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Paso 2 — Validación Estricta de Secretos + Ping /start al Dead-Man's Switch
+        id: validate_secrets
+        env:
+          SUPABASE_BACKUP_DB_URL: ${{ secrets.SUPABASE_BACKUP_DB_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BACKUP_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+          R2_BACKUP_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          R2_BACKUP_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          if [ -z "${SUPABASE_BACKUP_DB_URL:-}" ]; then
+            echo "ERROR: Falta el secreto obligatorio SUPABASE_BACKUP_DB_URL (Session Pooler IPv4 puerto 5432)." >&2
+            exit 1
+          fi
+
+          if [ -z "${BACKUP_AGE_PUBLIC_KEY:-}" ]; then
+            echo "ERROR: Falta el secreto obligatorio BACKUP_AGE_PUBLIC_KEY." >&2
+            exit 1
+          fi
+
+          node scripts/backup-cli.mjs validate-age-key
+
+          R2_PRESENT=0
+          MISSING_R2=()
+          for VAR_NAME in R2_ACCOUNT_ID R2_BACKUP_BUCKET R2_BACKUP_ACCESS_KEY_ID R2_BACKUP_SECRET_ACCESS_KEY; do
+            if [ -n "${!VAR_NAME:-}" ]; then
+              R2_PRESENT=$((R2_PRESENT + 1))
+            else
+              MISSING_R2+=("$VAR_NAME")
+            fi
+          done
+
+          if [ "$R2_PRESENT" -eq 4 ]; then
+            echo "r2_enabled=true" >> "$GITHUB_OUTPUT"
+            echo "OK: Bóveda Cloudflare R2 WORM configurada (4/4 secretos presentes)."
+          elif [ "$R2_PRESENT" -eq 0 ]; then
+            echo "r2_enabled=false" >> "$GITHUB_OUTPUT"
+            echo "INFO: Cloudflare R2 no configurado (0/4 secretos). Se usará únicamente la bóveda GitHub Private Release."
+          else
+            echo "ERROR: Configuración parcial de Cloudflare R2 (${R2_PRESENT}/4). Faltan: ${MISSING_R2[*]}" >&2
+            exit 1
+          fi
+
+          if [ -n "${HEALTHCHECKS_PING_URL:-}" ]; then
+            echo "hc_enabled=true" >> "$GITHUB_OUTPUT"
+            curl -fsS -m 10 --retry 2 "${HEALTHCHECKS_PING_URL}/start" >/dev/null || true
+            echo "OK: Ping /start enviado a Healthchecks."
+          else
+            echo "hc_enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Paso 3 — Instalación de Herramientas Modernas (pg_dump 17, zstd, age)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl gnupg lsb-release ca-certificates zstd
+
+          . /etc/os-release
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+          if ! sudo apt-get install -y -qq age; then
+            echo "Instalando age oficial desde FiloSottile/age v1.2.1..."
+            AGE_TARBALL="age-v1.2.1-linux-amd64.tar.gz"
+            curl -fsSL "https://github.com/FiloSottile/age/releases/download/v1.2.1/${AGE_TARBALL}" -o "/tmp/${AGE_TARBALL}"
+            tar -xzf "/tmp/${AGE_TARBALL}" -C /tmp
+            sudo install -m 0755 /tmp/age/age /usr/local/bin/age
+            sudo install -m 0755 /tmp/age/age-keygen /usr/local/bin/age-keygen
+            rm -rf "/tmp/${AGE_TARBALL}" /tmp/age
+          fi
+
+          pg_dump --version
+          zstd --version
+          age --version
+          node --version
+
+      - name: Paso 4 — Volcado Determinístico (public) + Métricas Financieras de Producción (Solo Lectura)
+        id: dump_and_hash
+        env:
+          SUPABASE_BACKUP_DB_URL: ${{ secrets.SUPABASE_BACKUP_DB_URL }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          pg_dump "$SUPABASE_BACKUP_DB_URL" \
+            --schema=public \
+            --no-owner \
+            --no-privileges \
+            --no-comments \
+            --format=plain \
+            --encoding=UTF8 \
+            --file=/tmp/mibi_dump.sql
+
+          if [ ! -s /tmp/mibi_dump.sql ]; then
+            echo "ERROR: /tmp/mibi_dump.sql no existe o está vacío." >&2
+            exit 1
+          fi
+
+          DUMP_BYTES="$(stat -c%s /tmp/mibi_dump.sql)"
+          if [ "$DUMP_BYTES" -le 2048 ]; then
+            echo "ERROR: /tmp/mibi_dump.sql es demasiado pequeño (${DUMP_BYTES} bytes <= 2048)." >&2
+            exit 1
+          fi
+
+          PROD_LINE="$(psql "$SUPABASE_BACKUP_DB_URL" -v ON_ERROR_STOP=1 -At -F '|' -c "
+            SELECT
+              split_part(version(), ' on ', 1),
+              (SELECT COUNT(*) FROM public.pedidos)::text,
+              (SELECT COUNT(*) FROM public.pedido_lineas)::text,
+              (SELECT COUNT(*) FROM public.pedido_pagos)::text,
+              (SELECT COUNT(*) FROM public.pedido_cheques)::text,
+              (SELECT COUNT(*) FROM public.guias_expreso)::text,
+              (SELECT COUNT(*) FROM public.clientes)::text,
+              (SELECT COUNT(*) FROM public.catalogo_productos)::text,
+              (SELECT COUNT(*) FROM public.catalogo_variantes)::text,
+              (SELECT COUNT(*) FROM public.usuarios)::text,
+              (SELECT COALESCE(SUM(total_facturado), 0)::numeric(20,2)::text FROM public.pedidos),
+              (SELECT COALESCE(SUM(monto_abonado), 0)::numeric(20,2)::text FROM public.pedidos),
+              (SELECT COALESCE(SUM(monto_cheque), 0)::numeric(20,2)::text FROM public.pedidos);
+          " | tr -d '\r\n')"
+
+          export PROD_LINE
+          node -e '
+            const fs = require("node:fs");
+            const parts = (process.env.PROD_LINE || "").split("|");
+            if (parts.length !== 13) {
+              throw new Error("Respuesta inesperada de consulta de métricas: " + parts.length + " columnas");
+            }
+            const [pgVer, pedidos, lineas, pagos, cheques, guias, clientes, prod, vari, usu, tf, ma, mc] = parts;
+            fs.writeFileSync("/tmp/mibi_row_counts.json", JSON.stringify({
+              pedidos: Number(pedidos),
+              pedido_lineas: Number(lineas),
+              pedido_pagos: Number(pagos),
+              pedido_cheques: Number(cheques),
+              guias_expreso: Number(guias),
+              clientes: Number(clientes),
+              catalogo_productos: Number(prod),
+              catalogo_variantes: Number(vari),
+              usuarios: Number(usu)
+            }, null, 2));
+            fs.writeFileSync("/tmp/mibi_financial.json", JSON.stringify({
+              totalFacturadoSum: tf,
+              montoAbonadoSum: ma,
+              montoChequeSum: mc
+            }, null, 2));
+            fs.writeFileSync("/tmp/mibi_pg_version.txt", pgVer.trim());
+          '
+
+          CURRENT_SHA="$(node scripts/backup-cli.mjs hash --input /tmp/mibi_dump.sql)"
+          PEDIDOS_COUNT="$(node -e 'const d = JSON.parse(require("node:fs").readFileSync("/tmp/mibi_row_counts.json","utf8")); console.log(d.pedidos);')"
+          PG_VERSION="$(cat /tmp/mibi_pg_version.txt)"
+
+          echo "current_sha=${CURRENT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "pedidos_count=${PEDIDOS_COUNT}" >> "$GITHUB_OUTPUT"
+          echo "pg_version=${PG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "dump_bytes=${DUMP_BYTES}" >> "$GITHUB_OUTPUT"
+          echo "OK: Dump generado (${DUMP_BYTES} bytes) · SHA canónico: ${CURRENT_SHA}"
+
+      - name: Paso 5 — Deduplicación Semántica Real (Cero Copias Repetidas)
+        id: dedup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          CURRENT_SHA="${{ steps.dump_and_hash.outputs.current_sha }}"
+          FORZAR="${{ inputs.forzar_backup || 'false' }}"
+          LAST_SHA=""
+
+          if gh release view mibi-db-backups --json tagName >/dev/null 2>&1; then
+            if gh release download mibi-db-backups --pattern "last_manifest.json" --dir /tmp --clobber >/dev/null 2>&1; then
+              if [ -f /tmp/last_manifest.json ]; then
+                LAST_SHA="$(node -e '
+                  try {
+                    const m = JSON.parse(require("node:fs").readFileSync("/tmp/last_manifest.json", "utf8"));
+                    process.stdout.write(String(m.canonicalSha256 || ""));
+                  } catch {
+                    process.stdout.write("");
+                  }
+                ')"
+              fi
+            fi
+          fi
+
+          if [ -n "$LAST_SHA" ] && [ "$CURRENT_SHA" = "$LAST_SHA" ] && [ "$FORZAR" != "true" ]; then
+            FECHA_HUMAN="$(TZ='America/Argentina/Buenos_Aires' date +'%Y-%m-%d %H:%M hs AR')"
+            PEDIDOS_COUNT="${{ steps.dump_and_hash.outputs.pedidos_count }}"
+
+            {
+              echo "### Heartbeat OK — Sin cambios desde el último respaldo · 0 copias duplicadas"
+              echo ""
+              echo "| Métrica | Valor |"
+              echo "| :--- | :--- |"
+              echo "| Fecha y hora (Buenos Aires) | ${FECHA_HUMAN} |"
+              echo "| Pedidos actuales en producción | ${PEDIDOS_COUNT} |"
+              echo "| SHA-256 canónico | \`${CURRENT_SHA}\` |"
+              echo "| Acción tomada | Sin cambios semánticos; omitido cifrado y subida duplicada |"
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            if [ -n "${HEALTHCHECKS_PING_URL:-}" ]; then
+              curl -fsS -m 10 --retry 2 \
+                --data-raw "MIBI Backup Heartbeat OK - Sin cambios (${FECHA_HUMAN}, pedidos=${PEDIDOS_COUNT})" \
+                "$HEALTHCHECKS_PING_URL" >/dev/null || true
+            fi
+
+            echo "skip_backup=true" >> "$GITHUB_OUTPUT"
+            echo "Heartbeat OK: Sin cambios semánticos respecto del último respaldo (${CURRENT_SHA})."
+          else
+            rm -f /tmp/last_manifest.json
+            echo "skip_backup=false" >> "$GITHUB_OUTPUT"
+            echo "Cambios detectados o forzar_backup=${FORZAR}. Continuando con Restore Drill + Doble Bóveda."
+          fi
+
+      - name: Paso 6 — RESTORE DRILL REAL en PostgreSQL 17 Efímero
+        if: steps.dedup.outputs.skip_backup != 'true'
+        id: drill
+        run: |
+          set -euo pipefail
+          set +x
+
+          docker run -d \
+            --name mibi-restore-drill \
+            -e POSTGRES_PASSWORD=drill_pass \
+            -e POSTGRES_DB=mibi_drill \
+            -p 127.0.0.1:5439:5432 \
+            postgres:17-alpine >/dev/null
+
+          for i in $(seq 1 30); do
+            if docker exec mibi-restore-drill pg_isready -U postgres -d mibi_drill >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "ERROR: PostgreSQL 17 efímero no quedó listo dentro de 30s." >&2
+              exit 1
+            fi
+            sleep 1
+          done
+
+          DRILL_URL="postgresql://postgres:drill_pass@127.0.0.1:5439/mibi_drill"
+
+          psql "$DRILL_URL" -v ON_ERROR_STOP=1 -c "
+            DO \$\$
+            BEGIN
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                CREATE ROLE anon NOLOGIN;
+              END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                CREATE ROLE authenticated NOLOGIN;
+              END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+                CREATE ROLE service_role NOLOGIN;
+              END IF;
+            END
+            \$\$;
+            CREATE EXTENSION IF NOT EXISTS pgcrypto;
+          " >/dev/null
+
+          psql "$DRILL_URL" -v ON_ERROR_STOP=1 -f /tmp/mibi_dump.sql >/dev/null
+
+          DRILL_LINE="$(psql "$DRILL_URL" -v ON_ERROR_STOP=1 -At -F '|' -c "
+            SELECT
+              (SELECT COUNT(*) FROM information_schema.tables
+               WHERE table_schema = 'public'
+                 AND table_name IN (
+                   'usuarios','pedidos','pedido_lineas','pedido_pagos','pedido_cheques',
+                   'guias_expreso','clientes','catalogo_productos','catalogo_variantes',
+                   'stock_reservas','pagos_online'
+                 ))::text,
+              (SELECT COUNT(*) FROM public.pedidos)::text,
+              (SELECT COUNT(*) FROM public.pedido_pagos)::text,
+              (SELECT COUNT(*) FROM public.pedido_cheques)::text,
+              (SELECT COUNT(*) FROM public.clientes)::text,
+              (SELECT COUNT(*) FROM public.catalogo_productos)::text,
+              (SELECT COUNT(*) FROM public.catalogo_variantes)::text,
+              (SELECT COALESCE(SUM(total_facturado), 0)::numeric(20,2)::text FROM public.pedidos),
+              (SELECT COALESCE(SUM(monto_abonado), 0)::numeric(20,2)::text FROM public.pedidos),
+              (SELECT COALESCE(SUM(monto_cheque), 0)::numeric(20,2)::text FROM public.pedidos),
+              (SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public' AND rowsecurity = false)::text,
+              (SELECT COALESCE((SELECT last_value FROM public.pedidos_numero_seq), 0))::text,
+              (SELECT COALESCE((SELECT last_value FROM public.guias_expreso_numero_seq), 0))::text;
+          " | tr -d '\r\n')"
+
+          export DRILL_LINE
+          node -e '
+            const fs = require("node:fs");
+            const prodCounts = JSON.parse(fs.readFileSync("/tmp/mibi_row_counts.json", "utf8"));
+            const prodFin = JSON.parse(fs.readFileSync("/tmp/mibi_financial.json", "utf8"));
+            const parts = (process.env.DRILL_LINE || "").split("|");
+            if (parts.length !== 13) {
+              throw new Error("Resultado inesperado en auditoría Restore Drill: " + parts.length);
+            }
+            const [
+              tablesFound,
+              drillPedidos,
+              drillPagos,
+              drillCheques,
+              drillClientes,
+              drillProductos,
+              drillVariantes,
+              drillTotalFact,
+              drillMontoAbonado,
+              drillMontoCheque,
+              unprotectedRlsTables,
+              seqPedidos,
+              seqGuias
+            ] = parts;
+
+            if (Number(tablesFound) !== 11) {
+              throw new Error(`Faltan tablas troncales en mibi_drill: ${tablesFound}/11`);
+            }
+            if (drillTotalFact !== prodFin.totalFacturadoSum ||
+                drillMontoAbonado !== prodFin.montoAbonadoSum ||
+                drillMontoCheque !== prodFin.montoChequeSum) {
+              throw new Error(
+                `Desvío financiero detectado en Restore Drill: Drill=(${drillTotalFact}, ${drillMontoAbonado}, ${drillMontoCheque}) vs Prod=(${prodFin.totalFacturadoSum}, ${prodFin.montoAbonadoSum}, ${prodFin.montoChequeSum})`
+              );
+            }
+
+            const pairs = [
+              ["pedidos", Number(drillPedidos), prodCounts.pedidos],
+              ["pedido_pagos", Number(drillPagos), prodCounts.pedido_pagos],
+              ["pedido_cheques", Number(drillCheques), prodCounts.pedido_cheques],
+              ["clientes", Number(drillClientes), prodCounts.clientes],
+              ["catalogo_productos", Number(drillProductos), prodCounts.catalogo_productos],
+              ["catalogo_variantes", Number(drillVariantes), prodCounts.catalogo_variantes]
+            ];
+            for (const [name, actual, expected] of pairs) {
+              if (actual !== expected) {
+                throw new Error(`Desvío de filas en ${name}: Drill=${actual} vs Prod=${expected}`);
+              }
+            }
+
+            if (Number(unprotectedRlsTables) !== 0) {
+              throw new Error(`Fallo Modo Búnker RLS: ${unprotectedRlsTables} tablas sin rowsecurity = true en mibi_drill`);
+            }
+
+            if (Number(seqPedidos) < 1 || Number(seqGuias) < 1) {
+              throw new Error(`Secuencias inválidas en mibi_drill: pedidos_numero_seq=${seqPedidos}, guias_expreso_numero_seq=${seqGuias}`);
+            }
+
+            console.log(`OK: Restore Drill PG17 superado (11/11 tablas, paridad $0,00, 0 tablas sin RLS, seqPedidos=${seqPedidos}, seqGuias=${seqGuias}).`);
+          '
+
+      - name: Paso 7 — Compresión zstd -19 + Cifrado Asimétrico AEAD (age Clave Pública)
+        if: steps.dedup.outputs.skip_backup != 'true'
+        id: pack
+        env:
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          FECHA_AR="$(TZ='America/Argentina/Buenos_Aires' date +'%Y-%m-%d_%H%M')"
+          YEAR_AR="${FECHA_AR:0:4}"
+          MONTH_AR="${FECHA_AR:5:2}"
+          CREATED_AT_AR="$(TZ='America/Argentina/Buenos_Aires' date +'%Y-%m-%dT%H:%M:%S-03:00')"
+          ASSET_NAME="mibi_backup_${FECHA_AR}_AR.sql.zst.age"
+
+          zstd -19 --rm -q /tmp/mibi_dump.sql -o /tmp/mibi_dump.sql.zst
+          age -r "$BACKUP_AGE_PUBLIC_KEY" -o "/tmp/${ASSET_NAME}" /tmp/mibi_dump.sql.zst
+          rm -f /tmp/mibi_dump.sql.zst
+
+          if [ ! -s "/tmp/${ASSET_NAME}" ]; then
+            echo "ERROR: El archivo cifrado /tmp/${ASSET_NAME} no existe o está vacío." >&2
+            exit 1
+          fi
+
+          FIRST_LINE="$(head -n 1 "/tmp/${ASSET_NAME}" | tr -d '\r\n')"
+          if [ "$FIRST_LINE" != "age-encryption.org/v1" ]; then
+            echo "ERROR: Encabezado age AEAD inválido (${FIRST_LINE})." >&2
+            exit 1
+          fi
+
+          ENCRYPTED_SHA="$(sha256sum "/tmp/${ASSET_NAME}" | awk '{print $1}')"
+          ENCRYPTED_BYTES="$(stat -c%s "/tmp/${ASSET_NAME}")"
+          R2_ENABLED="${{ steps.validate_secrets.outputs.r2_enabled }}"
+
+          node scripts/backup-cli.mjs build-manifest \
+            --output "/tmp/${ASSET_NAME}.manifest.json" \
+            --last-output /tmp/last_manifest.json \
+            --created-at-ar "$CREATED_AT_AR" \
+            --canonical-sha256 "${{ steps.dump_and_hash.outputs.current_sha }}" \
+            --encrypted-sha256 "$ENCRYPTED_SHA" \
+            --encrypted-bytes "$ENCRYPTED_BYTES" \
+            --asset-name "$ASSET_NAME" \
+            --postgres-version "${{ steps.dump_and_hash.outputs.pg_version }}" \
+            --row-counts-json /tmp/mibi_row_counts.json \
+            --financial-json /tmp/mibi_financial.json \
+            --restore-drill-passed true \
+            --rls-verified true \
+            --github-release true \
+            --r2-worm "$R2_ENABLED"
+
+          echo "asset_name=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
+          echo "year_ar=${YEAR_AR}" >> "$GITHUB_OUTPUT"
+          echo "month_ar=${MONTH_AR}" >> "$GITHUB_OUTPUT"
+          echo "created_at_ar=${CREATED_AT_AR}" >> "$GITHUB_OUTPUT"
+          echo "encrypted_sha=${ENCRYPTED_SHA}" >> "$GITHUB_OUTPUT"
+          echo "encrypted_bytes=${ENCRYPTED_BYTES}" >> "$GITHUB_OUTPUT"
+          echo "OK: Empaquetado cifrado ${ASSET_NAME} (${ENCRYPTED_BYTES} bytes)."
+
+      - name: Paso 8 — Doble Bóveda (3-2-1-1-0) Cloudflare R2 WORM + GitHub Private Release (GFS)
+        if: steps.dedup.outputs.skip_backup != 'true'
+        id: vaults
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R2_ENABLED: ${{ steps.validate_secrets.outputs.r2_enabled }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BACKUP_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+          R2_BACKUP_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          R2_BACKUP_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          ASSET_NAME="${{ steps.pack.outputs.asset_name }}"
+          YEAR_AR="${{ steps.pack.outputs.year_ar }}"
+          MONTH_AR="${{ steps.pack.outputs.month_ar }}"
+
+          if [ "$R2_ENABLED" = "true" ]; then
+            export AWS_ACCESS_KEY_ID="$R2_BACKUP_ACCESS_KEY_ID"
+            export AWS_SECRET_ACCESS_KEY="$R2_BACKUP_SECRET_ACCESS_KEY"
+            export AWS_DEFAULT_REGION="auto"
+            R2_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+            # Modo estrictamente Append-Only (PutObject). PROHIBIDO aws s3 rm sobre R2.
+            aws s3 cp "/tmp/${ASSET_NAME}" \
+              "s3://${R2_BACKUP_BUCKET}/postgres/${YEAR_AR}/${MONTH_AR}/${ASSET_NAME}" \
+              --endpoint-url "$R2_ENDPOINT" \
+              --content-type "application/octet-stream" >/dev/null
+
+            aws s3 cp "/tmp/${ASSET_NAME}.manifest.json" \
+              "s3://${R2_BACKUP_BUCKET}/postgres/${YEAR_AR}/${MONTH_AR}/${ASSET_NAME}.manifest.json" \
+              --endpoint-url "$R2_ENDPOINT" \
+              --content-type "application/json" >/dev/null
+
+            echo "OK: Subido a bóveda inmutable Cloudflare R2 WORM."
+          fi
+
+          if ! gh release view mibi-db-backups --json tagName >/dev/null 2>&1; then
+            gh release create mibi-db-backups \
+              --title "Bóveda Cifrada MIBI — Backups Verificados" \
+              --notes "Respaldos automáticos de PostgreSQL MIBI cifrados con zstd -19 + age (AEAD) y validados mediante Restore Drill en PostgreSQL 17."
+          fi
+
+          gh release upload mibi-db-backups \
+            "/tmp/${ASSET_NAME}" \
+            "/tmp/${ASSET_NAME}.manifest.json" \
+            /tmp/last_manifest.json \
+            --clobber
+
+          gh release view mibi-db-backups --json assets --jq '[.assets[].name]' > /tmp/mibi_release_assets.json
+          mapfile -t EXPIRED_ASSETS < <(node scripts/backup-cli.mjs plan-gfs --assets-json /tmp/mibi_release_assets.json)
+
+          DELETED_COUNT=0
+          for EXPIRED in "${EXPIRED_ASSETS[@]}"; do
+            if [ -n "$EXPIRED" ]; then
+              gh release delete-asset mibi-db-backups "$EXPIRED" --yes
+              DELETED_COUNT=$((DELETED_COUNT + 1))
+            fi
+          done
+
+          echo "gfs_deleted_count=${DELETED_COUNT}" >> "$GITHUB_OUTPUT"
+          echo "OK: GitHub Private Release actualizado. Retención GFS depuró ${DELETED_COUNT} asset(s) vencido(s)."
+
+      - name: Paso 9a — Dead-Man's Switch OK + Resumen de Ejecución
+        if: success() && steps.dedup.outputs.skip_backup != 'true'
+        env:
+          HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          ASSET_NAME="${{ steps.pack.outputs.asset_name }}"
+          CREATED_AT_AR="${{ steps.pack.outputs.created_at_ar }}"
+          ENCRYPTED_BYTES="${{ steps.pack.outputs.encrypted_bytes }}"
+          ENCRYPTED_SHA="${{ steps.pack.outputs.encrypted_sha }}"
+          CANONICAL_SHA="${{ steps.dump_and_hash.outputs.current_sha }}"
+          PEDIDOS_COUNT="${{ steps.dump_and_hash.outputs.pedidos_count }}"
+          R2_ENABLED="${{ steps.validate_secrets.outputs.r2_enabled }}"
+          GFS_DELETED="${{ steps.vaults.outputs.gfs_deleted_count }}"
+
+          if [ -n "${HEALTHCHECKS_PING_URL:-}" ]; then
+            curl -fsS -m 10 --retry 2 \
+              --data-raw "MIBI Backup OK: ${ASSET_NAME} (${ENCRYPTED_BYTES} bytes, pedidos=${PEDIDOS_COUNT}, Drill PG17 PASS, RLS 0 sin proteger)" \
+              "$HEALTHCHECKS_PING_URL" >/dev/null || true
+          fi
+
+          {
+            echo "### Respaldo Gold Standard MIBI Completado (3-2-1-1-0)"
+            echo ""
+            echo "| Verificación | Resultado |"
+            echo "| :--- | :--- |"
+            echo "| Fecha y hora (Buenos Aires) | ${CREATED_AT_AR} |"
+            echo "| Asset cifrado | \`${ASSET_NAME}\` |"
+            echo "| Tamaño cifrado (zstd -19 + age AEAD) | ${ENCRYPTED_BYTES} bytes |"
+            echo "| SHA-256 canónico SQL | \`${CANONICAL_SHA}\` |"
+            echo "| SHA-256 cifrado | \`${ENCRYPTED_SHA}\` |"
+            echo "| Restore Drill PostgreSQL 17 | PASS (11/11 tablas · secuencias válidas) |"
+            echo "| Modo Búnker RLS | 0 tablas sin RLS activo |"
+            echo "| Paridad financiera vs producción | \$0,00 de diferencia (${PEDIDOS_COUNT} pedidos) |"
+            echo "| Bóveda GitHub Private Release | Actualizada (GFS 14d/8w/12m · depurados: ${GFS_DELETED}) |"
+            echo "| Bóveda Cloudflare R2 WORM | $(if [ \"$R2_ENABLED\" = \"true\" ]; then echo 'Subida Append-Only OK'; else echo 'No configurada'; fi) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Paso 9b — Alerta Inmediata Dead-Man's Switch en Caso de Fallo
+        if: failure()
+        env:
+          HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
+        run: |
+          set -euo pipefail
+          set +x
+          if [ -n "${HEALTHCHECKS_PING_URL:-}" ]; then
+            curl -fsS -m 10 --retry 2 \
+              --data-raw "FALLO Backup Gold Standard MIBI en run ${{ github.run_id }}" \
+              "${HEALTHCHECKS_PING_URL}/fail" >/dev/null || true
+          fi
+
+      - name: Paso 9c — Limpieza Incondicional de Contenedores y Archivos Temporales
+        if: always()
+        run: |
+          set +e
+          docker rm -f mibi-restore-drill 2>/dev/null || true
+          rm -rf /tmp/mibi_* /tmp/last_manifest.json
