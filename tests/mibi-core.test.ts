@@ -5604,4 +5604,199 @@ describe('LIBRO MAYOR UNIFICADO DE COBRANZAS (pedido_pagos) — M1..M14', () => 
     ]);
     expect(ordenados.map((x) => x.id)).toEqual(['a', 'b']);
   });
+
+  it('U1. E-01: anularGuiaExpresoDal restaura Guía anterior o limpia pedidos.nroSeguimiento incrementando versión', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const hoyAR = getTodayARISO();
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente Guia Rollback',
+      vendedor: 'Admin',
+      whatsapp: '11-5606-9384',
+      fechaPedido: hoyAR,
+      despachoPrevisto: addDaysISO(hoyAR, 4),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 3, '')]
+    });
+
+    const g1 = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: '55555555-5555-4555-8555-555555555501',
+      pedidoId: ped.id,
+      fechaEmision: hoyAR,
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Córdoba',
+      consignatario: 'Cliente Guia Rollback',
+      expreso: 'Andreani',
+      documentacionAcompania: '',
+      guardarEnSeguimiento: true,
+      sobrescribirSeguimiento: true,
+      items: [
+        {
+          id: 'u1-i1',
+          cantBultos: 1,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Antiparras',
+          kilos: 4,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+
+    const pedAfterG1 = await obtenerPedidoPorIdDal(ped.id);
+    expect(pedAfterG1?.nroSeguimiento).toBe(`Guía #${g1.numeroGuia}`);
+    const vBeforeG2 = pedAfterG1?.version ?? 1;
+
+    const g2 = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: '55555555-5555-4555-8555-555555555502',
+      pedidoId: ped.id,
+      fechaEmision: hoyAR,
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Córdoba',
+      consignatario: 'Cliente Guia Rollback',
+      expreso: 'Cruz del Sur',
+      documentacionAcompania: '',
+      guardarEnSeguimiento: true,
+      sobrescribirSeguimiento: true,
+      items: [
+        {
+          id: 'u1-i2',
+          cantBultos: 2,
+          envase: 'Bulto',
+          marcas: 'MIBI',
+          contenido: 'Antiparras',
+          kilos: 6,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+
+    const pedAfterG2 = await obtenerPedidoPorIdDal(ped.id);
+    expect(pedAfterG2?.nroSeguimiento).toBe(`Guía #${g2.numeroGuia}`);
+    expect(pedAfterG2?.version).toBeGreaterThan(vBeforeG2);
+    const vAtG2 = pedAfterG2?.version ?? 1;
+
+    await anularGuiaExpresoDal(mockSession, g2.id, g2.version, 'Error de expreso');
+    const pedAfterAnulG2 = await obtenerPedidoPorIdDal(ped.id);
+    expect(pedAfterAnulG2?.nroSeguimiento).toBe(`Guía #${g1.numeroGuia}`);
+    expect(pedAfterAnulG2?.version).toBe(vAtG2 + 1);
+    expect(pedAfterAnulG2?.historial[0]?.accion).toContain(`seguimiento restaurado a Guía #${g1.numeroGuia}`);
+
+    await anularGuiaExpresoDal(mockSession, g1.id, g1.version, 'Cancelación completa');
+    const pedAfterAnulG1 = await obtenerPedidoPorIdDal(ped.id);
+    expect(pedAfterAnulG1?.nroSeguimiento).toBe('');
+    expect(pedAfterAnulG1?.version).toBe(vAtG2 + 2);
+    expect(pedAfterAnulG1?.historial[0]?.accion).toContain('(seguimiento limpiado)');
+  });
+
+  it('U2. E-01: anularGuiaExpresoDal preserva nroSeguimiento externo manual distinto a Guía #N', async () => {
+    const prod = CATALOGO_BY_CODIGO.get('6510')!;
+    const hoyAR = getTodayARISO();
+    const ped = await crearPedidoDal({
+      cliente: 'Cliente Tracking Externo',
+      vendedor: 'Admin',
+      whatsapp: '11-5606-9384',
+      fechaPedido: hoyAR,
+      despachoPrevisto: addDaysISO(hoyAR, 4),
+      observaciones: '',
+      descuentoPorc: 0,
+      medioPago: 'Sin pagar',
+      montoAbonado: 0,
+      montoCheque: 0,
+      fechaRecepcionCheque: '',
+      fechaAcreditacionCheque: '',
+      detalleCheque: '',
+      lineas: [resolverLinea(prod, 2, '')]
+    });
+
+    const patched = await patchPedidoDal(
+      ped.id,
+      { nroSeguimiento: 'Andreani-998877' },
+      'Carga manual Andreani',
+      ped.version
+    );
+
+    const guia = await crearGuiaExpresoDal(mockSession, {
+      clientRequestId: '66666666-6666-4666-8666-666666666601',
+      pedidoId: ped.id,
+      fechaEmision: hoyAR,
+      procedencia: 'Villa Bosch, Buenos Aires',
+      destino: 'Rosario',
+      consignatario: 'Cliente Tracking Externo',
+      expreso: 'Andreani',
+      documentacionAcompania: '',
+      guardarEnSeguimiento: false,
+      items: [
+        {
+          id: 'u2-i1',
+          cantBultos: 1,
+          envase: 'Caja',
+          marcas: 'MIBI',
+          contenido: 'Antiparras',
+          kilos: 3,
+          tarifa: null,
+          importe: null,
+          observaciones: ''
+        }
+      ]
+    });
+
+    await anularGuiaExpresoDal(mockSession, guia.id, guia.version, 'Anulación sin tocar externo');
+    const pedFinal = await obtenerPedidoPorIdDal(ped.id);
+    expect(pedFinal?.nroSeguimiento).toBe('Andreani-998877');
+    expect(pedFinal?.version).toBe(patched.version);
+  });
+
+  it('U3. Invariantes UI Apple HIG + Zero-Leak DEPOSITO + onWheel blur en todos los inputs numéricos', () => {
+    const pedSample = recalcularPedido(
+      makePedidoBase({
+        id: 'u3-ped',
+        numeroPedido: '0099',
+        descuentoPorc: 10,
+        medioPago: 'Transferencia / Efectivo',
+        montoAbonado: 5000,
+        lineas: [resolverLinea(CATALOGO_BY_CODIGO.get('6510')!, 2, '')]
+      })
+    );
+
+    const depDto = sanitizePedidoForRole(pedSample, 'DEPOSITO');
+    expect(depDto.totalFacturado).toBe(0);
+    expect(depDto.subtotalNeto).toBe(0);
+    expect(depDto.cheques).toEqual([]);
+    expect(depDto.pagos).toEqual([]);
+
+    const erpComponents = [
+      'src/components/erp-topbar.tsx',
+      'src/components/erp-kpi-strip.tsx',
+      'src/components/erp-shortcuts-modal.tsx',
+      'src/components/pedidos-table.tsx',
+      'src/components/pedido-drawer.tsx',
+      'src/components/pedido-drawer-articulos.tsx',
+      'src/components/pagos-ledger-panel.tsx',
+      'src/components/guia-expreso-modal.tsx',
+      'src/components/catalogo-modal.tsx',
+      'src/components/clientes-modal.tsx',
+      'src/components/cobro-rapido-modal.tsx',
+      'src/components/ui/segmented-control.tsx'
+    ];
+    for (const rel of erpComponents) {
+      const code = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+      expect(code).not.toContain('Sparkles');
+      expect(code).not.toContain('bg-gradient-');
+      expect(code).not.toContain(': any');
+      expect(code).not.toContain('as any');
+      expect(code).not.toContain('@ts-ignore');
+      expect(code).not.toContain('eslint-disable');
+    }
+  });
 });

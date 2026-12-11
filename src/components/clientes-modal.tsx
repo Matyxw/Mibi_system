@@ -24,6 +24,7 @@ import type { ClienteAdminDTO } from '@/lib/dal/clientes';
 import { formatARS } from '@/lib/finanzas';
 import type { EstadoCuentaCliente, TiendaConfigRecord, ToneStatus } from '@/lib/types';
 import { StatusPill } from './status-pill';
+import { SegmentedControl } from './ui/segmented-control';
 
 interface ClientesModalProps {
   onClose: () => void;
@@ -241,7 +242,7 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
         aria-modal="true"
         aria-label="Clientes mayoristas y link privado"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+        className="erp-popover w-full max-w-4xl rounded-[18px] p-6 space-y-5 max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -266,13 +267,13 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
           </button>
         </div>
 
-        {/* Bloque Link Privado */}
+        {/* Tarjeta Apple Settings Link Privado */}
         {config && (
-          <div className="rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] bg-[#FAFAFA] dark:bg-[#1B1B1F] p-4 space-y-3">
+          <div className="erp-surface rounded-[14px] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Link2 className="w-4 h-4 text-zinc-700 dark:text-zinc-300" strokeWidth={1.5} />
-                <span className="text-xs font-semibold text-[#111111] dark:text-[#F4F4F5]">
+                <Link2 className="w-4 h-4 text-[#6E6E73] dark:text-[#A1A1AA]" strokeWidth={1.6} />
+                <span className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                   Link Privado de Invitación Mayorista
                 </span>
                 <StatusPill tone={config.invitacionActiva ? 'green' : 'amber'}>
@@ -280,12 +281,12 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                 </StatusPill>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={cargando || !linkInvitacion}
                   onClick={() => void handleCopiarLink()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 h-8 rounded-[10px] text-[12px] font-semibold bg-[#1D1D1F] text-white hover:bg-[#333336] dark:bg-[#F5F5F7] dark:text-[#111114] dark:hover:bg-white disabled:opacity-50"
                 >
                   {copiadoLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiadoLink ? 'Copiado' : 'Copiar link'}
@@ -295,7 +296,7 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                   type="button"
                   disabled={cambiandoActiva}
                   onClick={() => void handleToggleActiva()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-[#24242B]"
+                  className="erp-btn-secondary inline-flex items-center gap-1.5 px-3 h-8 text-[12px] font-medium"
                 >
                   {config.invitacionActiva ? (
                     <>
@@ -312,12 +313,12 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                   <button
                     type="button"
                     onClick={() => setConfirmRotar(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-[#24242B]"
+                    className="erp-btn-secondary inline-flex items-center gap-1.5 px-3 h-8 text-[12px] font-medium"
                   >
                     <KeyRound className="w-3.5 h-3.5" /> Rotar link
                   </button>
                 ) : (
-                  <div className="inline-flex items-center gap-1.5 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-full px-2.5 py-1 text-[11px]">
+                  <div className="inline-flex items-center gap-1.5 bg-red-500/10 border border-red-500/25 rounded-[10px] px-2.5 h-8 text-[11px]">
                     <span className="text-red-700 dark:text-red-300 font-medium">
                       ¿Invalidar link anterior?
                     </span>
@@ -332,7 +333,7 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                     <button
                       type="button"
                       onClick={() => setConfirmRotar(false)}
-                      className="text-zinc-500 dark:text-zinc-400"
+                      className="text-[#6E6E73] dark:text-[#A1A1AA]"
                     >
                       Cancelar
                     </button>
@@ -341,7 +342,7 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
               </div>
             </div>
 
-            <div className="px-3 py-2 rounded-xl bg-white dark:bg-[#141417] border border-zinc-200/80 dark:border-[#2E2E35] text-xs font-mono text-zinc-700 dark:text-zinc-300 break-all select-all">
+            <div className="erp-input px-3 py-2 text-[11.5px] font-mono text-[#6E6E73] dark:text-[#A1A1AA] break-all select-all">
               {linkInvitacion}
             </div>
           </div>
@@ -350,84 +351,90 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
         {/* Buscador */}
         <div className="flex items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#8E8E93] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               placeholder="Buscar por comercio, razón social, CUIT o email..."
-              className="w-full pl-8 pr-3 py-2 text-xs bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl focus:outline-none focus:border-zinc-400"
+              className="erp-input w-full pl-8 pr-3 h-9 text-[12px]"
             />
           </div>
           <button
             type="button"
             onClick={() => void cargar()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs border border-zinc-200 dark:border-[#2E2E35] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#1B1B1F]"
+            className="erp-btn-secondary inline-flex items-center gap-1.5 px-3 h-9 text-[12px] font-medium shrink-0"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Actualizar
           </button>
         </div>
 
-        {/* Listado de clientes */}
+        {/* Listado de clientes sereno */}
         {cargando ? (
-          <div className="py-10 text-center text-xs text-zinc-400">Cargando clientes...</div>
+          <div className="py-10 text-center text-xs text-[#8E8E93]">Cargando clientes...</div>
         ) : clientesFiltrados.length === 0 ? (
-          <div className="py-10 text-center text-xs text-zinc-400 border border-dashed border-zinc-200 dark:border-[#26262B] rounded-xl">
+          <div className="erp-surface py-10 text-center text-xs text-[#8E8E93] rounded-[14px]">
             {clientes.length === 0
               ? 'Todavía no se registró ningún cliente mayorista con el link privado.'
               : 'No hay clientes que coincidan con la búsqueda.'}
           </div>
         ) : (
-          <div className="border border-zinc-200/80 dark:border-[#26262B] rounded-xl divide-y divide-zinc-200/70 dark:divide-[#26262B]">
+          <div className="erp-surface rounded-[14px] divide-y divide-black/[0.05] dark:divide-white/[0.06] overflow-hidden">
             {clientesFiltrados.map((c) => {
               const editando = editId === c.id && draft !== null;
-              const pillTone: ToneStatus =
+              const dotClass =
                 c.estadoCuenta === 'APROBADO'
-                  ? 'green'
+                  ? 'bg-emerald-500'
                   : c.estadoCuenta === 'PENDIENTE'
-                    ? 'amber'
-                    : 'red';
+                    ? 'bg-amber-500'
+                    : 'bg-red-500';
+              const metaCondiciones = [
+                c.descuentoPorc > 0 ? `-${c.descuentoPorc}%` : null,
+                c.permiteCuentaCorriente ? 'Cta. Cte.' : null,
+                c.permiteCheques
+                  ? `Cheques${c.plazoMaxChequesDias ? ` (${c.plazoMaxChequesDias}d)` : ''}`
+                  : null
+              ]
+                .filter(Boolean)
+                .join(' · ');
 
               return (
-                <div key={c.id} className="p-4 space-y-3 text-xs">
+                <div key={c.id} className="px-4 py-3.5 space-y-3 text-xs">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-[#111111] dark:text-[#F4F4F5]">
+                        <span className="font-semibold text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7]">
                           {c.nombreFantasia}
                         </span>
-                        <StatusPill tone={pillTone}>{c.estadoCuenta}</StatusPill>
-                        {c.descuentoPorc > 0 && (
-                          <StatusPill tone="ink">-{c.descuentoPorc}%</StatusPill>
-                        )}
-                        {c.permiteCuentaCorriente && (
-                          <StatusPill tone="neutral">Cuenta Corriente</StatusPill>
-                        )}
-                        {c.permiteCheques && (
-                          <StatusPill tone="amber">
-                            Cheques{c.plazoMaxChequesDias ? ` (${c.plazoMaxChequesDias}d)` : ''}
-                          </StatusPill>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
+                          <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
+                          {c.estadoCuenta}
+                        </span>
+                        {metaCondiciones && (
+                          <span className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] erp-num">
+                            · {metaCondiciones}
+                          </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
+                      <p className="text-[11px] text-[#8E8E93] dark:text-[#71717A] erp-num truncate">
                         {c.razonSocial} · CUIT {c.cuit} · {c.email} · {c.localidad}, {c.provincia}
                       </p>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right tabular-nums">
-                        <p className="font-semibold text-[#111111] dark:text-[#F4F4F5]">
+                      <div className="text-right erp-num">
+                        <p className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                           {formatARS(c.totalComprado)}
                         </p>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <p className="text-[11px] text-[#8E8E93] dark:text-[#71717A]">
                           {c.cantidadPedidos} {c.cantidadPedidos === 1 ? 'pedido' : 'pedidos'}
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => abrirEdicion(c)}
-                        className="px-3 py-1.5 rounded-full border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#1B1B1F] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-[#24242B] text-[11px] font-medium"
+                        className="erp-btn-secondary px-3 h-7 text-[11.5px] font-medium"
                       >
                         {editando ? 'Cerrar' : 'Configurar'}
                       </button>
@@ -435,29 +442,27 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                   </div>
 
                   {editando && draft && (
-                    <div className="pt-3 border-t border-zinc-200/70 dark:border-[#26262B] bg-[#FAFAFA] dark:bg-[#1B1B1F] rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3">
-                      <div>
-                        <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                    <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.03] rounded-[12px] p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div className="sm:col-span-2">
+                        <span className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
                           Estado comercial
-                        </label>
-                        <select
+                        </span>
+                        <SegmentedControl<EstadoCuentaCliente>
                           value={draft.estadoCuenta}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              estadoCuenta: e.target.value as EstadoCuentaCliente
-                            })
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5]"
-                        >
-                          <option value="APROBADO">APROBADO</option>
-                          <option value="PENDIENTE">PENDIENTE</option>
-                          <option value="SUSPENDIDO">SUSPENDIDO</option>
-                        </select>
+                          onChange={(val) => setDraft({ ...draft, estadoCuenta: val })}
+                          ariaLabel="Estado comercial del cliente"
+                          size="xs"
+                          fullWidth
+                          options={[
+                            { value: 'APROBADO', label: 'Aprobado' },
+                            { value: 'PENDIENTE', label: 'Pendiente' },
+                            { value: 'SUSPENDIDO', label: 'Suspendido' }
+                          ]}
+                        />
                       </div>
 
                       <div>
-                        <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                        <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
                           Descuento comercial (%)
                         </label>
                         <input
@@ -468,32 +473,32 @@ export function ClientesModal({ onClose, onNotify }: ClientesModalProps): React.
                           value={draft.descuentoPorc}
                           onWheel={(e) => e.currentTarget.blur()}
                           onChange={(e) => setDraft({ ...draft, descuentoPorc: e.target.value })}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] text-[#111111] dark:text-[#F4F4F5] tabular-nums"
+                          className="erp-input erp-num w-full px-2.5 h-8 text-[12px]"
                         />
                       </div>
 
-                      <div className="flex flex-col justify-end gap-2 pb-1">
-                        <label className="inline-flex items-center gap-2 cursor-pointer text-[#111111] dark:text-[#F4F4F5]">
+                      <div className="flex flex-col justify-end gap-1.5 pb-0.5">
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-[#1D1D1F] dark:text-[#F5F5F7]">
                           <input
                             type="checkbox"
                             checked={draft.permiteCuentaCorriente}
                             onChange={(e) =>
                               setDraft({ ...draft, permiteCuentaCorriente: e.target.checked })
                             }
-                            className="w-4 h-4 accent-zinc-900 dark:accent-[#F4B6CE]"
+                            className="w-4 h-4 accent-[#1D1D1F] dark:accent-[#F4B6CE]"
                           />
-                          <span>Habilitar Cuenta Corriente</span>
+                          <span>Cuenta Corriente</span>
                         </label>
-                        <label className="inline-flex items-center gap-2 cursor-pointer text-[#111111] dark:text-[#F4F4F5]">
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-[#1D1D1F] dark:text-[#F5F5F7]">
                           <input
                             type="checkbox"
                             checked={draft.permiteCheques}
                             onChange={(e) =>
                               setDraft({ ...draft, permiteCheques: e.target.checked })
                             }
-                            className="w-4 h-4 accent-zinc-900 dark:accent-[#F4B6CE]"
+                            className="w-4 h-4 accent-[#1D1D1F] dark:accent-[#F4B6CE]"
                           />
-                          <span>Habilitar Cheques / ECHEQs</span>
+                          <span>Cheques / ECHEQs</span>
                         </label>
                       </div>
 

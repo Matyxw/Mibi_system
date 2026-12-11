@@ -2,14 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Paperclip, Trash2, X } from 'lucide-react';
-import {
-  CUENTAS_DESTINO_PAGO,
-  MEDIOS_PAGO_LEDGER_LABELS,
-  formatARS,
-  formatARSCompacto,
-  fromCents,
-  toCents
-} from '@/lib/finanzas';
+import { CUENTAS_DESTINO_PAGO, formatARS, formatARSCompacto, fromCents, toCents } from '@/lib/finanzas';
 import { getTodayARISO } from '@/lib/tiempo-ar';
 import type {
   CuentaDestinoPago,
@@ -17,14 +10,7 @@ import type {
   PagoPedidoInput,
   Pedido
 } from '@/lib/types';
-
-const MEDIOS_OPCIONES: ReadonlyArray<MedioPagoLedger> = [
-  'TRANSFERENCIA',
-  'EFECTIVO',
-  'QR_MODO',
-  'TARJETA',
-  'RETENCION_NC'
-];
+import { SegmentedControl } from './ui/segmented-control';
 
 interface CobroRapidoModalProps {
   pedido: Pedido;
@@ -130,7 +116,7 @@ export function CobroRapidoModal({
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-2xl overflow-hidden text-xs"
+        className="erp-popover w-full max-w-md rounded-[18px] overflow-hidden text-xs"
       >
         <div className="px-5 py-4 border-b border-zinc-200/70 dark:border-[#26262B] flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -195,7 +181,7 @@ export function CobroRapidoModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+              <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
                 Monto cobrado ($) *
               </label>
               <input
@@ -208,54 +194,53 @@ export function CobroRapidoModal({
                 value={montoStr}
                 onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => setMontoStr(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-semibold bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70"
+                className="erp-input erp-num w-full px-3 h-9 text-sm font-semibold"
               />
             </div>
             <div>
-              <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+              <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
                 Fecha
               </label>
               <input
                 type="date"
                 value={fechaPago}
                 onChange={(e) => setFechaPago(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70"
+                className="erp-input erp-num w-full px-3 h-9 text-sm"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">Medio</span>
-            <div className="flex flex-wrap gap-1.5">
-              {MEDIOS_OPCIONES.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => handleSeleccionarMedio(m)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                    medio === m
-                      ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                      : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100 dark:bg-[#1B1B1F] dark:text-zinc-300 dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
-                  }`}
-                >
-                  {MEDIOS_PAGO_LEDGER_LABELS[m]}
-                </button>
-              ))}
+            <span className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">Medio</span>
+            <div className="overflow-x-auto pb-0.5">
+              <SegmentedControl<MedioPagoLedger>
+                value={medio}
+                onChange={handleSeleccionarMedio}
+                ariaLabel="Medio de cobro rápido"
+                size="xs"
+                options={[
+                  { value: 'TRANSFERENCIA', label: 'Transferencia' },
+                  { value: 'EFECTIVO', label: 'Efectivo' },
+                  { value: 'QR_MODO', label: 'QR / MODO' },
+                  { value: 'TARJETA', label: 'Tarjeta' },
+                  { value: 'RETENCION_NC', label: 'Ret. / NC' }
+                ]}
+              />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">Cuenta</span>
+            <span className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">Cuenta</span>
             <div className="flex flex-wrap gap-1.5">
               {CUENTAS_DESTINO_PAGO.map((c) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => setCuentaDestino(c)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1 rounded-[8px] text-[11px] font-medium transition-colors whitespace-nowrap ${
                     cuentaDestino === c
-                      ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                      : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100 dark:bg-[#1B1B1F] dark:text-zinc-300 dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
+                      ? 'bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]'
+                      : 'bg-black/[0.045] text-[#1D1D1F] hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-[#F5F5F7]'
                   }`}
                 >
                   {c}
@@ -266,7 +251,7 @@ export function CobroRapidoModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+              <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
                 Referencia (opcional)
               </label>
               <input
@@ -275,18 +260,18 @@ export function CobroRapidoModal({
                 value={referencia}
                 onChange={(e) => setReferencia(e.target.value)}
                 placeholder="Op. / Comprobante"
-                className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70"
+                className="erp-input w-full px-3 h-9 text-[12.5px]"
               />
             </div>
             <div>
-              <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+              <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
                 Comprobante (opcional)
               </label>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-zinc-300 dark:border-[#34343D] text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#1B1B1F] truncate"
+                  className="erp-input flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-9 text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] truncate"
                 >
                   <Paperclip className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
                   <span className="truncate">{archivo ? archivo.name : 'Foto o PDF'}</span>
@@ -299,7 +284,7 @@ export function CobroRapidoModal({
                       if (fileInputRef.current) fileInputRef.current.value = '';
                     }}
                     aria-label="Quitar comprobante"
-                    className="p-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                    className="erp-btn-secondary p-2 text-[#6E6E73]"
                   >
                     <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                   </button>
@@ -319,18 +304,18 @@ export function CobroRapidoModal({
             <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{errorMsg}</p>
           )}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-zinc-200/70 dark:border-[#26262B]">
+          <div className="flex justify-end gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-full border border-zinc-200 dark:border-[#2E2E35] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#1B1B1F]"
+              className="erp-btn-ghost px-3.5 h-8 text-[12px] font-medium"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="px-4 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 font-medium disabled:opacity-45"
+              className="px-4 h-8 rounded-[10px] bg-[#1D1D1F] hover:bg-[#333336] text-white dark:bg-[#F5F5F7] dark:hover:bg-white dark:text-[#111114] text-[12px] font-semibold disabled:opacity-45"
             >
               {busy ? 'Registrando...' : 'Confirmar cobro'}
             </button>

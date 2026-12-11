@@ -15,7 +15,6 @@ import {
   Printer,
   RefreshCw,
   Search,
-  Sparkles,
   Tag,
   Trash2,
   X
@@ -1000,7 +999,7 @@ export function GuiaExpresoModal({
           </header>
 
           {/* Barra multi-guía cuando el pedido ya tiene guías emitidas */}
-          {tab === 'editor' && draft.pedidoId && (guiasPedido.length > 0 || !draft.guiaId) && (
+          {tab === 'editor' && draft.pedidoId && guiasPedido.length > 0 && (
             <div className="px-4 sm:px-6 py-2 bg-zinc-50 dark:bg-[#18181D] border-b border-zinc-200/70 dark:border-[#26262B] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 {guiasPedido.length > 0 && (
@@ -1124,7 +1123,7 @@ export function GuiaExpresoModal({
                       </h3>
                       {draft.recallAplicado && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#FCEBF2] text-[#1B1718] border border-[#EBC6D7] dark:bg-[#F4B6CE]/15 dark:text-[#F4B6CE] dark:border-[#F4B6CE]/30">
-                          <Sparkles className="w-3 h-3" strokeWidth={1.75} />
+                          <History className="w-3 h-3" strokeWidth={1.75} />
                           Destino y expreso recordados de su guía anterior
                         </span>
                       )}

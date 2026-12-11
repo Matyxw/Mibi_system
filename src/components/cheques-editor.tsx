@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -52,6 +52,9 @@ interface ChequesEditorBaseProps {
   totalFacturado: number;
   montoAbonadoDirecto: number;
   hoyISO?: string;
+  hideSummaryHeader?: boolean;
+  hideEmptyStateWhenZero?: boolean;
+  externalOpenMode?: 'single' | 'batch' | null;
 }
 
 export type ChequesEditorProps =
@@ -222,6 +225,37 @@ export function ChequesEditor(props: ChequesEditorProps) {
     setOneObs('');
     setOneError('');
   };
+
+  const resetOneRef = useRef(resetOneForm);
+  resetOneRef.current = resetOneForm;
+  const sinCubrirRef = useRef(sinCubrir);
+  sinCubrirRef.current = sinCubrir;
+  const hoyRef = useRef(hoy);
+  hoyRef.current = hoy;
+
+  useEffect(() => {
+    const rest = sinCubrirRef.current;
+    const h = hoyRef.current;
+    if (props.externalOpenMode === 'single') {
+      resetOneRef.current(rest);
+      setPreviewCheques(null);
+      setPanelAbierto('uno');
+    } else if (props.externalOpenMode === 'batch') {
+      setGenModo(rest > 0 ? 'dividir_saldo' : 'mismo_monto');
+      setGenCantidad('3');
+      setGenMontoTotal(rest > 0 ? String(rest) : '');
+      setGenMontoPorCheque('');
+      setGenAjustarUltimo(false);
+      setGenFechaRecep(h);
+      setGenPrimeraFecha(addDaysISO(h, 30));
+      setGenIntervalo('30');
+      setGenError('');
+      setPreviewCheques(null);
+      setPanelAbierto('varios');
+    } else if (props.externalOpenMode === null) {
+      setPanelAbierto('ninguno');
+    }
+  }, [props.externalOpenMode]);
 
   const abrirPanelUno = (): void => {
     if (panelAbierto === 'uno') {
@@ -463,6 +497,10 @@ export function ChequesEditor(props: ChequesEditorProps) {
   const totalLista =
     props.mode === 'pedido' ? chequesPedidoOrdenados.length : props.cheques.length;
 
+  if (props.hideEmptyStateWhenZero && totalLista === 0 && panelAbierto === 'ninguno') {
+    return null;
+  }
+
   return (
     <div className="space-y-3">
       <datalist id={datalistId}>
@@ -471,7 +509,8 @@ export function ChequesEditor(props: ChequesEditorProps) {
         ))}
       </datalist>
 
-      {/* Resumen compacto de cartera y cobertura */}
+      {/* Resumen compacto de cartera y cobertura (oculto si el panel padre ya muestra la barra financiera) */}
+      {!props.hideSummaryHeader && (
       <div className="rounded-xl border border-zinc-200/80 dark:border-[#26262B] bg-[#FAFAFA] dark:bg-[#1B1B1F] px-3.5 py-2.5 text-xs tabular-nums space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-zinc-500 dark:text-zinc-400">
@@ -524,6 +563,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
           </div>
         )}
       </div>
+      )}
 
       {/* Alerta y confirmación masiva de cheques declarados por recibir */}
       {props.mode === 'pedido' && resumenPedido && resumenPedido.cantidadPorRecibir > 0 && (

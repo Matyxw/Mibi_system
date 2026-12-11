@@ -1680,56 +1680,54 @@ export function NuevoPedidoView({
   const waUrlBorrador = buildWhatsAppUrl(form.whatsapp, msgReclamoBorrador);
 
   return (
-    <div
-      className={
-        archivoReferencia
-          ? 'max-w-6xl mx-auto lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-6 items-start space-y-6 lg:space-y-0'
-          : 'max-w-2xl mx-auto space-y-6'
-      }
-    >
-      <div className="space-y-6">
-        <datalist id={clientesListId}>
-          {clientesConocidos.map((c) => (
-            <option key={c.cliente} value={c.cliente} />
-          ))}
-        </datalist>
+    <div className="max-w-[1280px] mx-auto space-y-5">
+      <datalist id={clientesListId}>
+        {clientesConocidos.map((c) => (
+          <option key={c.cliente} value={c.cliente} />
+        ))}
+      </datalist>
 
-        <input
-          ref={fileInputListaRef}
-          type="file"
-          multiple
-          accept=".xlsx,.xls,.ods,.csv,.pdf,.docx,.jpg,.jpeg,.png,.webp"
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              void procesarArchivos(e.target.files);
-            }
-            e.target.value = '';
-          }}
-        />
+      <input
+        ref={fileInputListaRef}
+        type="file"
+        multiple
+        accept=".xlsx,.xls,.ods,.csv,.pdf,.docx,.jpg,.jpeg,.png,.webp"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void procesarArchivos(e.target.files);
+          }
+          e.target.value = '';
+        }}
+      />
 
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onVolver}
-            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 dark:hover:text-[#F4F4F5] dark:hover:bg-[#1B1B1F] transition-colors"
+            className="erp-btn-ghost p-1.5"
             aria-label="Volver a pedidos"
           >
-            <ArrowLeft className="w-4 h-4" strokeWidth={1.5} />
+            <ArrowLeft className="w-4 h-4" strokeWidth={1.6} />
           </button>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight text-[#111111] dark:text-[#F4F4F5]">
-              Nuevo pedido <span className="text-zinc-400 dark:text-zinc-500 font-normal tabular-nums">#{proximoNumeroPedido}</span>
+            <h1 className="text-[18px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+              Nuevo pedido{' '}
+              <span className="erp-num text-[#8E8E93] dark:text-[#71717A] font-normal">
+                #{proximoNumeroPedido}
+              </span>
             </h1>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">Cargá el Excel Lista N° 006 o ingresá cantidades a mano.</p>
+            <p className="text-[12px] text-[#6E6E73] dark:text-[#A1A1AA]">
+              Cargá el Excel Lista N° 006 o ingresá cantidades a mano.
+            </p>
           </div>
         </div>
 
         {hayDatosEnBorrador && (
           confirmDescartar ? (
-            <div className="inline-flex items-center gap-1.5 text-xs bg-red-50 border border-red-200 dark:bg-red-500/10 dark:border-red-500/25 rounded-full px-3 py-1">
-              <span className="text-red-800 dark:text-red-200 font-medium">¿Descartar borrador?</span>
+            <div className="inline-flex items-center gap-1.5 text-xs bg-red-500/10 border border-red-500/25 rounded-full px-3 py-1">
+              <span className="text-red-700 dark:text-red-300 font-medium">¿Descartar borrador?</span>
               <button
                 type="button"
                 onClick={handleDescartarBorrador}
@@ -1740,7 +1738,7 @@ export function NuevoPedidoView({
               <button
                 type="button"
                 onClick={() => setConfirmDescartar(false)}
-                className="px-1.5 py-0.5 text-zinc-600 dark:text-zinc-300"
+                className="px-1.5 py-0.5 text-[#6E6E73] dark:text-[#A1A1AA]"
               >
                 No
               </button>
@@ -1749,13 +1747,16 @@ export function NuevoPedidoView({
             <button
               type="button"
               onClick={() => setConfirmDescartar(true)}
-              className="text-xs text-zinc-400 hover:text-red-600 dark:text-zinc-500 dark:hover:text-red-400 transition-colors"
+              className="text-xs text-[#6E6E73] hover:text-red-600 dark:text-[#A1A1AA] dark:hover:text-red-400 transition-colors"
             >
               Descartar borrador
             </button>
           )
         )}
       </div>
+
+      <div className="lg:grid lg:grid-cols-12 lg:gap-6 items-start space-y-6 lg:space-y-0">
+        <div className="lg:col-span-7 xl:col-span-8 space-y-6">
 
       <section className="bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-6 space-y-4">
         <h2 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">1. Datos del pedido</h2>
@@ -2901,16 +2902,35 @@ export function NuevoPedidoView({
         </section>
       )}
 
-      {(lineasBorrador.length > 0 || hayDatosEnBorrador) && (
-        <section className="bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-6 space-y-4">
-          {lineasBorrador.length > 0 && (
-            <>
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                  Resumen de artículos y totales ({lineasBorrador.length}{' '}
-                  {lineasBorrador.length === 1 ? 'ítem' : 'ítems'} · {totalesBorrador.totalUnidades} u.)
-                </h2>
+        </div>
+
+        {/* Columna derecha sticky: Visor de referencia + Resumen vivo + Cobro inicial + CTA */}
+        <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-[72px] space-y-4">
+          {archivoReferencia && (
+            <VisorReferencia
+              archivo={archivoReferencia}
+              onCerrar={() => setArchivoReferencia(null)}
+            />
+          )}
+
+          <section className="erp-surface rounded-[16px] p-5 space-y-4">
+            {lineasBorrador.length === 0 ? (
+              <div className="py-4 text-center space-y-1.5">
+                <div className="text-[13px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  Resumen del pedido
+                </div>
+                <p className="text-[12px] text-[#6E6E73] dark:text-[#A1A1AA]">
+                  Agregá artículos desde Lista N° 006 o importá un archivo para ver totales y cobro inicial.
+                </p>
               </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[11px] font-semibold text-[#6E6E73] dark:text-[#A1A1AA] uppercase tracking-wider">
+                    Resumen ({lineasBorrador.length}{' '}
+                    {lineasBorrador.length === 1 ? 'ítem' : 'ítems'} · {totalesBorrador.totalUnidades} u.)
+                  </h2>
+                </div>
 
               <div className="max-h-96 overflow-y-auto divide-y divide-zinc-200/60 dark:divide-[#26262B]/80 border border-zinc-200/70 dark:border-[#26262B] rounded-xl">
                 {lineasBorrador.map((l) => {
@@ -3048,26 +3068,28 @@ export function NuevoPedidoView({
                 })}
               </div>
 
-              <div className="pt-2 space-y-1.5 text-xs tabular-nums">
-                <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
+              <div className="pt-2 space-y-1.5 text-xs erp-num">
+                <div className="flex justify-between text-[#6E6E73] dark:text-[#A1A1AA]">
                   <span>Subtotal Neto</span>
                   <span>{formatARS(totalesBorrador.subtotalNeto)}</span>
                 </div>
                 {totalesBorrador.montoDescuento > 0 && (
-                  <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
-                    <span>Descuento ({form.descuentoPorc}%)</span>
-                    <span>-{formatARS(totalesBorrador.montoDescuento)}</span>
-                  </div>
+                  <>
+                    <div className="flex justify-between text-[#6E6E73] dark:text-[#A1A1AA]">
+                      <span>Descuento ({form.descuentoPorc}%)</span>
+                      <span>-{formatARS(totalesBorrador.montoDescuento)}</span>
+                    </div>
+                    <div className="flex justify-between text-[#6E6E73] dark:text-[#A1A1AA]">
+                      <span>Base Imponible</span>
+                      <span>{formatARS(totalesBorrador.baseImponible)}</span>
+                    </div>
+                  </>
                 )}
-                <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
-                  <span>Base Imponible (Total B)</span>
-                  <span>{formatARS(totalesBorrador.baseImponible)}</span>
-                </div>
-                <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                <div className="flex justify-between text-[#6E6E73] dark:text-[#A1A1AA]">
                   <span>IVA 21%</span>
                   <span>{formatARS(totalesBorrador.iva21)}</span>
                 </div>
-                <div className="flex justify-between text-sm font-semibold text-[#111111] dark:text-[#F4F4F5] pt-2 border-t border-zinc-200/70 dark:border-[#26262B]">
+                <div className="flex justify-between text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
                   <span>Total Facturado</span>
                   <span>{formatARS(totalesBorrador.totalFacturado)}</span>
                 </div>
@@ -3093,7 +3115,7 @@ export function NuevoPedidoView({
           )}
 
           {duplicadoPendiente && (
-            <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 dark:bg-amber-500/10 dark:border-amber-500/25 p-3.5 text-xs space-y-2.5">
+            <div className="rounded-[12px] border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs space-y-2.5">
               <div className="font-medium text-amber-900 dark:text-amber-200">
                 Ya hay un pedido muy parecido para este cliente (#{duplicadoPendiente.numeroPedido} ·{' '}
                 {duplicadoPendiente.lineas.reduce((s, l) => s + l.cantidadTotal, 0)} u.). ¿Seguro que querés guardarlo como nuevo?
@@ -3106,14 +3128,14 @@ export function NuevoPedidoView({
                     setDuplicadoPendiente(null);
                     void handleSubmit(true);
                   }}
-                  className="px-3.5 py-1.5 rounded-full font-medium bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 transition-colors duration-150 active:scale-[0.98]"
+                  className="px-3.5 py-1.5 rounded-[10px] font-semibold bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]"
                 >
                   Guardar igual
                 </button>
                 <button
                   type="button"
                   onClick={() => setDuplicadoPendiente(null)}
-                  className="px-3 py-1.5 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
+                  className="erp-btn-ghost px-3 py-1.5"
                 >
                   Cancelar
                 </button>
@@ -3125,20 +3147,13 @@ export function NuevoPedidoView({
             type="button"
             disabled={guardandoPedido || faltantesParaGuardar.length > 0}
             onClick={() => void handleSubmit()}
-            className="w-full py-3 rounded-full text-sm font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+            className="w-full py-2.5 rounded-[10px] text-[13px] font-semibold bg-[#1D1D1F] hover:bg-[#333336] text-white dark:bg-[#F5F5F7] dark:hover:bg-white dark:text-[#111114] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
           >
             {guardandoPedido ? 'Guardando...' : 'Guardar pedido'}
           </button>
-        </section>
-      )}
+          </section>
+        </div>
       </div>
-
-      {archivoReferencia && (
-        <VisorReferencia
-          archivo={archivoReferencia}
-          onCerrar={() => setArchivoReferencia(null)}
-        />
-      )}
     </div>
   );
 }

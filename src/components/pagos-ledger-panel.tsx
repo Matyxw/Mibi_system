@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Layers,
   Paperclip,
   Plus,
   RotateCcw,
@@ -34,14 +35,10 @@ import type {
   Pedido
 } from '@/lib/types';
 import { ChequesEditor } from './cheques-editor';
+import { StatusPill } from './status-pill';
+import { SegmentedControl } from './ui/segmented-control';
 
-const MEDIOS_OPCIONES: ReadonlyArray<MedioPagoLedger> = [
-  'TRANSFERENCIA',
-  'EFECTIVO',
-  'QR_MODO',
-  'TARJETA',
-  'RETENCION_NC'
-];
+type MetodoEntradaUI = 'TRANSFERENCIA' | 'EFECTIVO' | 'CHEQUE' | 'RETENCION_NC';
 
 interface PagosLedgerPanelProps {
   pedido: Pedido;
@@ -114,9 +111,10 @@ export function PagosLedgerPanel({
   const directoActual = pedido.montoAbonadoDirecto ?? pedido.montoAbonado;
 
   const [mostrarForm, setMostrarForm] = useState<boolean>(false);
+  const [metodoUI, setMetodoUI] = useState<MetodoEntradaUI>('TRANSFERENCIA');
+  const [chequeExternalMode, setChequeExternalMode] = useState<'single' | 'batch' | null>(null);
   const [montoStr, setMontoStr] = useState<string>('');
   const [fechaPago, setFechaPago] = useState<string>(() => getTodayARISO());
-  const [medio, setMedio] = useState<MedioPagoLedger>('TRANSFERENCIA');
   const [cuentaDestino, setCuentaDestino] = useState<CuentaDestinoPago>('Santander');
   const [referencia, setReferencia] = useState<string>('');
   const [observaciones, setObservaciones] = useState<string>('');
@@ -129,22 +127,20 @@ export function PagosLedgerPanel({
   );
   const formFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Estado inline 2 pasos para anular movimiento (cero window.confirm/prompt)
   const [anulandoId, setAnulandoId] = useState<string | null>(null);
   const [motivoAnulacion, setMotivoAnulacion] = useState<string>('');
   const [errorAnulacion, setErrorAnulacion] = useState<string>('');
 
-  // Adjuntar comprobante a un movimiento existente
   const [subiendoPagoId, setSubiendoPagoId] = useState<string | null>(null);
   const rowFileInputRef = useRef<HTMLInputElement | null>(null);
   const targetUploadPagoIdRef = useRef<string | null>(null);
 
-  // Visor interno seguro de comprobante
   const [visorPago, setVisorPago] = useState<PagoPedido | null>(null);
   const visorTitleId = useId();
 
   useEffect(() => {
     setMostrarForm(false);
+    setChequeExternalMode(null);
     setAnulandoId(null);
     setMotivoAnulacion('');
     setErrorAnulacion('');
@@ -179,7 +175,8 @@ export function PagosLedgerPanel({
           : ''
     );
     setFechaPago(getTodayARISO());
-    setMedio('TRANSFERENCIA');
+    setMetodoUI('TRANSFERENCIA');
+    setChequeExternalMode(null);
     setCuentaDestino('Santander');
     setReferencia('');
     setObservaciones('');
@@ -197,13 +194,20 @@ export function PagosLedgerPanel({
     setMostrarForm(true);
   };
 
-  const handleSeleccionarMedio = (nextMedio: MedioPagoLedger): void => {
-    setMedio(nextMedio);
-    setCuentaDestino(cuentaDefaultParaMedio(nextMedio));
+  const handleSeleccionarMetodo = (next: MetodoEntradaUI): void => {
+    setMetodoUI(next);
+    setErrorForm('');
+    if (next === 'CHEQUE') {
+      setChequeExternalMode('single');
+    } else {
+      setChequeExternalMode(null);
+      setCuentaDestino(cuentaDefaultParaMedio(next));
+    }
   };
 
   const handleGuardarPago = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
+    if (metodoUI === 'CHEQUE') return;
     setErrorForm('');
     const montoNum = fromCents(toCents(parseFloat(montoStr.replace(',', '.')) || 0));
     if (!Number.isFinite(montoNum) || montoNum <= 0) {
@@ -221,7 +225,7 @@ export function PagosLedgerPanel({
         clientRequestId: reqIdRef.current,
         fechaPago: fechaPago || getTodayARISO(),
         monto: montoNum,
-        medio,
+        medio: metodoUI,
         cuentaDestino,
         referencia: referencia.trim(),
         observaciones: observaciones.trim()
@@ -270,12 +274,45 @@ export function PagosLedgerPanel({
     }
   };
 
+  const movimientosActivosCount = pagosOrdenados.filter((p) => p.estado === 'ACREDITADO').length;
+
   return (
-    <div className="space-y-4 text-xs">
-      {/* Barra segmentada de cobertura + 3 métricas clave */}
-      <div className="rounded-2xl border border-zinc-200/80 dark:border-[#26262B] bg-[#FAFAFA] dark:bg-[#1B1B1F] p-3.5 space-y-2.5">
+    <div className="space-y-4 text-[12px]">
+      {/* Única tarjeta de resumen financiero + barra segmentada */}
+      <div className="erp-surface rounded-[14px] p-4 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
+              Total Facturado
+            </div>
+            <div className="erp-num text-[20px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+              {formatARS(pedido.totalFacturado)}
+            </div>
+          </div>
+          {pedido.estadoPago === 'Pagado' ? (
+            <StatusPill tone="green">Pagado</StatusPill>
+          ) : pedido.estadoPago === 'Pendiente' ? (
+            <StatusPill tone="amber">Pendiente</StatusPill>
+          ) : (
+            <StatusPill tone="red">Falta pago</StatusPill>
+          )}
+        </div>
+
+        {/* Línea fiscal condensada (oculta Base Imponible cuando Descuento = 0%) */}
+        <div className="erp-num flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
+          <span>Neto {formatARS(pedido.subtotalNeto)}</span>
+          {pedido.descuentoPorc > 0 && (
+            <>
+              <span>· Desc. {pedido.descuentoPorc}% (-{formatARS(pedido.montoDescuento)})</span>
+              <span>· Base imp. {formatARS(pedido.baseImponible)}</span>
+            </>
+          )}
+          <span>· IVA 21% {formatARS(pedido.iva21)}</span>
+        </div>
+
+        {/* Barra segmentada */}
         <div
-          className="h-2 w-full rounded-full bg-zinc-200/90 dark:bg-[#2A2A32] overflow-hidden flex"
+          className="h-2 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden flex"
           aria-label="Cobertura financiera del pedido"
         >
           {cobertura.pctCobrado > 0 && (
@@ -289,39 +326,39 @@ export function PagosLedgerPanel({
             <div
               className="h-full bg-amber-400 transition-all duration-300"
               style={{ width: `${cobertura.pctCheques}%` }}
-              title={`En cheques pendientes: ${cobertura.pctCheques}%`}
+              title={`En cheques: ${cobertura.pctCheques}%`}
             />
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 tabular-nums">
+        <div className="grid grid-cols-3 gap-2 erp-num pt-0.5">
           <div>
-            <div className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <div className="text-[10.5px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
               Cobrado
             </div>
-            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+            <div className="text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
               {formatARS(pedido.montoAbonado)}
             </div>
           </div>
           <div>
-            <div className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <div className="text-[10.5px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
               En cheques
             </div>
-            <div className="text-xs font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
+            <div className="text-[13px] font-semibold text-amber-700 dark:text-amber-400">
               {formatARS(pedido.montoCheque)}
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-              {saldoAFavor > 0.005 ? 'A favor' : 'Resta cubrir'}
+            <div className="text-[10.5px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
+              {saldoAFavor > 0.005 ? 'A favor' : 'Sin cubrir'}
             </div>
             <div
-              className={`text-xs font-semibold mt-0.5 ${
+              className={`text-[13px] font-semibold ${
                 saldoAFavor > 0.005
                   ? 'text-emerald-700 dark:text-emerald-400'
                   : pedido.deudaSinRespaldo > 0.005
                     ? 'text-red-600 dark:text-red-400'
-                    : 'text-[#111111] dark:text-[#F4F4F5]'
+                    : 'text-[#1D1D1F] dark:text-[#F5F5F7]'
               }`}
             >
               {saldoAFavor > 0.005
@@ -332,7 +369,7 @@ export function PagosLedgerPanel({
         </div>
       </div>
 
-      {/* Acción principal de cobro */}
+      {/* Entrada única: + Registrar pago */}
       {esAdmin && (
         <div className="space-y-2.5">
           {!mostrarForm ? (
@@ -341,253 +378,272 @@ export function PagosLedgerPanel({
                 <button
                   type="button"
                   onClick={abrirFormularioPago}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition-colors"
+                  className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[10px] text-[12px] font-semibold bg-[#1D1D1F] hover:bg-[#333336] text-white dark:bg-[#F5F5F7] dark:hover:bg-white dark:text-[#111114] transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" strokeWidth={2} />
                   Registrar pago
                 </button>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
                   <Check className="w-3.5 h-3.5" strokeWidth={2} />
                   Pedido saldado 100%
                 </span>
               )}
-              {pagosOrdenados.filter((p) => p.estado === 'ACREDITADO').length > 0 && (
-                <span className="text-[11px] text-zinc-400 dark:text-zinc-500 tabular-nums">
-                  {pagosOrdenados.filter((p) => p.estado === 'ACREDITADO').length} movimiento(s) activo(s)
+              {movimientosActivosCount > 0 && (
+                <span className="erp-num text-[11px] text-[#8E8E93] dark:text-[#71717A]">
+                  {movimientosActivosCount} movimiento(s)
                 </span>
               )}
             </div>
           ) : (
-            <form
-              onSubmit={(e) => void handleGuardarPago(e)}
-              className="rounded-2xl border border-zinc-200 dark:border-[#2E2E35] bg-white dark:bg-[#141417] p-4 space-y-3.5"
-            >
+            <div className="erp-surface rounded-[14px] p-4 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#111111] dark:text-[#F4F4F5]">
-                  Nuevo cobro en libro mayor
+                <span className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  Registrar movimiento
                 </span>
                 <button
                   type="button"
-                  onClick={() => setMostrarForm(false)}
+                  onClick={() => {
+                    setMostrarForm(false);
+                    setChequeExternalMode(null);
+                  }}
                   aria-label="Cerrar formulario de cobro"
-                  className="p-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                  className="erp-btn-ghost p-1"
                 >
                   <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {pedido.deudaSinRespaldo > 0.005 && (
-                  <button
-                    type="button"
-                    onClick={() => setMontoStr(String(pedido.deudaSinRespaldo))}
-                    className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 tabular-nums"
-                  >
-                    Sin cubrir ({formatARSCompacto(pedido.deudaSinRespaldo)})
-                  </button>
-                )}
-                {pedido.saldoPendiente > 0.005 &&
-                  Math.abs(pedido.saldoPendiente - pedido.deudaSinRespaldo) > 0.01 && (
-                    <button
-                      type="button"
-                      onClick={() => setMontoStr(String(pedido.saldoPendiente))}
-                      className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-200/80 hover:bg-zinc-200/80 dark:bg-[#1B1B1F] dark:text-zinc-300 dark:border-[#2E2E35] tabular-nums"
-                    >
-                      Saldo total ({formatARSCompacto(pedido.saldoPendiente)})
-                    </button>
-                  )}
-                {directoActual === 0 && pedido.saldoPendiente > 0.005 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMontoStr(String(fromCents(Math.round(toCents(pedido.totalFacturado) / 2))))
-                    }
-                    className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-200/80 hover:bg-zinc-200/80 dark:bg-[#1B1B1F] dark:text-zinc-300 dark:border-[#2E2E35]"
-                  >
-                    50%
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                    Monto cobrado ($) *
-                  </label>
-                  <input
-                    type="number"
-                    min="0.01"
-                    max={pedido.saldoPendiente}
-                    step="0.01"
-                    required
-                    value={montoStr}
-                    onWheel={(e) => e.currentTarget.blur()}
-                    onChange={(e) => setMontoStr(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                    Fecha del cobro
-                  </label>
-                  <input
-                    type="date"
-                    value={fechaPago}
-                    onChange={(e) => setFechaPago(e.target.value)}
-                    className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl tabular-nums focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">Medio</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {MEDIOS_OPCIONES.map((m) => {
-                    const active = medio === m;
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => handleSeleccionarMedio(m)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                          active
-                            ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                            : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100 dark:bg-[#1B1B1F] dark:text-zinc-300 dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
-                        }`}
-                      >
-                        {MEDIOS_PAGO_LEDGER_LABELS[m]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Cuenta destino
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {CUENTAS_DESTINO_PAGO.map((c) => {
-                    const active = cuentaDestino === c;
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setCuentaDestino(c)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                          active
-                            ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                            : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100 dark:bg-[#1B1B1F] dark:text-zinc-300 dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
-                        }`}
-                      >
-                        {c}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                    Referencia / Nro. operación (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={referencia}
-                    onChange={(e) => setReferencia(e.target.value)}
-                    placeholder="Ej. Op. 94821 · Banco Galicia"
-                    className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                    Comprobante (opcional)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => formFileInputRef.current?.click()}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-zinc-300 dark:border-[#34343D] text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#1B1B1F] truncate"
-                    >
-                      <Paperclip className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
-                      <span className="truncate">
-                        {archivoNuevo ? archivoNuevo.name : 'Adjuntar foto o PDF'}
-                      </span>
-                    </button>
-                    {archivoNuevo && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setArchivoNuevo(null);
-                          if (formFileInputRef.current) formFileInputRef.current.value = '';
-                        }}
-                        aria-label="Quitar comprobante adjunto"
-                        className="p-2 rounded-xl border border-zinc-200 dark:border-[#2E2E35] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      </button>
-                    )}
-                    <input
-                      ref={formFileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,application/pdf"
-                      className="hidden"
-                      onChange={(e) => setArchivoNuevo(e.target.files?.[0] ?? null)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
-                  Observaciones (opcional)
-                </label>
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={observaciones}
-                  onChange={(e) => setObservaciones(e.target.value)}
-                  placeholder="Nota interna del cobro..."
-                  className="w-full px-3 py-2 bg-white dark:bg-[#1B1B1F] dark:text-[#F4F4F5] border border-zinc-200 dark:border-[#2E2E35] rounded-xl focus:outline-none focus:border-zinc-900 dark:focus:border-[#F4B6CE]/70"
+              <div className="overflow-x-auto pb-0.5">
+                <SegmentedControl<MetodoEntradaUI>
+                  value={metodoUI}
+                  onChange={handleSeleccionarMetodo}
+                  ariaLabel="Medio de cobro"
+                  size="xs"
+                  options={[
+                    { value: 'TRANSFERENCIA', label: 'Transferencia' },
+                    { value: 'EFECTIVO', label: 'Efectivo' },
+                    { value: 'CHEQUE', label: 'Cheque / ECHEQ' },
+                    { value: 'RETENCION_NC', label: 'Retención / NC' }
+                  ]}
                 />
               </div>
 
-              {errorForm && (
-                <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{errorForm}</p>
-              )}
+              {metodoUI === 'CHEQUE' ? (
+                <div className="space-y-2 pt-1">
+                  <p className="text-[11.5px] text-[#6E6E73] dark:text-[#A1A1AA]">
+                    Elegí cómo querés cargar cheques o ECHEQs en la cartera de este pedido:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setChequeExternalMode('single')}
+                      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] text-[12px] font-medium transition-colors ${
+                        chequeExternalMode === 'single'
+                          ? 'bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]'
+                          : 'erp-btn-secondary'
+                      }`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      1 cheque
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChequeExternalMode('batch')}
+                      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] text-[12px] font-medium transition-colors ${
+                        chequeExternalMode === 'batch'
+                          ? 'bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]'
+                          : 'erp-btn-secondary'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      Varios cheques
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handleGuardarPago(e)} className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {pedido.deudaSinRespaldo > 0.005 && (
+                      <button
+                        type="button"
+                        onClick={() => setMontoStr(String(pedido.deudaSinRespaldo))}
+                        className="erp-num px-2.5 py-1 rounded-[8px] text-[11px] font-medium bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                      >
+                        Sin cubrir ({formatARSCompacto(pedido.deudaSinRespaldo)})
+                      </button>
+                    )}
+                    {pedido.saldoPendiente > 0.005 &&
+                      Math.abs(pedido.saldoPendiente - pedido.deudaSinRespaldo) > 0.01 && (
+                        <button
+                          type="button"
+                          onClick={() => setMontoStr(String(pedido.saldoPendiente))}
+                          className="erp-btn-secondary erp-num px-2.5 py-1 text-[11px] font-medium"
+                        >
+                          Saldo total ({formatARSCompacto(pedido.saldoPendiente)})
+                        </button>
+                      )}
+                  </div>
 
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setMostrarForm(false)}
-                  className="px-3.5 py-2 rounded-full border border-zinc-200 dark:border-[#2E2E35] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#1B1B1F]"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={busyPagoRegister}
-                  className="px-4 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 font-medium disabled:opacity-45"
-                >
-                  {busyPagoRegister ? 'Guardando...' : 'Guardar cobro'}
-                </button>
-              </div>
-            </form>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
+                        Monto ($) *
+                      </label>
+                      <input
+                        type="number"
+                        min="0.01"
+                        max={pedido.saldoPendiente}
+                        step="0.01"
+                        required
+                        value={montoStr}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        onChange={(e) => setMontoStr(e.target.value)}
+                        placeholder="0.00"
+                        className="erp-input erp-num w-full px-3 h-9 text-[12.5px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
+                        Fecha
+                      </label>
+                      <input
+                        type="date"
+                        value={fechaPago}
+                        onChange={(e) => setFechaPago(e.target.value)}
+                        className="erp-input erp-num w-full px-3 h-9 text-[12.5px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
+                      Cuenta destino
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CUENTAS_DESTINO_PAGO.map((c) => {
+                        const active = cuentaDestino === c;
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setCuentaDestino(c)}
+                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-medium transition-colors ${
+                              active
+                                ? 'bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]'
+                                : 'bg-black/[0.045] text-[#1D1D1F] hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-[#F5F5F7] dark:hover:bg-white/[0.12]'
+                            }`}
+                          >
+                            {c}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
+                        Referencia (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={referencia}
+                        onChange={(e) => setReferencia(e.target.value)}
+                        placeholder="Op. / Banco"
+                        className="erp-input w-full px-3 h-9 text-[12.5px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
+                        Comprobante (opcional)
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => formFileInputRef.current?.click()}
+                          className="erp-input flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-9 text-[11.5px] text-[#6E6E73] dark:text-[#A1A1AA] truncate"
+                        >
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+                          <span className="truncate">
+                            {archivoNuevo ? archivoNuevo.name : 'Adjuntar archivo'}
+                          </span>
+                        </button>
+                        {archivoNuevo && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setArchivoNuevo(null);
+                              if (formFileInputRef.current) formFileInputRef.current.value = '';
+                            }}
+                            aria-label="Quitar comprobante adjunto"
+                            className="erp-btn-secondary p-2 text-[#6E6E73]"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          </button>
+                        )}
+                        <input
+                          ref={formFileInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          className="hidden"
+                          onChange={(e) => setArchivoNuevo(e.target.files?.[0] ?? null)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] mb-1">
+                      Observaciones (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={300}
+                      value={observaciones}
+                      onChange={(e) => setObservaciones(e.target.value)}
+                      placeholder="Nota interna del cobro..."
+                      className="erp-input w-full px-3 h-9 text-[12.5px]"
+                    />
+                  </div>
+
+                  {errorForm && (
+                    <p className="text-[11.5px] font-medium text-red-600 dark:text-red-400">
+                      {errorForm}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setMostrarForm(false)}
+                      className="erp-btn-ghost px-3.5 h-8 text-[12px] font-medium"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busyPagoRegister}
+                      className="px-4 h-8 rounded-[10px] text-[12px] font-semibold bg-[#1D1D1F] hover:bg-[#333336] text-white dark:bg-[#F5F5F7] dark:hover:bg-white dark:text-[#111114] disabled:opacity-45"
+                    >
+                      {busyPagoRegister ? 'Guardando...' : 'Guardar cobro'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
         </div>
       )}
 
-      {/* Timeline de movimientos */}
+      {/* Timeline unificada de cobros */}
       {pagosOrdenados.length > 0 && (
         <div className="space-y-2">
-          <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+          <div className="text-[11px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
             Movimientos de cobranza
-          </span>
-          <div className="divide-y divide-zinc-200/70 dark:divide-[#26262B] rounded-2xl border border-zinc-200/80 dark:border-[#26262B] bg-white dark:bg-[#141417]">
+          </div>
+          <div className="erp-surface rounded-[14px] divide-y divide-black/[0.05] dark:divide-white/[0.06] overflow-hidden">
             {pagosOrdenados.map((pg) => {
               const anulado = pg.estado === 'ANULADO';
               const origenTag = labelOrigenPago(pg.origenCarga);
@@ -597,41 +653,35 @@ export function PagosLedgerPanel({
               return (
                 <div
                   key={pg.id}
-                  className={`p-3 space-y-2 ${anulado ? 'opacity-60 bg-zinc-50/60 dark:bg-[#111114]/60' : ''}`}
+                  className={`p-3 space-y-2 ${
+                    anulado ? 'opacity-60 bg-black/[0.02] dark:bg-white/[0.02]' : ''
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`font-medium text-[#111111] dark:text-[#F4F4F5] ${
+                          className={`font-medium text-[#1D1D1F] dark:text-[#F5F5F7] ${
                             anulado ? 'line-through' : ''
                           }`}
                         >
                           {MEDIOS_PAGO_LEDGER_LABELS[pg.medio]} · {pg.cuentaDestino}
                         </span>
-                        {origenTag && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-100 text-zinc-600 dark:bg-[#1B1B1F] dark:text-zinc-400 border border-zinc-200/70 dark:border-[#2E2E35]">
-                            {origenTag}
-                          </span>
-                        )}
-                        {anulado && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300 border border-red-200/70 dark:border-red-500/30">
-                            Anulado
-                          </span>
-                        )}
+                        {origenTag && <StatusPill tone="neutral">{origenTag}</StatusPill>}
+                        {anulado && <StatusPill tone="red">Anulado</StatusPill>}
                       </div>
-                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <div className="erp-num text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
                         {formatShortDate(pg.fechaPago)}
                         {pg.referencia ? ` · Ref: ${pg.referencia}` : ''}
                         {pg.creadoPorNombre ? ` · ${pg.creadoPorNombre}` : ''}
                       </div>
                       {pg.observaciones && (
-                        <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
                           {pg.observaciones}
                         </div>
                       )}
                       {anulado && pg.motivoAnulacion && (
-                        <div className="text-[11px] text-red-700 dark:text-red-300">
+                        <div className="text-[11px] text-red-600 dark:text-red-400">
                           Motivo: {pg.motivoAnulacion}
                           {pg.anuladoPor ? ` (${pg.anuladoPor})` : ''}
                         </div>
@@ -640,33 +690,33 @@ export function PagosLedgerPanel({
 
                     <div className="text-right shrink-0 space-y-1">
                       <div
-                        className={`text-xs font-semibold tabular-nums ${
+                        className={`erp-num text-[12.5px] font-semibold ${
                           anulado
-                            ? 'line-through text-zinc-400 dark:text-zinc-500'
+                            ? 'line-through text-[#8E8E93]'
                             : 'text-emerald-700 dark:text-emerald-400'
                         }`}
                       >
                         {formatARS(pg.monto)}
                       </div>
                       {esAdmin && (
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                        <div className="flex items-center justify-end gap-1 flex-wrap">
                           {pg.tieneComprobante ? (
                             <button
                               type="button"
                               onClick={() => setVisorPago(pg)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 dark:bg-[#1B1B1F] dark:hover:bg-[#24242B] dark:text-zinc-200 border border-zinc-200/80 dark:border-[#2E2E35]"
+                              className="erp-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium"
                             >
-                              <FileText className="w-3 h-3" strokeWidth={1.5} />
-                              Ver comprobante
+                              <FileText className="w-3 h-3" strokeWidth={1.6} />
+                              Comprobante
                             </button>
                           ) : !anulado ? (
                             <button
                               type="button"
                               disabled={subiendoEste}
                               onClick={() => handleTriggerAdjuntar(pg.id)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium text-zinc-500 hover:text-zinc-800 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-[#1B1B1F] border border-zinc-200/70 dark:border-[#2E2E35] disabled:opacity-45"
+                              className="erp-btn-ghost inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium disabled:opacity-45"
                             >
-                              <Paperclip className="w-3 h-3" strokeWidth={1.5} />
+                              <Paperclip className="w-3 h-3" strokeWidth={1.6} />
                               {subiendoEste ? 'Subiendo...' : 'Adjuntar'}
                             </button>
                           ) : null}
@@ -679,9 +729,9 @@ export function PagosLedgerPanel({
                                 setMotivoAnulacion('');
                                 setErrorAnulacion('');
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium text-zinc-500 hover:text-red-700 hover:bg-red-50 dark:text-zinc-400 dark:hover:text-red-300 dark:hover:bg-red-500/10"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[8px] text-[10.5px] font-medium text-[#6E6E73] hover:text-red-600 hover:bg-red-500/10"
                             >
-                              <RotateCcw className="w-3 h-3" strokeWidth={1.5} />
+                              <RotateCcw className="w-3 h-3" strokeWidth={1.6} />
                               Anular
                             </button>
                           )}
@@ -691,17 +741,19 @@ export function PagosLedgerPanel({
                   </div>
 
                   {enConfirmAnular && (
-                    <div className="rounded-xl border border-red-200/80 bg-red-50/70 dark:bg-red-500/10 dark:border-red-500/30 p-2.5 space-y-2">
+                    <div className="rounded-[10px] border border-red-500/25 bg-red-500/10 p-2.5 space-y-2">
                       <input
                         type="text"
                         maxLength={300}
                         value={motivoAnulacion}
                         onChange={(e) => setMotivoAnulacion(e.target.value)}
                         placeholder="Motivo de anulación (mín. 3 caracteres)..."
-                        className="w-full px-2.5 py-1.5 text-[11px] bg-white dark:bg-[#141417] dark:text-[#F4F4F5] border border-red-200 dark:border-red-500/30 rounded-lg focus:outline-none"
+                        className="erp-input w-full px-2.5 h-8 text-[11.5px]"
                       />
                       {errorAnulacion && (
-                        <p className="text-[10px] text-red-700 dark:text-red-300">{errorAnulacion}</p>
+                        <p className="text-[10.5px] text-red-600 dark:text-red-400">
+                          {errorAnulacion}
+                        </p>
                       )}
                       <div className="flex justify-end gap-1.5">
                         <button
@@ -711,7 +763,7 @@ export function PagosLedgerPanel({
                             setMotivoAnulacion('');
                             setErrorAnulacion('');
                           }}
-                          className="px-2.5 py-1 rounded-full text-[11px] bg-white border border-zinc-200 text-zinc-600 dark:bg-[#141417] dark:border-[#2E2E35] dark:text-zinc-300"
+                          className="erp-btn-ghost px-2.5 h-7 text-[11px]"
                         >
                           Cancelar
                         </button>
@@ -719,7 +771,7 @@ export function PagosLedgerPanel({
                           type="button"
                           disabled={busyPagoAnular}
                           onClick={() => void handleConfirmarAnulacion(pg.id)}
-                          className="px-3 py-1 rounded-full text-[11px] font-medium bg-red-600 hover:bg-red-700 text-white disabled:opacity-45"
+                          className="px-3 h-7 rounded-[8px] text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-45"
                         >
                           {busyPagoAnular ? 'Anulando...' : 'Confirmar anulación'}
                         </button>
@@ -741,26 +793,27 @@ export function PagosLedgerPanel({
         onChange={(e) => void handleRowFileChange(e)}
       />
 
-      {/* Acreditar cheque heredado (si el pedido viene de modelo previo sin filas en pedido_cheques) */}
-      {esAdmin && !Array.isArray(pedido.cheques) && pedido.medioPago === 'Cheque' && !pedido.chequeAcreditado && (
-        <button
-          type="button"
-          disabled={busyLegacyAcred}
-          onClick={() => void onConfirmarAcreditacionLegacy(pedido)}
-          className="w-full py-2.5 rounded-full text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-40"
-        >
-          {busyLegacyAcred
-            ? 'Acreditando...'
-            : `Acreditar cheque (${formatARSCompacto(pedido.montoCheque || pedido.saldoPendiente)}) → Pasar a Pagado`}
-        </button>
-      )}
+      {esAdmin &&
+        !Array.isArray(pedido.cheques) &&
+        pedido.medioPago === 'Cheque' &&
+        !pedido.chequeAcreditado && (
+          <button
+            type="button"
+            disabled={busyLegacyAcred}
+            onClick={() => void onConfirmarAcreditacionLegacy(pedido)}
+            className="w-full py-2 rounded-[10px] text-[12px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-40"
+          >
+            {busyLegacyAcred
+              ? 'Acreditando...'
+              : `Acreditar cheque (${formatARSCompacto(
+                  pedido.montoCheque || pedido.saldoPendiente
+                )})`}
+          </button>
+        )}
 
-      {/* Cartera de cheques */}
+      {/* Cartera de cheques (oculta cuando está vacía y no se activó Cheque/ECHEQ arriba) */}
       {esAdmin && (
-        <div ref={chequesContainerRef} className="pt-2 border-t border-zinc-200/70 dark:border-[#26262B] space-y-2">
-          <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            Cartera de cheques del pedido
-          </span>
+        <div ref={chequesContainerRef} className="space-y-2">
           <ChequesEditor
             mode="pedido"
             pedidoId={pedido.id}
@@ -771,6 +824,9 @@ export function PagosLedgerPanel({
             montoAbonadoDirecto={directoActual}
             cheques={pedido.cheques ?? []}
             busyActionKey={busyActionKey}
+            hideSummaryHeader
+            hideEmptyStateWhenZero
+            externalOpenMode={chequeExternalMode}
             onAgregarCheques={onAgregarCheques}
             onActualizarEstadoCheque={onActualizarEstadoCheque}
             onAcreditarVencidos={onAcreditarVencidos}
@@ -781,19 +837,20 @@ export function PagosLedgerPanel({
         </div>
       )}
 
-      {/* Visor lectura de cheques para roles VENTAS / no-ADMIN */}
       {!esAdmin && tieneChequesList && resCh && (resCh.cantidadPendientes > 0 || resCh.cantidadAcreditados > 0) && (
-        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+        <p className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] erp-num">
           {resCh.cantidadPendientes > 0
-            ? `${resCh.cantidadPendientes} cheque(s) pendiente(s) · próx. cobro ${formatShortDate(resCh.proximaFechaAcreditacion)}`
+            ? `${resCh.cantidadPendientes} cheque(s) pendiente(s) · próx. cobro ${formatShortDate(
+                resCh.proximaFechaAcreditacion
+              )}`
             : `${resCh.cantidadAcreditados} cheque(s) acreditado(s)`}
         </p>
       )}
 
-      {/* Visor modal interno de comprobante (capture Escape con stopPropagation) */}
+      {/* Visor modal interno de comprobante */}
       {visorPago && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={() => setVisorPago(null)}
         >
           <div
@@ -801,18 +858,18 @@ export function PagosLedgerPanel({
             aria-modal="true"
             aria-labelledby={visorTitleId}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            className="erp-popover w-full max-w-2xl rounded-[18px] overflow-hidden flex flex-col max-h-[90vh]"
           >
-            <div className="px-4 py-3 border-b border-zinc-200/70 dark:border-[#26262B] flex items-center justify-between gap-3">
+            <div className="px-4 py-3 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h4
                   id={visorTitleId}
-                  className="text-sm font-semibold text-[#111111] dark:text-[#F4F4F5] truncate"
+                  className="text-[13.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate erp-num"
                 >
                   Comprobante · {formatARS(visorPago.monto)} ({visorPago.cuentaDestino})
                 </h4>
                 {visorPago.comprobanteNombreArchivo && (
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                  <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] truncate">
                     {visorPago.comprobanteNombreArchivo}
                   </div>
                 )}
@@ -821,9 +878,9 @@ export function PagosLedgerPanel({
                 <a
                   href={`/api/pagos/${encodeURIComponent(visorPago.id)}/comprobante`}
                   download={visorPago.comprobanteNombreArchivo || 'comprobante'}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 dark:bg-[#1B1B1F] dark:hover:bg-[#24242B] dark:text-zinc-200"
+                  className="erp-btn-secondary inline-flex items-center gap-1 px-3 h-8 text-[12px] font-medium"
                 >
-                  <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
                   Descargar
                 </a>
                 <a
@@ -831,33 +888,32 @@ export function PagosLedgerPanel({
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Abrir comprobante en pestaña nueva"
-                  className="p-1.5 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-[#1B1B1F]"
+                  className="erp-btn-ghost p-1.5"
                 >
-                  <ExternalLink className="w-4 h-4" strokeWidth={1.5} />
+                  <ExternalLink className="w-4 h-4" strokeWidth={1.6} />
                 </a>
                 <button
                   type="button"
                   onClick={() => setVisorPago(null)}
                   aria-label="Cerrar visor"
-                  className="p-1.5 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-[#1B1B1F]"
+                  className="erp-btn-ghost p-1.5"
                 >
                   <X className="w-4 h-4" strokeWidth={1.75} />
                 </button>
               </div>
             </div>
-            <div className="flex-1 overflow-auto bg-zinc-100 dark:bg-[#0E0E11] p-3 flex items-center justify-center min-h-[320px]">
+            <div className="flex-1 overflow-auto bg-[#F5F5F7] dark:bg-[#09090B] p-3 flex items-center justify-center min-h-[320px]">
               {visorPago.comprobanteMimeType === 'application/pdf' ? (
                 <iframe
                   src={`/api/pagos/${encodeURIComponent(visorPago.id)}/comprobante`}
                   title={`Comprobante de cobro ${visorPago.id}`}
-                  className="w-full h-[70vh] rounded-lg bg-white"
+                  className="w-full h-[70vh] rounded-[10px] bg-white"
                 />
               ) : (
-                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={`/api/pagos/${encodeURIComponent(visorPago.id)}/comprobante`}
                   alt={`Comprobante de cobro ${visorPago.id}`}
-                  className="max-w-full max-h-[72vh] object-contain rounded-lg"
+                  className="max-w-full max-h-[72vh] object-contain rounded-[10px]"
                 />
               )}
             </div>

@@ -2,20 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen,
-  ChevronDown,
-  Download,
-  FileSpreadsheet,
-  LogOut,
   Package,
   Plus,
   RefreshCw,
   Search,
-  Store,
-  Truck,
+  SlidersHorizontal,
   Undo2,
   Upload,
-  Users,
   X
 } from 'lucide-react';
 import { logoutAction } from '@/app/actions/auth-actions';
@@ -50,18 +43,16 @@ import { CATALOGO_EXTENDIDO_MIBI, MIBI_BRAND } from '@/lib/catalogo-mibi';
 import type { EnviarCuentasResult, SyncStatusResult } from '@/lib/dal/pedidos';
 import { aplicarResolucionLinea } from '@/lib/excel-parser';
 import {
-  CUENTAS_DESTINO_PAGO,
   addDaysISO,
   calcularResumenFinanciero,
+  esDespachoAtrasado,
   formatARS,
-  formatARSCompacto,
   formatShortDate,
   getTodayISO,
   round2
 } from '@/lib/finanzas';
 import {
   isDepositoRole,
-  rolUsuarioToLabel,
   type AdvertenciaExcel,
   type BatchPanelActivo,
   type ChequeInput,
@@ -88,28 +79,28 @@ import { CatalogoModal } from './catalogo-modal';
 import { ClientesModal } from './clientes-modal';
 import { CobroRapidoModal } from './cobro-rapido-modal';
 import { EquipoModal } from './equipo-modal';
+import { ErpKpiStrip } from './erp-kpi-strip';
+import { ErpShortcutsModal } from './erp-shortcuts-modal';
+import { ErpTopbar, type NavAreaActiva } from './erp-topbar';
 import { FloatingBatchBar } from './floating-batch-bar';
 import { GuiaExpresoModal } from './guia-expreso-modal';
-import { MibiLogo } from './mibi-logo';
 import { crearFormInicial, NuevoPedidoView, type FormNuevoPedidoState } from './nuevo-pedido-view';
 import { PedidoDrawer } from './pedido-drawer';
-import { PedidosTable } from './pedidos-table';
-import { ThemeToggle } from './theme-toggle';
+import { PedidosTable, type PedidoSortCol } from './pedidos-table';
+import { SegmentedControl } from './ui/segmented-control';
 
 const LS_FILTERS_KEY = 'mibi_erp_filtros_v3';
 const TRANSPORTES_BASE = ['Andreani', 'Cruz del Sur', 'Vía Cargo', 'OCA', 'Expreso'] as const;
+
+type VistaOperativaAdmin = 'todos' | 'en_curso' | 'cobranzas' | 'entregados';
+type VistaOperativaDeposito = 'todos' | 'por_armar' | 'en_armado' | 'listos';
+type VistaOperativa = VistaOperativaAdmin | VistaOperativaDeposito;
+type DerivacionFiltro = 'todos' | 'sin_enviar' | 'en_deposito' | 'con_aviso' | 'atrasados';
 
 interface PendingUndoDelete {
   pedidos: Pedido[];
   timerId: number;
 }
-
-const getInitials = (nombre: string): string => {
-  const parts = nombre.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'M';
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
-};
 
 const copyTextSafe = (text: string): void => {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -184,7 +175,15 @@ export function ErpShell({
   const [guiasNumeroByPedidoId, setGuiasNumeroByPedidoId] = useState<Map<string, string>>(
     () => new Map()
   );
-  const [menuAbierto, setMenuAbierto] = useState<'herramientas' | 'cuenta' | null>(null);
+  const [menuAbierto, setMenuAbierto] = useState<'planillas' | 'cuenta' | null>(null);
+  const [vistaOperativa, setVistaOperativa] = useState<VistaOperativa>('todos');
+  const [filtrosPopoverOpen, setFiltrosPopoverOpen] = useState<boolean>(false);
+  const [vendedorFiltro, setVendedorFiltro] = useState<string>('');
+  const [derivacionFiltro, setDerivacionFiltro] = useState<DerivacionFiltro>('todos');
+  const [sortBy, setSortBy] = useState<PedidoSortCol | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [conflictoVersion, setConflictoVersion] = useState<boolean>(false);
   const [copiadoId, setCopiadoId] = useState<string | null>(null);
@@ -210,6 +209,7 @@ export function ErpShell({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputGeneralRef = useRef<HTMLInputElement | null>(null);
   const headerMenusRef = useRef<HTMLDivElement | null>(null);
+  const filtersPopoverRef = useRef<HTMLDivElement | null>(null);
   const lastSyncRef = useRef<{ fingerprint: string }>({
     fingerprint: `${initialPedidos.length}:init:${initialPedidos.reduce((acc, p) => Math.max(acc, p.updatedAt), 0)}`
   });
@@ -364,17 +364,21 @@ export function ErpShell({
     }
   }, [busqueda, filtro]);
 
-  // Cerrar menús de cabecera al hacer clic afuera
+  // Cerrar menús de cabecera y popover de filtros al hacer clic afuera
   useEffect(() => {
-    if (!menuAbierto) return;
+    if (!menuAbierto && !filtrosPopoverOpen) return;
     const onMouseDown = (e: MouseEvent): void => {
-      if (headerMenusRef.current && !headerMenusRef.current.contains(e.target as Node)) {
+      const node = e.target as Node;
+      if (menuAbierto && headerMenusRef.current && !headerMenusRef.current.contains(node)) {
         setMenuAbierto(null);
+      }
+      if (filtrosPopoverOpen && filtersPopoverRef.current && !filtersPopoverRef.current.contains(node)) {
+        setFiltrosPopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', onMouseDown);
     return () => document.removeEventListener('mousedown', onMouseDown);
-  }, [menuAbierto]);
+  }, [menuAbierto, filtrosPopoverOpen]);
 
   const refrescarCatalogoDesdeServidor = useCallback(async (): Promise<void> => {
     const res = await listarProductosCustomAction(false);
@@ -494,7 +498,7 @@ export function ErpShell({
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [hayBorradorSinGuardar]);
 
-  // Atajos de teclado globales (/, Cmd/Ctrl+K, N, Escape)
+  // Atajos de teclado globales (/, Cmd/Ctrl+K, J/K, Enter, C, G, N, 1-4, ?, Escape)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       const target = e.target as HTMLElement | null;
@@ -507,6 +511,10 @@ export function ErpShell({
       );
 
       if (e.key === 'Escape') {
+        if (shortcutsModalOpen) {
+          setShortcutsModalOpen(false);
+          return;
+        }
         if (cobroRapidoPedidoId) {
           setCobroRapidoPedidoId(null);
           return;
@@ -527,6 +535,10 @@ export function ErpShell({
           setModalEquipoAbierto(false);
           return;
         }
+        if (filtrosPopoverOpen) {
+          setFiltrosPopoverOpen(false);
+          return;
+        }
         if (menuAbierto) {
           setMenuAbierto(null);
           return;
@@ -544,6 +556,24 @@ export function ErpShell({
           setLastSelectedId(null);
           return;
         }
+        if (focusedRowId !== null) {
+          setFocusedRowId(null);
+          return;
+        }
+        return;
+      }
+
+      const modalActivo =
+        shortcutsModalOpen ||
+        Boolean(cobroRapidoPedidoId) ||
+        modalGuiaState.open ||
+        modalEquipoAbierto ||
+        modalCatalogoAbierto ||
+        modalClientesAbierto;
+
+      if (!isEditing && e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setShortcutsModalOpen((prev) => !prev);
         return;
       }
 
@@ -564,15 +594,76 @@ export function ErpShell({
         !e.ctrlKey &&
         !e.altKey &&
         e.key.toLowerCase() === 'n' &&
-        !cobroRapidoPedidoId &&
-        !modalGuiaState.open &&
-        !modalEquipoAbierto &&
-        !modalCatalogoAbierto &&
-        !modalClientesAbierto &&
+        !modalActivo &&
         !drawerPedidoId
       ) {
         e.preventDefault();
         setVista('nuevo');
+      }
+
+      if (
+        isEditing ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        vista !== 'pedidos' ||
+        modalActivo ||
+        Boolean(drawerPedidoId)
+      ) {
+        return;
+      }
+
+      if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
+        e.preventDefault();
+        const mapViews: ReadonlyArray<VistaOperativa> = esDeposito
+          ? ['todos', 'por_armar', 'en_armado', 'listos']
+          : ['todos', 'en_curso', 'cobranzas', 'entregados'];
+        const targetView = mapViews[Number(e.key) - 1];
+        if (targetView) setVistaOperativa(targetView);
+        return;
+      }
+
+      const listaActual = pedidosFiltradosRef.current;
+      if (e.key.toLowerCase() === 'j' || e.key === 'ArrowDown') {
+        if (listaActual.length === 0) return;
+        e.preventDefault();
+        setFocusedRowId((prev) => {
+          const idx = prev ? listaActual.findIndex((p) => p.id === prev) : -1;
+          const next = listaActual[Math.min(listaActual.length - 1, idx + 1)];
+          return next?.id ?? prev;
+        });
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'k' || e.key === 'ArrowUp') {
+        if (listaActual.length === 0) return;
+        e.preventDefault();
+        setFocusedRowId((prev) => {
+          const idx = prev ? listaActual.findIndex((p) => p.id === prev) : listaActual.length;
+          const next = listaActual[Math.max(0, idx - 1)];
+          return next?.id ?? prev;
+        });
+        return;
+      }
+
+      if (e.key === 'Enter' && focusedRowId && !target?.closest('button,a,input')) {
+        e.preventDefault();
+        handleOpenDrawer(focusedRowId);
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'c' && esAdmin && focusedRowId) {
+        e.preventDefault();
+        setCobroRapidoPedidoId(focusedRowId);
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        const targetPed = focusedRowId
+          ? listaActual.find((p) => p.id === focusedRowId) ?? null
+          : null;
+        setModalGuiaState({ open: true, pedido: targetPed });
       }
     };
 
@@ -580,15 +671,20 @@ export function ErpShell({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     vista,
+    esAdmin,
     esDeposito,
+    shortcutsModalOpen,
+    filtrosPopoverOpen,
     menuAbierto,
+    cobroRapidoPedidoId,
     modalGuiaState.open,
     modalEquipoAbierto,
     modalCatalogoAbierto,
     modalClientesAbierto,
     drawerPedidoId,
     batchPanel,
-    selectedIds.size
+    selectedIds.size,
+    focusedRowId
   ]);
 
   const resumenFinanciero = useMemo<ResumenFinanciero>(
@@ -653,9 +749,60 @@ export function ErpShell({
     };
   }, [pedidos]);
 
+  const vendedoresDisponibles = useMemo<string[]>(() => {
+    const set = new Set<string>();
+    for (const p of pedidos) {
+      const v = p.vendedor.trim();
+      if (v) set.add(v);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [pedidos]);
+
+  const vistaOperativaCounts = useMemo(() => {
+    if (esDeposito) {
+      return {
+        todos: pedidos.length,
+        por_armar: pedidos.filter((p) => p.estadoArmado === 'Por armar').length,
+        en_armado: pedidos.filter((p) => p.estadoArmado === 'En armado').length,
+        listos: pedidos.filter((p) => p.estadoArmado === 'Listo').length
+      };
+    }
+    return {
+      todos: pedidos.length,
+      en_curso: pedidos.filter((p) => p.estadoArmado !== 'Listo' || p.estadoEnvio === 'Pendiente').length,
+      cobranzas: pedidos.filter(
+        (p) => p.saldoPendiente > 0.01 || tieneChequesEnCartera(p) || tieneChequesPorRecibir(p)
+      ).length,
+      entregados: pedidos.filter((p) => p.estadoEnvio === 'Entregado' || p.estadoEnvio === 'Despachado').length
+    };
+  }, [pedidos, esDeposito]);
+
   const pedidosFiltrados = useMemo<Pedido[]>(() => {
     const q = busqueda.trim().toLowerCase();
     const filtrados = pedidos.filter((p) => {
+      if (vistaOperativa !== 'todos') {
+        if (esDeposito) {
+          if (vistaOperativa === 'por_armar' && p.estadoArmado !== 'Por armar') return false;
+          if (vistaOperativa === 'en_armado' && p.estadoArmado !== 'En armado') return false;
+          if (vistaOperativa === 'listos' && p.estadoArmado !== 'Listo') return false;
+        } else {
+          if (vistaOperativa === 'en_curso' && p.estadoArmado === 'Listo' && p.estadoEnvio !== 'Pendiente') {
+            return false;
+          }
+          if (
+            vistaOperativa === 'cobranzas' &&
+            p.saldoPendiente <= 0.01 &&
+            !tieneChequesEnCartera(p) &&
+            !tieneChequesPorRecibir(p)
+          ) {
+            return false;
+          }
+          if (vistaOperativa === 'entregados' && p.estadoEnvio !== 'Entregado' && p.estadoEnvio !== 'Despachado') {
+            return false;
+          }
+        }
+      }
+
       if (
         filtro === 'pendientes_armado' &&
         p.estadoArmado !== 'Por armar' &&
@@ -686,14 +833,51 @@ export function ErpShell({
         return false;
       }
 
+      if (!esDeposito && vendedorFiltro && p.vendedor.trim() !== vendedorFiltro) return false;
+      if (!esDeposito && derivacionFiltro !== 'todos') {
+        const tieneDep = p.asignaciones.some((a) => isDepositoRole(a.usuarioRol));
+        if (derivacionFiltro === 'sin_enviar' && (p.faltantesVariante > 0 || p.lineas.length === 0 || tieneDep)) {
+          return false;
+        }
+        if (derivacionFiltro === 'en_deposito' && !tieneDep) return false;
+        if (derivacionFiltro === 'con_aviso' && !p.incidenciaDeposito) return false;
+        if (derivacionFiltro === 'atrasados' && !esDespachoAtrasado(p)) return false;
+      }
+
       if (!q) return true;
       return (
         p.cliente.toLowerCase().includes(q) ||
         p.vendedor.toLowerCase().includes(q) ||
         p.numeroPedido.toLowerCase().includes(q) ||
-        p.detalleResumen.toLowerCase().includes(q)
+        p.detalleResumen.toLowerCase().includes(q) ||
+        p.transporte.toLowerCase().includes(q) ||
+        p.nroSeguimiento.toLowerCase().includes(q)
       );
     });
+
+    if (sortBy !== null) {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      return [...filtrados].sort((a, b) => {
+        if (sortBy === 'numero') {
+          const na = parseInt(a.numeroPedido.replace(/\D/g, ''), 10) || 0;
+          const nb = parseInt(b.numeroPedido.replace(/\D/g, ''), 10) || 0;
+          return (na - nb) * dir || b.createdAt - a.createdAt;
+        }
+        if (sortBy === 'cliente') {
+          return a.cliente.localeCompare(b.cliente, 'es') * dir || b.createdAt - a.createdAt;
+        }
+        if (sortBy === 'total') {
+          return (a.totalFacturado - b.totalFacturado) * dir || b.createdAt - a.createdAt;
+        }
+        if (sortBy === 'pago') {
+          return (a.saldoPendiente - b.saldoPendiente) * dir || a.estadoPago.localeCompare(b.estadoPago) * dir;
+        }
+        return (
+          a.estadoArmado.localeCompare(b.estadoArmado, 'es') * dir ||
+          a.estadoEnvio.localeCompare(b.estadoEnvio, 'es') * dir
+        );
+      });
+    }
 
     if (esDeposito) {
       return [...filtrados].sort((a, b) => {
@@ -711,7 +895,20 @@ export function ErpShell({
     }
 
     return filtrados;
-  }, [pedidos, busqueda, filtro, esDeposito]);
+  }, [
+    pedidos,
+    busqueda,
+    vistaOperativa,
+    filtro,
+    vendedorFiltro,
+    derivacionFiltro,
+    sortBy,
+    sortDir,
+    esDeposito
+  ]);
+
+  const pedidosFiltradosRef = useRef<Pedido[]>(pedidosFiltrados);
+  pedidosFiltradosRef.current = pedidosFiltrados;
 
   const pedidosSeleccionados = useMemo<Pedido[]>(
     () => pedidos.filter((p) => selectedIds.has(p.id)),
@@ -761,8 +958,54 @@ export function ErpShell({
   }, [pedidos]);
 
   const toggleKpiFiltro = (targetFiltro: FiltroPedidos): void => {
+    setVistaOperativa('todos');
     setFiltro((prev) => (prev === targetFiltro ? 'todos' : targetFiltro));
   };
+
+  const handleToggleSort = (col: PedidoSortCol): void => {
+    if (sortBy === col) {
+      if (sortDir === 'desc') setSortDir('asc');
+      else setSortBy(null);
+    } else {
+      setSortBy(col);
+      setSortDir(col === 'cliente' ? 'asc' : 'desc');
+    }
+  };
+
+  const handleSelectNavArea = (area: NavAreaActiva): void => {
+    if (area === 'pedidos') {
+      setModalClientesAbierto(false);
+      setModalCatalogoAbierto(false);
+      setModalGuiaState({ open: false, pedido: null });
+      setVista('pedidos');
+      return;
+    }
+    if (area === 'guias') {
+      setModalClientesAbierto(false);
+      setModalCatalogoAbierto(false);
+      setModalGuiaState({ open: true, pedido: null });
+      return;
+    }
+    if (area === 'catalogo' && !esDeposito) {
+      setModalClientesAbierto(false);
+      setModalGuiaState({ open: false, pedido: null });
+      setModalCatalogoAbierto(true);
+      return;
+    }
+    if (area === 'clientes' && esAdmin) {
+      setModalCatalogoAbierto(false);
+      setModalGuiaState({ open: false, pedido: null });
+      setModalClientesAbierto(true);
+    }
+  };
+
+  const activeNavArea: NavAreaActiva = modalClientesAbierto
+    ? 'clientes'
+    : modalCatalogoAbierto
+      ? 'catalogo'
+      : modalGuiaState.open
+        ? 'guias'
+        : 'pedidos';
 
   const handleOpenDrawer = (id: string, focusTarget: DrawerFocusTarget = null): void => {
     setDrawerPedidoId(id);
@@ -1740,53 +1983,26 @@ export function ErpShell({
     }
   };
 
-  const filtrosPildora: ReadonlyArray<{ id: FiltroPedidos; label: string; count: number; excepcion?: boolean }> =
-    esDeposito
-      ? [
-          { id: 'todos', label: 'Todos', count: conteosFiltro.todos },
-          { id: 'urgentes', label: 'Urgentes', count: conteosFiltro.urgentes, excepcion: true },
-          { id: 'por_armar', label: 'Por armar', count: conteosFiltro.por_armar },
-          { id: 'en_armado', label: 'En armado', count: conteosFiltro.en_armado },
-          { id: 'listos', label: 'Listos', count: conteosFiltro.listos },
-          { id: 'despachados', label: 'Despachados', count: conteosFiltro.despachados }
-        ]
-      : [
-          { id: 'todos', label: 'Todos', count: conteosFiltro.todos },
-          { id: 'falta_talle', label: 'Falta talle', count: conteosFiltro.falta_talle, excepcion: true },
-          {
-            id: 'cheques_por_recibir',
-            label: 'Cheques por recibir',
-            count: conteosFiltro.cheques_por_recibir,
-            excepcion: true
-          },
-          { id: 'cheques', label: 'Cheques', count: conteosFiltro.cheques, excepcion: true },
-          { id: 'falta_pago', label: 'Falta pago', count: conteosFiltro.falta_pago },
-          { id: 'listos', label: 'Listos', count: conteosFiltro.listos },
-          ...(esAdmin
-            ? [
-                {
-                  id: 'sin_enviar_deposito' as const,
-                  label: 'Sin enviar a depósito',
-                  count: conteosFiltro.sin_enviar_deposito,
-                  excepcion: true
-                },
-                {
-                  id: 'con_aviso_deposito' as const,
-                  label: 'Con aviso de depósito',
-                  count: conteosFiltro.con_aviso_deposito,
-                  excepcion: true
-                }
-              ]
-            : [])
-        ];
+  const filtrosPopoverActivosCount =
+    (filtro !== 'todos' ? 1 : 0) +
+    (vendedorFiltro !== '' ? 1 : 0) +
+    (derivacionFiltro !== 'todos' ? 1 : 0);
 
-  const filtrosVisibles = filtrosPildora.filter(
-    (item) => !item.excepcion || item.count > 0 || filtro === item.id
-  );
-  const hayFiltrosActivos = filtro !== 'todos' || busqueda.trim().length > 0;
+  const hayFiltrosActivos =
+    vistaOperativa !== 'todos' ||
+    filtrosPopoverActivosCount > 0 ||
+    busqueda.trim().length > 0;
+
+  const limpiarTodosLosFiltros = (): void => {
+    setVistaOperativa('todos');
+    setFiltro('todos');
+    setVendedorFiltro('');
+    setDerivacionFiltro('todos');
+    setBusqueda('');
+  };
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-[#111111] dark:bg-[#0B0B0D] dark:text-[#F4F4F5] flex flex-col">
+    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] dark:bg-[#09090B] dark:text-[#F5F5F7] flex flex-col">
       <input
         ref={fileInputGeneralRef}
         type="file"
@@ -1860,377 +2076,71 @@ export function ErpShell({
         </div>
       )}
 
-      <div className="h-[2px] w-full bg-[#F4B6CE] dark:bg-[#F4B6CE]/80" />
-      <header className="sticky top-0 z-30 h-[60px] bg-white/95 dark:bg-[#141417]/90 backdrop-blur border-b border-[#EAEAEA] dark:border-[#26262B]">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex items-center">
-              <MibiLogo width={64} variant="pink" />
-            </div>
-            {esDeposito ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-200/80 dark:bg-[#1B1B1F] dark:text-zinc-300 dark:border-[#26262B]">
-                Producción y Depósito
-              </span>
-            ) : (
-              <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
-                <span className={`w-1.5 h-1.5 rounded-full ${isLocalDev ? 'bg-amber-400' : 'bg-emerald-500'}`} />
-                {isLocalDev ? 'Entorno Local' : 'Nube privada'}
-              </span>
-            )}
-          </div>
+      <ErpTopbar
+        session={session}
+        esAdmin={esAdmin}
+        esDeposito={esDeposito}
+        isLocalDev={isLocalDev}
+        vista={vista}
+        activeArea={activeNavArea}
+        hayBorradorSinGuardar={hayBorradorSinGuardar}
+        hayPedidosParaExportar={pedidos.length > 0}
+        menuAbierto={menuAbierto}
+        setMenuAbierto={setMenuAbierto}
+        headerMenusRef={headerMenusRef}
+        onSelectArea={handleSelectNavArea}
+        onNuevoPedido={() => setVista('nuevo')}
+        onExportarTablero={() => void handleExportarTablero()}
+        onImportarPlanilla={() => fileInputGeneralRef.current?.click()}
+        onAbrirEquipo={() => setModalEquipoAbierto(true)}
+        onAbrirAtajos={() => setShortcutsModalOpen(true)}
+        onLogout={() => void logoutAction()}
+      />
 
-          {!esDeposito && (
-            <nav className="inline-flex items-center p-1 rounded-full bg-zinc-100 dark:bg-[#1B1B1F] border border-zinc-200/70 dark:border-[#26262B]">
-              <button
-                type="button"
-                onClick={() => setVista('pedidos')}
-                className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${
-                  vista === 'pedidos'
-                    ? 'bg-white text-[#111111] dark:bg-[#2A2A32] dark:text-white shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                    : 'text-zinc-500 hover:text-[#111111] dark:text-zinc-400 dark:hover:text-[#F4F4F5]'
-                }`}
-              >
-                Pedidos
-              </button>
-              <button
-                type="button"
-                onClick={() => setVista('nuevo')}
-                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium transition-all ${
-                  vista === 'nuevo'
-                    ? 'bg-white text-[#111111] dark:bg-[#2A2A32] dark:text-white shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                    : 'text-zinc-500 hover:text-[#111111] dark:text-zinc-400 dark:hover:text-[#F4F4F5]'
-                }`}
-              >
-                <span>Nuevo pedido</span>
-                {hayBorradorSinGuardar && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />}
-              </button>
-            </nav>
-          )}
-
-          <div ref={headerMenusRef} className="flex items-center gap-2 relative">
-            {!esDeposito && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setMenuAbierto((prev) => (prev === 'herramientas' ? null : 'herramientas'))}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-[#1B1B1F] dark:border-[#2E2E35] dark:text-zinc-200 dark:hover:bg-[#24242B] transition-colors"
-                >
-                  <BookOpen className="w-3.5 h-3.5" strokeWidth={1.5} />
-                  <span className="hidden sm:inline">Planillas y Catálogo</span>
-                  <ChevronDown className="w-3 h-3 text-zinc-400" strokeWidth={1.5} />
-                </button>
-
-                {menuAbierto === 'herramientas' && (
-                  <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-[#18181D] rounded-2xl border border-[#EAEAEA] dark:border-[#2E2E36] shadow-[0_12px_36px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.55)] p-1.5 z-40 text-xs">
-                    {esAdmin && pedidos.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuAbierto(null);
-                          void handleExportarTablero();
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-[#111111] dark:text-[#F4F4F5] hover:bg-zinc-100 dark:hover:bg-[#24242B] transition-colors"
-                      >
-                        <Download className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
-                        <span>Exportar Tablero Maestro (.xlsx)</span>
-                      </button>
-                    )}
-
-                    {esAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuAbierto(null);
-                          fileInputGeneralRef.current?.click();
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-[#111111] dark:text-[#F4F4F5] hover:bg-zinc-100 dark:hover:bg-[#24242B] transition-colors"
-                      >
-                        <Upload className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
-                        <span>Importar planilla previa (.xlsx)</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuAbierto(null);
-                        setModalCatalogoAbierto(true);
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-[#111111] dark:text-[#F4F4F5] hover:bg-zinc-100 dark:hover:bg-[#24242B] transition-colors"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
-                      <span>
-                        {esAdmin ? 'Catálogo, Stock y Tienda Web' : 'Ver / agregar productos al catálogo'}
-                      </span>
-                    </button>
-
-                    {esAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuAbierto(null);
-                          setModalClientesAbierto(true);
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-[#111111] dark:text-[#F4F4F5] hover:bg-zinc-100 dark:hover:bg-[#24242B] transition-colors"
-                      >
-                        <Store className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
-                        <span>Clientes mayoristas y link privado</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuAbierto(null);
-                        setModalGuiaState({ open: true, pedido: null });
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-[#111111] dark:text-[#F4F4F5] hover:bg-zinc-100 dark:hover:bg-[#24242B] transition-colors"
-                    >
-                      <Truck className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
-                      <span>Guías para Expresos</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <ThemeToggle />
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMenuAbierto((prev) => (prev === 'cuenta' ? null : 'cuenta'))}
-                className="inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full text-xs font-medium bg-zinc-50 border border-zinc-200/80 text-zinc-700 hover:bg-zinc-100 dark:bg-[#1B1B1F] dark:border-[#2E2E35] dark:text-zinc-200 dark:hover:bg-[#24242B] transition-colors"
-                aria-label="Menú de cuenta"
-              >
-                <span className="w-5 h-5 rounded-full bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 text-[10px] font-semibold inline-flex items-center justify-center">
-                  {getInitials(session.nombre)}
-                </span>
-                <span className="hidden sm:inline">{session.nombre}</span>
-                <ChevronDown className="w-3 h-3 text-zinc-400" strokeWidth={1.5} />
-              </button>
-
-              {menuAbierto === 'cuenta' && (
-                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-[#18181D] rounded-2xl border border-[#EAEAEA] dark:border-[#2E2E36] shadow-[0_12px_36px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.55)] p-1.5 z-40 text-xs">
-                  <div className="px-3 py-2 border-b border-zinc-200/70 dark:border-[#26262B] mb-1">
-                    <div className="font-semibold text-[#111111] dark:text-[#F4F4F5]">{session.nombre}</div>
-                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                      @{session.username} · {rolUsuarioToLabel(session.rol)}
-                    </div>
-                  </div>
-
-                  {!esDeposito && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuAbierto(null);
-                        setModalEquipoAbierto(true);
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-[#111111] dark:text-[#F4F4F5] hover:bg-zinc-100 dark:hover:bg-[#24242B] transition-colors"
-                    >
-                      <Users className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.5} />
-                      <span>{esAdmin ? 'Equipo, claves y sistema' : 'Mi cuenta y equipo'}</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuAbierto(null);
-                      void logoutAction();
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
-                  >
-                    <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    <span>Cerrar sesión</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-7">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 py-5 sm:py-7">
         {(vista === 'pedidos' || esDeposito) && (
-          <div className="space-y-6">
-            {esDeposito ? (
-              <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <button
-                  type="button"
-                  onClick={() => toggleKpiFiltro('por_armar')}
-                  className={`text-left cursor-pointer bg-white dark:bg-[#141417] rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all ${
-                    filtro === 'por_armar'
-                      ? 'border-zinc-900 dark:border-[#F4B6CE]/60 ring-1 ring-zinc-900/10 dark:ring-[#F4B6CE]/20'
-                      : 'border-[#EAEAEA] dark:border-[#26262B] hover:border-zinc-300 dark:hover:border-[#34343D]'
-                  }`}
-                >
-                  <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Por armar</div>
-                  <div className="mt-1.5 text-2xl font-semibold tracking-tight text-[#111111] dark:text-[#F4F4F5] tabular-nums">
-                    {resumenDeposito.porArmar}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleKpiFiltro('urgentes')}
-                  className={`text-left cursor-pointer bg-white dark:bg-[#141417] rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all ${
-                    filtro === 'urgentes'
-                      ? 'border-zinc-900 dark:border-[#F4B6CE]/60 ring-1 ring-zinc-900/10 dark:ring-[#F4B6CE]/20'
-                      : 'border-[#EAEAEA] dark:border-[#26262B] hover:border-zinc-300 dark:hover:border-[#34343D]'
-                  }`}
-                >
-                  <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Urgentes</div>
-                  <div className="mt-1.5 text-2xl font-semibold tracking-tight text-red-700 dark:text-red-400 tabular-nums">
-                    {resumenDeposito.urgentes}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleKpiFiltro('en_armado')}
-                  className={`text-left cursor-pointer bg-white dark:bg-[#141417] rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all ${
-                    filtro === 'en_armado'
-                      ? 'border-zinc-900 dark:border-[#F4B6CE]/60 ring-1 ring-zinc-900/10 dark:ring-[#F4B6CE]/20'
-                      : 'border-[#EAEAEA] dark:border-[#26262B] hover:border-zinc-300 dark:hover:border-[#34343D]'
-                  }`}
-                >
-                  <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">En armado</div>
-                  <div className="mt-1.5 text-2xl font-semibold tracking-tight text-[#111111] dark:text-[#F4F4F5] tabular-nums">
-                    {resumenDeposito.enArmado}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleKpiFiltro('listos')}
-                  className={`text-left cursor-pointer bg-white dark:bg-[#141417] rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all ${
-                    filtro === 'listos'
-                      ? 'border-zinc-900 dark:border-[#F4B6CE]/60 ring-1 ring-zinc-900/10 dark:ring-[#F4B6CE]/20'
-                      : 'border-[#EAEAEA] dark:border-[#26262B] hover:border-zinc-300 dark:hover:border-[#34343D]'
-                  }`}
-                >
-                  <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Listos para despachar</div>
-                  <div className="mt-1.5 text-2xl font-semibold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {resumenDeposito.listosDespachar}
-                  </div>
-                </button>
-              </section>
-            ) : (
-              <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <button
-                  type="button"
-                  onClick={() => toggleKpiFiltro('pendientes_armado')}
-                  className={`text-left cursor-pointer bg-white dark:bg-[#141417] rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all ${
-                    filtro === 'pendientes_armado'
-                      ? 'border-zinc-900 dark:border-[#F4B6CE]/60 ring-1 ring-zinc-900/10 dark:ring-[#F4B6CE]/20'
-                      : 'border-[#EAEAEA] dark:border-[#26262B] hover:border-zinc-300 dark:hover:border-[#34343D]'
-                  }`}
-                >
-                  <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Por armar</div>
-                  <div className="mt-1.5 text-2xl font-semibold tracking-tight text-[#111111] dark:text-[#F4F4F5] tabular-nums">
-                    {resumenFinanciero.porArmar}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleKpiFiltro('pagados')}
-                  className={`text-left cursor-pointer bg-white dark:bg-[#141417] rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all ${
-                    filtro === 'pagados'
-                      ? 'border-zinc-900 dark:border-[#F4B6CE]/60 ring-1 ring-zinc-900/10 dark:ring-[#F4B6CE]/20'
-                      : 'border-[#EAEAEA] dark:border-[#26262B] hover:border-zinc-300 dark:hover:border-[#34343D]'
-                  }`}
-                >
-                  <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Cobrado en mano</div>
-                  <div className="mt-1.5 text-2xl font-semibold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {formatARSCompacto(resumenFinanciero.cobradoEnMano)}
-                  </div>
-                  {resumenFinanciero.cobradoPorCuenta &&
-                    CUENTAS_DESTINO_PAGO.some(
-                      (cta) => (resumenFinanciero.cobradoPorCuenta?.[cta] ?? 0) > 0
-                    ) && (
-                      <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 tabular-nums">
-                        {CUENTAS_DESTINO_PAGO.map((cta) => {
-                          const v = resumenFinanciero.cobradoPorCuenta?.[cta] ?? 0;
-                          if (v <= 0) return null;
-                          return (
-                            <span key={cta}>
-                              {cta}: {formatARSCompacto(v)}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleKpiFiltro('cheques')}
-                  className={`text-left cursor-pointer bg-white dark:bg-[#141417] rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all ${
-                    filtro === 'cheques'
-                      ? 'border-zinc-900 dark:border-[#F4B6CE]/60 ring-1 ring-zinc-900/10 dark:ring-[#F4B6CE]/20'
-                      : 'border-[#EAEAEA] dark:border-[#26262B] hover:border-zinc-300 dark:hover:border-[#34343D]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">En cheques</span>
-                    {resumenFinanciero.chequesPorVencer > 0 && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200/70 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30 tabular-nums">
-                        {resumenFinanciero.chequesPorVencer} al cobro
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1.5 text-2xl font-semibold tracking-tight text-amber-700 dark:text-amber-400 tabular-nums">
-                    {formatARSCompacto(resumenFinanciero.enCheques)}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleKpiFiltro('falta_pago')}
-                  className={`text-left cursor-pointer bg-white dark:bg-[#141417] rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all ${
-                    filtro === 'falta_pago'
-                      ? 'border-zinc-900 dark:border-[#F4B6CE]/60 ring-1 ring-zinc-900/10 dark:ring-[#F4B6CE]/20'
-                      : 'border-[#EAEAEA] dark:border-[#26262B] hover:border-zinc-300 dark:hover:border-[#34343D]'
-                  }`}
-                >
-                  <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Falta pago</div>
-                  <div className="mt-1.5 text-2xl font-semibold tracking-tight text-[#111111] dark:text-[#F4F4F5] tabular-nums">
-                    {formatARSCompacto(resumenFinanciero.faltaPago)}
-                  </div>
-                </button>
-              </section>
-            )}
+          <div className="space-y-5">
+            <ErpKpiStrip
+              esDeposito={esDeposito}
+              filtro={filtro}
+              resumenFinanciero={resumenFinanciero}
+              resumenDeposito={resumenDeposito}
+              onToggleFiltro={toggleKpiFiltro}
+            />
 
             {pedidos.length === 0 ? (
-              <section className="bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-[0_1px_2px_rgba(0,0,0,0.03)] px-6 py-16 text-center space-y-4">
-                <div className="mx-auto w-11 h-11 rounded-full bg-zinc-100 dark:bg-[#1B1B1F] flex items-center justify-center text-zinc-500 dark:text-zinc-400">
+              <section className="erp-surface rounded-[16px] px-6 py-16 text-center space-y-4">
+                <div className="mx-auto w-11 h-11 rounded-full bg-black/[0.045] dark:bg-white/[0.07] flex items-center justify-center text-[#6E6E73] dark:text-[#A1A1AA]">
                   <Package className="w-5 h-5" strokeWidth={1.5} />
                 </div>
                 {esDeposito ? (
                   <div className="space-y-1">
-                    <h2 className="text-base font-semibold text-[#111111] dark:text-[#F4F4F5]">
+                    <h2 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                       No hay pedidos asignados a Depósito todavía
                     </h2>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
+                    <p className="text-[12.5px] text-[#6E6E73] dark:text-[#A1A1AA] max-w-md mx-auto">
                       Cuando Administración envíe un pedido listo a tu cuenta, aparecerá acá automáticamente.
                     </p>
                   </div>
                 ) : (
                   <>
                     <div className="space-y-1">
-                      <h2 className="text-base font-semibold text-[#111111] dark:text-[#F4F4F5]">Todavía no hay pedidos cargados</h2>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
-                        Subí la planilla oficial <strong className="font-medium text-zinc-700 dark:text-zinc-200">LISTA N° 006</strong> de un
-                        cliente o importá tu planilla general para empezar a operar.
+                      <h2 className="text-[15px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                        Todavía no hay pedidos cargados
+                      </h2>
+                      <p className="text-[12.5px] text-[#6E6E73] dark:text-[#A1A1AA] max-w-md mx-auto">
+                        Subí la planilla oficial{' '}
+                        <strong className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                          LISTA N° 006
+                        </strong>{' '}
+                        de un cliente o importá tu planilla general para empezar a operar.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                       <button
                         type="button"
                         onClick={() => setVista('nuevo')}
-                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition-colors"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] text-[12.5px] font-semibold bg-[#1D1D1F] hover:bg-[#333336] text-white dark:bg-[#F5F5F7] dark:hover:bg-white dark:text-[#111114] transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
                         Nuevo pedido
@@ -2239,7 +2149,7 @@ export function ErpShell({
                         <button
                           type="button"
                           onClick={() => fileInputGeneralRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:bg-[#1B1B1F] dark:border-[#2E2E35] dark:text-zinc-200 dark:hover:bg-[#24242B] transition-colors"
+                          className="erp-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-[12.5px] font-medium"
                         >
                           <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
                           Importar planilla previa
@@ -2250,62 +2160,260 @@ export function ErpShell({
                 )}
               </section>
             ) : (
-              <section className="space-y-4">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div className="relative w-full md:w-80">
-                    <Search
-                      className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2"
-                      strokeWidth={1.5}
+              <section className="space-y-3.5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="overflow-x-auto pb-0.5 lg:pb-0">
+                    <SegmentedControl<VistaOperativa>
+                      value={vistaOperativa}
+                      onChange={(next) => {
+                        setVistaOperativa(next);
+                        if (filtro !== 'todos') setFiltro('todos');
+                      }}
+                      ariaLabel="Vistas operativas de pedidos"
+                      size="sm"
+                      hideCountsOnMobile
+                      className="w-full sm:w-auto"
+                      options={
+                        esDeposito
+                          ? [
+                              { value: 'todos', label: 'Todos', count: vistaOperativaCounts.todos },
+                              {
+                                value: 'por_armar',
+                                label: 'Por armar',
+                                count: vistaOperativaCounts.por_armar
+                              },
+                              {
+                                value: 'en_armado',
+                                label: 'En armado',
+                                count: vistaOperativaCounts.en_armado
+                              },
+                              { value: 'listos', label: 'Listos', count: vistaOperativaCounts.listos }
+                            ]
+                          : [
+                              { value: 'todos', label: 'Todos', count: vistaOperativaCounts.todos },
+                              {
+                                value: 'en_curso',
+                                label: 'En curso',
+                                count: vistaOperativaCounts.en_curso
+                              },
+                              {
+                                value: 'cobranzas',
+                                label: 'Cobranzas',
+                                count: vistaOperativaCounts.cobranzas
+                              },
+                              {
+                                value: 'entregados',
+                                label: 'Entregados',
+                                count: vistaOperativaCounts.entregados
+                              }
+                            ]
+                      }
                     />
-                    <input
-                      ref={searchInputRef}
-                      type="text"
-                      value={busqueda}
-                      onChange={(e) => setBusqueda(e.target.value)}
-                      placeholder="Buscar cliente, número o artículo..."
-                      className="w-full pl-9 pr-10 py-2 text-sm bg-white dark:bg-[#141417] dark:text-[#F4F4F5] border border-zinc-200/90 dark:border-[#26262B] rounded-full focus:outline-none focus:border-zinc-400 dark:focus:border-[#F4B6CE]/60 transition-colors placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
-                    />
-                    {busqueda ? (
-                      <button
-                        type="button"
-                        onClick={() => setBusqueda('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                        aria-label="Limpiar búsqueda"
-                      >
-                        <X className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      </button>
-                    ) : (
-                      <kbd className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-medium text-zinc-400 dark:text-zinc-500 bg-zinc-100 dark:bg-[#1B1B1F] border border-zinc-200/80 dark:border-[#2E2E35] rounded px-1.5 py-0.5 pointer-events-none">
-                        /
-                      </kbd>
-                    )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {filtrosVisibles.map((item) => {
-                      const activo = filtro === item.id;
-                      return (
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1 sm:w-72 md:w-80">
+                      <Search
+                        className="w-3.5 h-3.5 text-[#8E8E93] dark:text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2"
+                        strokeWidth={1.75}
+                      />
+                      <input
+                        ref={searchInputRef}
+                        type="text"
+                        value={busqueda}
+                        onChange={(e) => setBusqueda(e.target.value)}
+                        placeholder="Buscar pedido, cliente o guía..."
+                        className="erp-input w-full h-9 pl-8 pr-9 text-[13px] placeholder:text-[#8E8E93] dark:placeholder:text-[#71717A]"
+                      />
+                      {busqueda ? (
                         <button
-                          key={item.id}
                           type="button"
-                          onClick={() => setFiltro(item.id)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-                            activo
-                              ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-                              : 'bg-white text-zinc-600 border-zinc-200/90 hover:bg-zinc-50 dark:bg-[#141417] dark:text-zinc-300 dark:border-[#26262B] dark:hover:bg-[#1B1B1F]'
-                          }`}
+                          onClick={() => setBusqueda('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E8E93] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]"
+                          aria-label="Limpiar búsqueda"
                         >
-                          <span>{item.label}</span>
-                          <span
-                            className={`text-[11px] tabular-nums ${
-                              activo ? 'text-zinc-300 dark:text-zinc-600' : 'text-zinc-400 dark:text-zinc-500'
-                            }`}
-                          >
-                            {item.count}
-                          </span>
+                          <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                         </button>
-                      );
-                    })}
+                      ) : (
+                        <kbd className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-[#8E8E93] dark:text-[#71717A] bg-black/[0.045] dark:bg-white/[0.07] rounded px-1.5 py-0.5 pointer-events-none">
+                          /
+                        </kbd>
+                      )}
+                    </div>
+
+                    <div ref={filtersPopoverRef} className="relative shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setFiltrosPopoverOpen((prev) => !prev)}
+                        className={`erp-btn-secondary inline-flex items-center gap-1.5 h-9 px-3 text-[12.5px] font-medium whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B6CE] ${
+                          filtrosPopoverActivosCount > 0
+                            ? 'ring-2 ring-[#F4B6CE] dark:ring-[#F4B6CE]/75'
+                            : ''
+                        }`}
+                        aria-expanded={filtrosPopoverOpen}
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5 text-[#6E6E73] dark:text-[#A1A1AA]" strokeWidth={1.75} />
+                        <span>Filtros</span>
+                        {filtrosPopoverActivosCount > 0 && (
+                          <span className="erp-num px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#E05279] text-white leading-none">
+                            {filtrosPopoverActivosCount}
+                          </span>
+                        )}
+                      </button>
+
+                      {filtrosPopoverOpen && (
+                        <div className="erp-popover absolute right-0 mt-2 w-72 sm:w-80 rounded-[16px] p-4 z-40 space-y-4 text-[12px]">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                              Filtros avanzados
+                            </span>
+                            {filtrosPopoverActivosCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFiltro('todos');
+                                  setVendedorFiltro('');
+                                  setDerivacionFiltro('todos');
+                                }}
+                                className="text-[11px] font-medium text-[#E05279] hover:underline"
+                              >
+                                Limpiar todo
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
+                              Estado / Excepción
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(esDeposito
+                                ? ([
+                                    { id: 'todos', label: 'Todos', count: conteosFiltro.todos },
+                                    { id: 'urgentes', label: 'Urgentes', count: conteosFiltro.urgentes },
+                                    {
+                                      id: 'despachados',
+                                      label: 'Despachados',
+                                      count: conteosFiltro.despachados
+                                    }
+                                  ] as const)
+                                : ([
+                                    { id: 'todos', label: 'Todos', count: conteosFiltro.todos },
+                                    {
+                                      id: 'falta_talle',
+                                      label: 'Falta talle',
+                                      count: conteosFiltro.falta_talle
+                                    },
+                                    {
+                                      id: 'cheques_por_recibir',
+                                      label: 'Cheques p/ recibir',
+                                      count: conteosFiltro.cheques_por_recibir
+                                    },
+                                    { id: 'cheques', label: 'En cheques', count: conteosFiltro.cheques },
+                                    {
+                                      id: 'falta_pago',
+                                      label: 'Falta pago',
+                                      count: conteosFiltro.falta_pago
+                                    },
+                                    { id: 'listos', label: 'Listos', count: conteosFiltro.listos }
+                                  ] as const)
+                              ).map((opt) => {
+                                const activo = filtro === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => setFiltro(opt.id)}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium transition-colors ${
+                                      activo
+                                        ? 'bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]'
+                                        : 'bg-black/[0.045] text-[#1D1D1F] hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-[#F5F5F7] dark:hover:bg-white/[0.12]'
+                                    }`}
+                                  >
+                                    <span>{opt.label}</span>
+                                    {opt.id !== 'todos' && (
+                                      <span className="erp-num opacity-70">{opt.count}</span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {!esDeposito && (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
+                                Derivación y despacho
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {([
+                                  { id: 'todos', label: 'Todos' },
+                                  ...(esAdmin
+                                    ? [
+                                        { id: 'sin_enviar', label: 'Sin enviar a depósito' },
+                                        { id: 'en_deposito', label: 'En Depósito' },
+                                        { id: 'con_aviso', label: 'Aviso de depósito' }
+                                      ]
+                                    : [{ id: 'en_deposito', label: 'En Depósito' }]),
+                                  { id: 'atrasados', label: 'Atrasados' }
+                                ] as ReadonlyArray<{ id: DerivacionFiltro; label: string }>).map((opt) => {
+                                  const activo = derivacionFiltro === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => setDerivacionFiltro(opt.id)}
+                                      className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium transition-colors ${
+                                        activo
+                                          ? 'bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]'
+                                          : 'bg-black/[0.045] text-[#1D1D1F] hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-[#F5F5F7] dark:hover:bg-white/[0.12]'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {!esDeposito && vendedoresDisponibles.length > 1 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-medium text-[#6E6E73] dark:text-[#A1A1AA]">
+                                Vendedor
+                              </div>
+                              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                                <button
+                                  type="button"
+                                  onClick={() => setVendedorFiltro('')}
+                                  className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium transition-colors ${
+                                    vendedorFiltro === ''
+                                      ? 'bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]'
+                                      : 'bg-black/[0.045] text-[#1D1D1F] hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-[#F5F5F7] dark:hover:bg-white/[0.12]'
+                                  }`}
+                                >
+                                  Todos
+                                </button>
+                                {vendedoresDisponibles.map((v) => (
+                                  <button
+                                    key={v}
+                                    type="button"
+                                    onClick={() => setVendedorFiltro(v)}
+                                    className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium transition-colors ${
+                                      vendedorFiltro === v
+                                        ? 'bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114]'
+                                        : 'bg-black/[0.045] text-[#1D1D1F] hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-[#F5F5F7] dark:hover:bg-white/[0.12]'
+                                    }`}
+                                  >
+                                    {v}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -2318,10 +2426,11 @@ export function ErpShell({
                   esDeposito={esDeposito}
                   hayFiltrosActivos={hayFiltrosActivos}
                   pendingKeys={pendingKeys}
-                  onLimpiarFiltros={() => {
-                    setFiltro('todos');
-                    setBusqueda('');
-                  }}
+                  sortBy={sortBy}
+                  sortDir={sortDir}
+                  focusedRowId={focusedRowId}
+                  onToggleSort={handleToggleSort}
+                  onLimpiarFiltros={limpiarTodosLosFiltros}
                   onToggleSelectAll={handleToggleSelectAllVisible}
                   onToggleSelectRow={handleToggleSelectRow}
                   onOpenDrawer={handleOpenDrawer}
@@ -2483,6 +2592,14 @@ export function ErpShell({
           onPedidoSincronizado={async () => {
             await Promise.all([refrescarPedidosDesdeServidor(), refrescarGuiasResumen()]);
           }}
+        />
+      )}
+
+      {shortcutsModalOpen && (
+        <ErpShortcutsModal
+          esAdmin={esAdmin}
+          esDeposito={esDeposito}
+          onClose={() => setShortcutsModalOpen(false)}
         />
       )}
     </div>

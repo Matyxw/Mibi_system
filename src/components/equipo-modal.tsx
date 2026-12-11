@@ -193,7 +193,7 @@ export function EquipoModal({
         aria-modal="true"
         aria-label={esAdmin ? 'Equipo y configuración' : 'Mi cuenta'}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-2xl p-6 space-y-5 max-h-[88vh] overflow-y-auto"
+        className="erp-popover w-full max-w-xl rounded-[18px] p-6 pb-8 space-y-5 max-h-[88vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

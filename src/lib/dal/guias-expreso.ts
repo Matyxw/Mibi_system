@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { getDb, isLocalFallbackMode, readLocalStore, writeLocalStore } from '@/lib/db';
 import {
   clientes,
@@ -1132,11 +1132,31 @@ export const anularGuiaExpresoDal = async (
       const ped = store.pedidos.find((p) => p.id === prev.pedidoId && !p.deletedAt);
       if (ped) {
         const fechaHora = formatDateTimeAR(now);
+        const prevTag = `Guía #${prev.numeroGuia}`;
+        let sufijoSeguimiento = '';
+        if ((ped.nroSeguimiento ?? '').trim() === prevTag) {
+          const otraActiva = store.guiasExpreso
+            .filter(
+              (g) => g.id !== prev.id && g.pedidoId === prev.pedidoId && g.estado === 'EMITIDA'
+            )
+            .sort((a, b) => {
+              const cmpFecha = b.createdAt - a.createdAt;
+              return cmpFecha !== 0 ? cmpFecha : b.numeroGuia.localeCompare(a.numeroGuia);
+            })[0];
+          if (otraActiva) {
+            ped.nroSeguimiento = `Guía #${otraActiva.numeroGuia}`;
+            sufijoSeguimiento = ` (seguimiento restaurado a Guía #${otraActiva.numeroGuia})`;
+          } else {
+            ped.nroSeguimiento = '';
+            sufijoSeguimiento = ' (seguimiento limpiado)';
+          }
+          ped.version = (ped.version ?? 1) + 1;
+        }
         ped.historial.unshift({
           fechaHora,
           usuario: session.nombre,
           rol: rolUsuarioToLabel(session.rol),
-          accion: `Anuló Guía para Expresos N° ${prev.numeroGuia}: ${motivoLimpio}`
+          accion: `Anuló Guía para Expresos N° ${prev.numeroGuia}: ${motivoLimpio}${sufijoSeguimiento}`
         });
         ped.updatedAt = now;
       }
@@ -1204,14 +1224,65 @@ export const anularGuiaExpresoDal = async (
     }
 
     if (prev.pedidoId) {
+      const [pedActual] = await tx
+        .select({
+          id: pedidos.id,
+          nroSeguimiento: pedidos.nroSeguimiento,
+          version: pedidos.version
+        })
+        .from(pedidos)
+        .where(and(eq(pedidos.id, prev.pedidoId), isNull(pedidos.deletedAt)))
+        .for('update')
+        .limit(1);
+
+      const prevTag = `Guía #${prev.numeroGuia}`;
+      let sufijoSeguimiento = '';
+      let nuevoSeguimiento: string | undefined;
+
+      if (pedActual && (pedActual.nroSeguimiento ?? '').trim() === prevTag) {
+        const otraActiva = await tx
+          .select({ numeroGuia: guiasExpreso.numeroGuia })
+          .from(guiasExpreso)
+          .where(
+            and(
+              eq(guiasExpreso.pedidoId, prev.pedidoId),
+              eq(guiasExpreso.estado, 'EMITIDA'),
+              ne(guiasExpreso.id, prev.id)
+            )
+          )
+          .orderBy(desc(guiasExpreso.createdAt), desc(guiasExpreso.numeroGuia))
+          .limit(1);
+        if (otraActiva[0]) {
+          nuevoSeguimiento = `Guía #${otraActiva[0].numeroGuia}`;
+          sufijoSeguimiento = ` (seguimiento restaurado a Guía #${otraActiva[0].numeroGuia})`;
+        } else {
+          nuevoSeguimiento = '';
+          sufijoSeguimiento = ' (seguimiento limpiado)';
+        }
+      }
+
       await tx.insert(pedidoHistorial).values({
         pedidoId: prev.pedidoId,
         usuarioId: session.userId,
         usuarioNombre: session.nombre,
         rol: rolUsuarioToLabel(session.rol),
-        accion: `Anuló Guía para Expresos N° ${prev.numeroGuia}: ${motivoLimpio}`
+        accion: `Anuló Guía para Expresos N° ${prev.numeroGuia}: ${motivoLimpio}${sufijoSeguimiento}`
       });
-      await tx.update(pedidos).set({ updatedAt: new Date() }).where(eq(pedidos.id, prev.pedidoId));
+
+      if (pedActual) {
+        await tx
+          .update(pedidos)
+          .set(
+            nuevoSeguimiento !== undefined
+              ? {
+                  nroSeguimiento: nuevoSeguimiento,
+                  version: pedActual.version + 1,
+                  updatedAt: new Date()
+                }
+              : { updatedAt: new Date() }
+          )
+          .where(eq(pedidos.id, prev.pedidoId));
+      }
     }
 
     return mapGuiaDbRow(saved);

@@ -13,6 +13,7 @@ import { formatARS, round2 } from '@/lib/finanzas';
 import type { ProductoCustomRecord, ToneStatus } from '@/lib/types';
 import { CatalogoTiendaTabs } from './catalogo-tienda-tabs';
 import { StatusPill } from './status-pill';
+import { SegmentedControl } from './ui/segmented-control';
 
 interface VarianteDraft {
   codigo: string;
@@ -39,7 +40,9 @@ export function CatalogoModal({
   const [guardando, setGuardando] = useState<boolean>(false);
   const [mostrarForm, setMostrarForm] = useState<boolean>(false);
   const [editId, setEditId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'custom' | 'stock' | 'config'>('custom');
+  const [tab, setTab] = useState<'custom' | 'stock' | 'config'>(() =>
+    esAdmin ? 'stock' : 'custom'
+  );
 
   const [nombre, setNombre] = useState<string>('');
   const [rubroSel, setRubroSel] = useState<string>('PILUSOS');
@@ -209,25 +212,25 @@ export function CatalogoModal({
         aria-modal="true"
         aria-label="Catálogo, Stock y Tienda Web"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl bg-white dark:bg-[#141417] rounded-2xl border border-[#EAEAEA] dark:border-[#26262B] shadow-2xl p-6 space-y-5 max-h-[88vh] overflow-y-auto"
+        className="erp-popover w-full max-w-3xl rounded-[18px] p-6 space-y-5 max-h-[88vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <PackagePlus className="w-4 h-4 text-zinc-700 dark:text-zinc-300" strokeWidth={1.5} />
-            <div>
-              <h2 className="text-sm font-semibold text-[#111111] dark:text-[#F4F4F5]">
-                {tab === 'custom'
-                  ? `Catálogo fuera de planilla (${productos.length})`
-                  : tab === 'stock'
-                    ? 'Catálogo y Stock Tienda Mayorista'
+          <div className="flex items-center gap-2 min-w-0">
+            <PackagePlus className="w-4 h-4 text-[#6E6E73] dark:text-[#A1A1AA] shrink-0" strokeWidth={1.6} />
+            <div className="min-w-0">
+              <h2 className="text-[14px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+                {tab === 'stock'
+                  ? 'Catálogo y Stock Tienda Mayorista'
+                  : tab === 'custom'
+                    ? `Productos adicionales (${productos.length})`
                     : 'Configuración Tienda Mayorista'}
               </h2>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                Pilusos y artículos adicionales combinados con Lista N° 006 ({CATALOGO_EXTENDIDO_MIBI.length} grupos oficiales).
+              <p className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] truncate">
+                Lista N° 006 ({CATALOGO_EXTENDIDO_MIBI.length} grupos oficiales) + artículos adicionales.
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {tab === 'custom' && (
               <button
                 type="button"
@@ -240,58 +243,36 @@ export function CatalogoModal({
                     setMostrarForm(true);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950"
+                className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-[10px] text-[12px] font-semibold whitespace-nowrap shrink-0 bg-[#1D1D1F] hover:bg-[#333336] text-white dark:bg-[#F5F5F7] dark:hover:bg-white dark:text-[#111114]"
               >
-                <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <Plus className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                 {mostrarForm ? 'Ver lista' : 'Nuevo producto'}
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-[#F4F4F5]"
+              className="erp-btn-ghost p-1.5 shrink-0"
               aria-label="Cerrar catálogo"
             >
-              <X className="w-4 h-4" strokeWidth={1.5} />
+              <X className="w-4 h-4" strokeWidth={1.75} />
             </button>
           </div>
         </div>
 
         {esAdmin && (
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-200/80 dark:border-[#26262B] pb-3 text-xs">
-            <button
-              type="button"
-              onClick={() => setTab('custom')}
-              className={`px-3 py-1.5 rounded-full font-medium transition-colors ${
-                tab === 'custom'
-                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#1B1B1F]'
-              }`}
-            >
-              Productos adicionales
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('stock')}
-              className={`px-3 py-1.5 rounded-full font-medium transition-colors ${
-                tab === 'stock'
-                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#1B1B1F]'
-              }`}
-            >
-              Catálogo y Stock Tienda
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('config')}
-              className={`px-3 py-1.5 rounded-full font-medium transition-colors ${
-                tab === 'config'
-                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#1B1B1F]'
-              }`}
-            >
-              Configuración Tienda
-            </button>
+          <div className="border-b border-black/[0.06] dark:border-white/[0.08] pb-3 overflow-x-auto">
+            <SegmentedControl<'stock' | 'custom' | 'config'>
+              value={tab}
+              onChange={setTab}
+              ariaLabel="Secciones de catálogo y stock"
+              size="sm"
+              options={[
+                { value: 'stock', label: 'Catálogo y Stock' },
+                { value: 'custom', label: 'Productos adicionales' },
+                { value: 'config', label: 'Configuración Tienda' }
+              ]}
+            />
           </div>
         )}
 
