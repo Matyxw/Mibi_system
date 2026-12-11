@@ -112,7 +112,7 @@ export function SegmentedControl<T extends string>({
       {thumb && (
         <span
           aria-hidden="true"
-          className="erp-segmented-thumb pointer-events-none absolute top-[3px] bottom-[3px] left-0 rounded-[7px] bg-white dark:bg-[#222228] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_1px_2px_rgba(0,0,0,0.4)] transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="erp-segmented-thumb pointer-events-none absolute top-[3px] bottom-[3px] left-0 rounded-[7px] bg-white dark:bg-[#232329] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_1px_2px_rgba(0,0,0,0.4)] transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{
             width: `${thumb.width}px`,
             transform: `translateX(${thumb.left}px)`
@@ -144,10 +144,10 @@ export function SegmentedControl<T extends string>({
               isActive
                 ? `text-[#1D1D1F] dark:text-[#F5F5F7] ${
                     !thumb
-                      ? 'bg-white dark:bg-[#222228] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                      ? 'bg-white dark:bg-[#232329] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
                       : ''
                   }`
-                : 'text-[#6E6E73] dark:text-[#A1A1AA] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+                : 'text-[#6E6E73] dark:text-[#98989D] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
             }`}
           >
             {option.icon}

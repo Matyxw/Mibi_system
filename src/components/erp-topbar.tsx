@@ -99,10 +99,10 @@ export function ErpTopbar({
   return (
     <>
       <div className="h-[2px] w-full bg-[#F4B6CE] dark:bg-[#F4B6CE]/85" />
-      <header className="sticky top-0 z-30 bg-white/85 dark:bg-[#111114]/88 backdrop-blur-md border-b border-black/[0.06] dark:border-white/[0.08]">
+      <header className="sticky top-0 z-30 bg-[#F5F5F7]/90 dark:bg-[#09090B]/90 backdrop-blur-xl border-b border-black/[0.08] dark:border-white/[0.08]">
         <div className="max-w-7xl mx-auto h-[56px] px-3.5 sm:px-6 flex items-center justify-between gap-2.5">
-          {/* Izquierda: Logo + estado discreto */}
-          <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+          {/* Izquierda: Logo + punto discreto de sincronización */}
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
             <button
               type="button"
               onClick={() => onSelectArea('pedidos')}
@@ -112,18 +112,19 @@ export function ErpTopbar({
               <MibiLogo width={58} variant="pink" />
             </button>
             {esDeposito ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-black/[0.045] text-[#6E6E73] dark:bg-white/[0.07] dark:text-[#A1A1AA] whitespace-nowrap">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-black/[0.05] text-[#6E6E73] dark:bg-white/[0.08] dark:text-[#A1A1AA] whitespace-nowrap">
                 Depósito
               </span>
             ) : (
-              <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-medium text-[#8E8E93] dark:text-[#71717A] whitespace-nowrap">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    isLocalDev ? 'bg-amber-400' : 'bg-emerald-500'
-                  }`}
-                />
-                {isLocalDev ? 'Local' : 'Nube'}
-              </span>
+              <span
+                className={`hidden sm:inline-block w-[7px] h-[7px] rounded-full shrink-0 ${
+                  isLocalDev ? 'bg-amber-400' : 'bg-emerald-500'
+                }`}
+                title={
+                  isLocalDev ? 'Entorno local · Sincronizado' : 'Nube privada · Sincronizado'
+                }
+                aria-label={isLocalDev ? 'Entorno local' : 'Nube privada'}
+              />
             )}
           </div>
 
@@ -147,7 +148,7 @@ export function ErpTopbar({
                 className={`inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3.5 rounded-[10px] text-[12px] font-semibold whitespace-nowrap shrink-0 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B6CE] ${
                   vista === 'nuevo'
                     ? 'bg-[#E05279] text-white shadow-[0_1px_2px_rgba(224,82,121,0.3)]'
-                    : 'bg-[#1D1D1F] hover:bg-[#333336] text-white dark:bg-[#F5F5F7] dark:hover:bg-white dark:text-[#111114]'
+                    : 'bg-[#1D1D1F] hover:bg-[#333336] text-white dark:bg-[#F5F5F7] dark:hover:bg-white dark:text-[#09090B]'
                 }`}
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
@@ -169,7 +170,7 @@ export function ErpTopbar({
                   onClick={() =>
                     setMenuAbierto((prev) => (prev === 'planillas' ? null : 'planillas'))
                   }
-                  className="erp-btn-secondary inline-flex items-center gap-1.5 h-8 px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B6CE]"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[10px] text-[12px] font-medium whitespace-nowrap shrink-0 bg-white border border-black/[0.08] text-[#1D1D1F] hover:bg-black/[0.04] dark:bg-[#16161A] dark:border-white/[0.10] dark:text-[#F5F5F7] dark:hover:bg-[#1F1F25] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B6CE]"
                   aria-label="Planillas Excel"
                   aria-expanded={menuAbierto === 'planillas'}
                 >
@@ -216,11 +217,11 @@ export function ErpTopbar({
               <button
                 type="button"
                 onClick={() => setMenuAbierto((prev) => (prev === 'cuenta' ? null : 'cuenta'))}
-                className="erp-btn-secondary inline-flex items-center gap-1.5 h-8 pl-1.5 pr-2 rounded-[10px] text-[12px] font-medium whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B6CE]"
+                className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-2 rounded-[10px] text-[12px] font-medium whitespace-nowrap shrink-0 bg-white border border-black/[0.08] text-[#1D1D1F] hover:bg-black/[0.04] dark:bg-[#16161A] dark:border-white/[0.10] dark:text-[#F5F5F7] dark:hover:bg-[#1F1F25] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B6CE]"
                 aria-label="Menú de cuenta"
                 aria-expanded={menuAbierto === 'cuenta'}
               >
-                <span className="w-5 h-5 rounded-[6px] bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#111114] text-[10px] font-semibold inline-flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-[6px] bg-[#1D1D1F] text-white dark:bg-[#F5F5F7] dark:text-[#09090B] text-[10px] font-semibold inline-flex items-center justify-center shrink-0">
                   {getInitials(session.nombre)}
                 </span>
                 <span className="hidden lg:inline max-w-[110px] truncate">{session.nombre}</span>
@@ -287,7 +288,7 @@ export function ErpTopbar({
         </div>
 
         {/* Sub-franja mobile (< md): navegación plana sin desbordar la fila principal */}
-        <div className="md:hidden border-t border-black/[0.05] dark:border-white/[0.06] px-3 py-1.5 flex items-center justify-center">
+        <div className="md:hidden border-t border-black/[0.06] dark:border-white/[0.08] bg-[#F5F5F7]/90 dark:bg-[#09090B]/90 px-3 py-1.5 flex items-center justify-center">
           <SegmentedControl<NavAreaActiva>
             value={currentAreaValue}
             onChange={onSelectArea}

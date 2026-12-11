@@ -66,6 +66,7 @@ import type {
   ToneStatus
 } from '@/lib/types';
 import { ChequesEditor } from './cheques-editor';
+import { SegmentedControl } from './ui/segmented-control';
 import { PanelVerificacionImportacion } from './import/panel-verificacion-importacion';
 import { VisorReferencia } from './import/visor-referencia';
 
@@ -3182,6 +3183,7 @@ function CobroInicialSection({
   onNotify: (texto: string, tone?: ToneStatus) => void;
 }): React.JSX.Element {
   const [abierto, setAbierto] = useState<boolean>(false);
+  const [tabCobro, setTabCobro] = useState<'directo' | 'cheques'>('directo');
   const [montoStr, setMontoStr] = useState<string>('');
   const [fechaPago, setFechaPago] = useState<string>(() => getTodayISO());
   const [medio, setMedio] = useState<MedioPagoLedger>('TRANSFERENCIA');
@@ -3240,6 +3242,11 @@ function CobroInicialSection({
           <span className="font-semibold text-[#111111] dark:text-[#F4F4F5] uppercase tracking-wider text-[11px]">
             3. Cobro inicial (Opcional)
           </span>
+          {!abierto && pagos.length === 0 && cheques.length === 0 && (
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              Transferencia, efectivo o cheques
+            </span>
+          )}
           {(pagos.length > 0 || cheques.length > 0) && (
             <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 tabular-nums">
               {pagos.length > 0 ? `${pagos.length} cobro(s) ` : ''}
@@ -3277,7 +3284,25 @@ function CobroInicialSection({
             </div>
           </div>
 
-          <div className="space-y-3 pt-2 border-t border-zinc-200/70 dark:border-[#26262B]">
+          <SegmentedControl<'directo' | 'cheques'>
+            ariaLabel="Medio de cobro inicial"
+            value={tabCobro}
+            onChange={setTabCobro}
+            fullWidth
+            options={[
+              {
+                value: 'directo',
+                label: pagos.length > 0 ? `Transferencia / Efectivo (${pagos.length})` : 'Transferencia / Efectivo'
+              },
+              {
+                value: 'cheques',
+                label: cheques.length > 0 ? `Cheque / ECHEQ (${cheques.length})` : 'Cheque / ECHEQ'
+              }
+            ]}
+          />
+
+          {tabCobro === 'directo' ? (
+          <div className="space-y-3 pt-1">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="font-medium text-zinc-700 dark:text-zinc-300">
                 Transferencias, efectivo u otros medios
@@ -3413,19 +3438,19 @@ function CobroInicialSection({
               </div>
             )}
           </div>
-
-          <div className="pt-2 border-t border-zinc-200/70 dark:border-[#26262B] space-y-2">
-            <span className="block font-medium text-zinc-700 dark:text-zinc-300">
-              Cheques en cartera (combinable)
-            </span>
+          ) : (
+          <div className="pt-1 space-y-2">
             <ChequesEditor
               mode="borrador"
               totalFacturado={totalFacturado}
               montoAbonadoDirecto={directoTotal}
               cheques={cheques}
+              hideSummaryHeader
+              embeddedMode
               onChangeCheques={onChangeCheques}
             />
           </div>
+          )}
         </div>
       )}
     </div>

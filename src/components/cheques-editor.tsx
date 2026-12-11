@@ -31,6 +31,7 @@ import {
 } from '@/lib/finanzas';
 import type { ChequeInput, ChequePedido, TipoCheque } from '@/lib/types';
 import { buildWhatsAppUrl, generarMensajeReclamoChequesWhatsApp } from '@/lib/whatsapp';
+import { SegmentedControl } from './ui/segmented-control';
 
 const BANCOS_ARGENTINA = [
   'Santander',
@@ -55,6 +56,8 @@ interface ChequesEditorBaseProps {
   hideSummaryHeader?: boolean;
   hideEmptyStateWhenZero?: boolean;
   externalOpenMode?: 'single' | 'batch' | null;
+  embeddedMode?: boolean;
+  onCancelEmbedded?: () => void;
 }
 
 export type ChequesEditorProps =
@@ -67,15 +70,15 @@ export type ChequesEditorProps =
       cheques: ChequePedido[];
       busyActionKey?: string | null;
       onAgregarCheques: (cheques: ChequeInput[]) => Promise<boolean>;
-      onActualizarEstadoCheque: (
+      onActualizarEstadoCheque?: (
         chequeId: string,
         accion: 'CONFIRMAR_RECIBIDO' | 'ACREDITAR' | 'REVERTIR_PENDIENTE' | 'RECHAZAR',
         motivoRechazo?: string
       ) => Promise<boolean>;
-      onAcreditarVencidos: () => Promise<boolean>;
+      onAcreditarVencidos?: () => Promise<boolean>;
       onConfirmarTodosRecibidos?: () => Promise<boolean>;
-      onEditarCheque: (chequeId: string, campos: Partial<ChequeInput>) => Promise<boolean>;
-      onEliminarCheque: (chequeId: string) => Promise<boolean>;
+      onEditarCheque?: (chequeId: string, campos: Partial<ChequeInput>) => Promise<boolean>;
+      onEliminarCheque?: (chequeId: string) => Promise<boolean>;
     })
   | (ChequesEditorBaseProps & {
       mode: 'borrador';
@@ -101,7 +104,9 @@ export function ChequesEditor(props: ChequesEditorProps) {
   const datalistId = useId();
 
   // Estados de paneles desplegables (uno solo abierto a la vez para UI silenciosa)
-  const [panelAbierto, setPanelAbierto] = useState<'ninguno' | 'uno' | 'varios'>('ninguno');
+  const [panelAbierto, setPanelAbierto] = useState<'ninguno' | 'uno' | 'varios'>(() =>
+    props.embeddedMode ? 'uno' : 'ninguno'
+  );
   const [confirmVencidosOpen, setConfirmVencidosOpen] = useState(false);
   const [confirmRecibidosOpen, setConfirmRecibidosOpen] = useState(false);
   const [visorCheque, setVisorCheque] = useState<ChequePedido | null>(null);
@@ -253,9 +258,13 @@ export function ChequesEditor(props: ChequesEditorProps) {
       setPreviewCheques(null);
       setPanelAbierto('varios');
     } else if (props.externalOpenMode === null) {
-      setPanelAbierto('ninguno');
+      setPanelAbierto(props.embeddedMode ? 'uno' : 'ninguno');
+    } else if (props.embeddedMode && props.externalOpenMode === undefined) {
+      resetOneRef.current(rest);
+      setPreviewCheques(null);
+      setPanelAbierto('uno');
     }
-  }, [props.externalOpenMode]);
+  }, [props.externalOpenMode, props.embeddedMode]);
 
   const abrirPanelUno = (): void => {
     if (panelAbierto === 'uno') {
@@ -316,14 +325,14 @@ export function ChequesEditor(props: ChequesEditorProps) {
 
     if (props.mode === 'borrador') {
       props.onChangeCheques([...props.cheques, nuevo]);
-      setPanelAbierto('ninguno');
+      setPanelAbierto(props.embeddedMode ? 'uno' : 'ninguno');
       return;
     }
 
     try {
       const ok = await props.onAgregarCheques([nuevo]);
       if (ok) {
-        setPanelAbierto('ninguno');
+        setPanelAbierto(props.embeddedMode ? 'uno' : 'ninguno');
       }
     } catch {
       setOneError('Error de conexión al guardar el cheque. Intentá nuevamente.');
@@ -421,7 +430,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
     if (props.mode === 'borrador') {
       props.onChangeCheques([...props.cheques, ...previewCheques]);
       setPreviewCheques(null);
-      setPanelAbierto('ninguno');
+      setPanelAbierto(props.embeddedMode ? 'varios' : 'ninguno');
       return;
     }
 
@@ -429,7 +438,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
       const ok = await props.onAgregarCheques(previewCheques);
       if (ok) {
         setPreviewCheques(null);
-        setPanelAbierto('ninguno');
+        setPanelAbierto(props.embeddedMode ? 'varios' : 'ninguno');
       }
     } catch {
       setGenError('Error de conexión al cargar los cheques. Intentá nuevamente.');
@@ -449,7 +458,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
   };
 
   const guardarEdicionPedido = async (cheque: ChequePedido): Promise<void> => {
-    if (props.mode !== 'pedido') return;
+    if (props.mode !== 'pedido' || !props.onEditarCheque) return;
     const montoParsed = parseMontoPositivo(editMonto);
     if (cheque.estado !== 'ACREDITADO' && montoParsed <= 0) return;
     const campos: Partial<ChequeInput> = {
@@ -665,7 +674,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
       )}
 
       {/* Botón rápido de acreditación masiva cuando hay cheques al cobro */}
-      {props.mode === 'pedido' && resumenPedido && resumenPedido.cantidadAlCobro > 0 && (
+      {props.mode === 'pedido' && props.onAcreditarVencidos && resumenPedido && resumenPedido.cantidadAlCobro > 0 && (
         <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-500/10 px-3.5 py-2.5">
           {confirmVencidosOpen ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -679,6 +688,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
                   type="button"
                   disabled={isBusy}
                   onClick={async () => {
+                    if (!props.onAcreditarVencidos) return;
                     try {
                       const ok = await props.onAcreditarVencidos();
                       if (ok) setConfirmVencidosOpen(false);
@@ -711,7 +721,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
                 disabled={isBusy}
                 onClick={() => {
                   if (resumenPedido.cantidadAlCobro === 1) {
-                    void props.onAcreditarVencidos();
+                    void props.onAcreditarVencidos?.();
                   } else {
                     setConfirmVencidosOpen(true);
                   }
@@ -985,13 +995,13 @@ export function ChequesEditor(props: ChequesEditorProps) {
                                 Ver comprobante
                               </button>
                             )}
-                            {cheque.estado === 'POR_RECIBIR' && (
+                            {props.onActualizarEstadoCheque && cheque.estado === 'POR_RECIBIR' && (
                               <>
                                 <button
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() =>
-                                    void props.onActualizarEstadoCheque(cheque.id, 'CONFIRMAR_RECIBIDO')
+                                    void props.onActualizarEstadoCheque?.(cheque.id, 'CONFIRMAR_RECIBIDO')
                                   }
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition-colors disabled:opacity-40"
                                 >
@@ -1012,12 +1022,12 @@ export function ChequesEditor(props: ChequesEditorProps) {
                                 </button>
                               </>
                             )}
-                            {cheque.estado === 'PENDIENTE' && (
+                            {props.onActualizarEstadoCheque && cheque.estado === 'PENDIENTE' && (
                               <>
                                 <button
                                   type="button"
                                   disabled={isBusy}
-                                  onClick={() => void props.onActualizarEstadoCheque(cheque.id, 'ACREDITAR')}
+                                  onClick={() => void props.onActualizarEstadoCheque?.(cheque.id, 'ACREDITAR')}
                                   className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-40"
                                 >
                                   Acreditar
@@ -1036,12 +1046,13 @@ export function ChequesEditor(props: ChequesEditorProps) {
                                 </button>
                               </>
                             )}
-                            {(cheque.estado === 'ACREDITADO' || cheque.estado === 'RECHAZADO') && (
+                            {props.onActualizarEstadoCheque &&
+                              (cheque.estado === 'ACREDITADO' || cheque.estado === 'RECHAZADO') && (
                               <button
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() =>
-                                  void props.onActualizarEstadoCheque(cheque.id, 'REVERTIR_PENDIENTE')
+                                  void props.onActualizarEstadoCheque?.(cheque.id, 'REVERTIR_PENDIENTE')
                                 }
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-[#26262B] hover:bg-zinc-50 dark:hover:bg-[#1B1B1F] transition-colors disabled:opacity-40"
                               >
@@ -1049,6 +1060,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
                                 {cheque.estado === 'RECHAZADO' ? 'Reactivar' : 'Revertir'}
                               </button>
                             )}
+                            {props.onEditarCheque && (
                             <button
                               type="button"
                               disabled={isBusy}
@@ -1058,7 +1070,8 @@ export function ChequesEditor(props: ChequesEditorProps) {
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
-                            {cheque.estado !== 'ACREDITADO' && (
+                            )}
+                            {props.onEliminarCheque && cheque.estado !== 'ACREDITADO' && (
                               <button
                                 type="button"
                                 disabled={isBusy}
@@ -1088,6 +1101,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
                               disabled={isBusy || !motivoRechazo.trim()}
                               onClick={async () => {
                                 try {
+                                  if (!props.onActualizarEstadoCheque) return;
                                   const ok = await props.onActualizarEstadoCheque(
                                     cheque.id,
                                     'RECHAZAR',
@@ -1126,6 +1140,7 @@ export function ChequesEditor(props: ChequesEditorProps) {
                                 disabled={isBusy}
                                 onClick={async () => {
                                   try {
+                                    if (!props.onEliminarCheque) return;
                                     const ok = await props.onEliminarCheque(cheque.id);
                                     if (ok) setConfirmandoEliminarIdx(null);
                                   } catch {
@@ -1299,33 +1314,52 @@ export function ChequesEditor(props: ChequesEditorProps) {
       )}
 
       {/* Botonera de alta: 1 cheque o varios cheques */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={abrirPanelUno}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-            panelAbierto === 'uno'
-              ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-              : 'bg-white text-[#111111] border-zinc-200 hover:bg-zinc-50 dark:bg-[#1B1B1F] dark:text-[#F4F4F5] dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
-          }`}
-        >
-          {panelAbierto === 'uno' ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-          Agregar 1 cheque
-        </button>
+      {props.embeddedMode ? (
+        <SegmentedControl<'uno' | 'varios'>
+          ariaLabel="Modo de carga de cheques"
+          value={panelAbierto === 'varios' ? 'varios' : 'uno'}
+          onChange={(modo) => {
+            if (modo === 'uno' && panelAbierto !== 'uno') {
+              abrirPanelUno();
+            } else if (modo === 'varios' && panelAbierto !== 'varios') {
+              abrirPanelVarios();
+            }
+          }}
+          fullWidth
+          options={[
+            { value: 'uno', label: '1 cheque' },
+            { value: 'varios', label: 'Cargar varios cheques' }
+          ]}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={abrirPanelUno}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+              panelAbierto === 'uno'
+                ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
+                : 'bg-white text-[#111111] border-zinc-200 hover:bg-zinc-50 dark:bg-[#1B1B1F] dark:text-[#F4F4F5] dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
+            }`}
+          >
+            {panelAbierto === 'uno' ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+            Agregar 1 cheque
+          </button>
 
-        <button
-          type="button"
-          onClick={abrirPanelVarios}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-            panelAbierto === 'varios'
-              ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
-              : 'bg-white text-[#111111] border-zinc-200 hover:bg-zinc-50 dark:bg-[#1B1B1F] dark:text-[#F4F4F5] dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
-          }`}
-        >
-          {panelAbierto === 'varios' ? <X className="w-3.5 h-3.5" /> : <Layers className="w-3.5 h-3.5" />}
-          Cargar varios cheques
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={abrirPanelVarios}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+              panelAbierto === 'varios'
+                ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
+                : 'bg-white text-[#111111] border-zinc-200 hover:bg-zinc-50 dark:bg-[#1B1B1F] dark:text-[#F4F4F5] dark:border-[#2E2E35] dark:hover:bg-[#24242B]'
+            }`}
+          >
+            {panelAbierto === 'varios' ? <X className="w-3.5 h-3.5" /> : <Layers className="w-3.5 h-3.5" />}
+            Cargar varios cheques
+          </button>
+        </div>
+      )}
 
       {/* Flujo A: "+ Agregar 1 cheque" */}
       {panelAbierto === 'uno' && (
@@ -1490,7 +1524,13 @@ export function ChequesEditor(props: ChequesEditorProps) {
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setPanelAbierto('ninguno')}
+              onClick={() => {
+                if (props.embeddedMode && props.onCancelEmbedded) {
+                  props.onCancelEmbedded();
+                } else {
+                  setPanelAbierto('ninguno');
+                }
+              }}
               className="px-3 py-1.5 rounded-full text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
             >
               Cancelar

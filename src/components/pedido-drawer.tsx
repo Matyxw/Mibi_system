@@ -839,7 +839,7 @@ export function PedidoDrawer({
           className="w-full max-w-[540px] bg-[#F5F5F7] dark:bg-[#09090B] h-full overflow-y-auto border-l border-black/[0.08] dark:border-white/[0.08] shadow-2xl flex flex-col"
         >
           {/* Cabecera fija Apple HIG + Barra uniforme + Tabs */}
-          <div className="sticky top-0 z-20 bg-white/92 dark:bg-[#111114]/92 backdrop-blur-md border-b border-black/[0.06] dark:border-white/[0.08] px-5 pt-4 pb-3 space-y-3">
+          <div className="sticky top-0 z-20 bg-white/90 dark:bg-[#111114]/90 backdrop-blur-md border-b border-black/[0.06] dark:border-white/[0.08] px-5 pt-4 pb-3 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">

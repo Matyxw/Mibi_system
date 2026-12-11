@@ -298,24 +298,15 @@ export function PedidosTable({
             <button
               type="button"
               onClick={() => onOpenDrawer(p.id, 'derivacion')}
-              className="px-2.5 h-7 rounded-[8px] text-[11.5px] font-semibold bg-[#1D1D1F] text-white hover:bg-[#333336] dark:bg-[#F5F5F7] dark:text-[#111114] dark:hover:bg-white transition-colors"
+              className="px-2.5 h-7 rounded-[8px] text-[11.5px] font-medium border border-black/[0.12] dark:border-white/[0.12] bg-transparent text-[#1D1D1F] dark:text-[#D4D4D8] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
             >
               A depósito
             </button>
             <HojaIconButton pedido={p} />
           </>
-        ) : (
-          <div className="inline-flex items-center gap-1 opacity-85 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity">
-            <button
-              type="button"
-              disabled={busyHoja}
-              onClick={() => onExportarHojaDeposito(p)}
-              className="erp-btn-secondary px-2.5 h-7 text-[11.5px] font-medium disabled:opacity-40"
-            >
-              Hoja depósito
-            </button>
-          </div>
-        )}
+        ) : !sinLineas && !faltaDefinir ? (
+          <HojaIconButton pedido={p} />
+        ) : null}
       </>
     );
   };
@@ -518,9 +509,9 @@ export function PedidosTable({
                           <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                             {formatARS(p.totalFacturado)}
                           </div>
-                          <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
-                            {esChequePendiente
-                              ? chequeAlCobro
+                          {esChequePendiente ? (
+                            <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
+                              {chequeAlCobro
                                 ? cantidadAlCobro > 1
                                   ? `${cantidadAlCobro} ch. al cobro`
                                   : diasCheque === 0
@@ -528,15 +519,21 @@ export function PedidosTable({
                                     : `Vencido ${Math.abs(diasCheque ?? 0)}d`
                                 : `${resumenCheques?.cantidadPendientes ?? 1} ch. · próx. ${formatShortDate(
                                     resumenCheques?.proximaFechaAcreditacion ?? p.fechaAcreditacionCheque
-                                  )}`
-                              : hayRechazadoConSaldo
-                                ? 'Cheque rechazado'
-                                : cantPorRecibir > 0 && resumenCheques
-                                  ? `${cantPorRecibir} ch. declarados`
-                                  : p.saldoPendiente > 0.01
-                                    ? `Resta ${formatARSCompacto(p.saldoPendiente)}`
-                                    : 'Saldado'}
-                          </div>
+                                  )}`}
+                            </div>
+                          ) : hayRechazadoConSaldo ? (
+                            <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
+                              Cheque rechazado
+                            </div>
+                          ) : cantPorRecibir > 0 && resumenCheques ? (
+                            <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
+                              {cantPorRecibir} ch. declarados
+                            </div>
+                          ) : p.montoAbonado > 0 && p.saldoPendiente > 0.01 ? (
+                            <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
+                              Resta {formatARSCompacto(p.saldoPendiente)}
+                            </div>
+                          ) : null}
                         </td>
 
                         <td className="px-2 lg:px-3 whitespace-nowrap">
@@ -572,27 +569,31 @@ export function PedidosTable({
                     )}
 
                     <td className="px-2 lg:px-3 whitespace-nowrap">
-                      <div className="flex flex-col items-start gap-0.5">
-                        {faltaDefinir ? (
-                          <StatusPill tone="red">Falta talle</StatusPill>
-                        ) : p.estadoArmado === 'Listo' ? (
-                          <StatusPill tone="green">Listo</StatusPill>
-                        ) : p.estadoArmado === 'En armado' ? (
-                          <StatusPill tone="ink">En armado</StatusPill>
-                        ) : (
-                          <StatusPill tone="neutral">Por armar</StatusPill>
-                        )}
-                        {p.estadoEnvio !== 'Pendiente' ? (
-                          <span className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] pl-0.5">
-                            {p.estadoEnvio}
-                            {p.transporte ? ` · ${p.transporte}` : ''}
-                          </span>
-                        ) : atrasado && !esDeposito ? (
-                          <span className="text-[11px] text-amber-600 dark:text-amber-400 pl-0.5">
-                            Despacho atrasado
-                          </span>
-                        ) : null}
-                      </div>
+                      {p.estadoEnvio === 'Entregado' ? (
+                        <StatusPill tone="green">Entregado</StatusPill>
+                      ) : (
+                        <div className="flex flex-col items-start gap-0.5">
+                          {faltaDefinir ? (
+                            <StatusPill tone="red">Falta talle</StatusPill>
+                          ) : p.estadoArmado === 'Listo' ? (
+                            <StatusPill tone="green">Listo</StatusPill>
+                          ) : p.estadoArmado === 'En armado' ? (
+                            <StatusPill tone="ink">En armado</StatusPill>
+                          ) : (
+                            <StatusPill tone="neutral">Por armar</StatusPill>
+                          )}
+                          {p.estadoEnvio !== 'Pendiente' ? (
+                            <span className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA] pl-0.5">
+                              {p.estadoEnvio}
+                              {p.transporte ? ` · ${p.transporte}` : ''}
+                            </span>
+                          ) : atrasado && !esDeposito ? (
+                            <span className="text-[11px] text-amber-600 dark:text-amber-400 pl-0.5">
+                              Despacho atrasado
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
                     </td>
 
                     <td
@@ -687,7 +688,7 @@ export function PedidosTable({
                       <div className="text-[13.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                         {formatARS(p.totalFacturado)}
                       </div>
-                      {p.saldoPendiente > 0.01 && (
+                      {p.montoAbonado > 0 && p.saldoPendiente > 0.01 && (
                         <div className="text-[11px] text-[#6E6E73] dark:text-[#A1A1AA]">
                           Resta {formatARSCompacto(p.saldoPendiente)}
                         </div>
@@ -714,19 +715,23 @@ export function PedidosTable({
                         {p.estadoPago}
                       </StatusPill>
                     )}
-                    <StatusPill
-                      tone={
-                        p.faltantesVariante > 0
-                          ? 'red'
-                          : p.estadoArmado === 'Listo'
-                            ? 'green'
-                            : p.estadoArmado === 'En armado'
-                              ? 'ink'
-                              : 'neutral'
-                      }
-                    >
-                      {p.faltantesVariante > 0 ? 'Falta talle' : p.estadoArmado}
-                    </StatusPill>
+                    {p.estadoEnvio === 'Entregado' ? (
+                      <StatusPill tone="green">Entregado</StatusPill>
+                    ) : (
+                      <StatusPill
+                        tone={
+                          p.faltantesVariante > 0
+                            ? 'red'
+                            : p.estadoArmado === 'Listo'
+                              ? 'green'
+                              : p.estadoArmado === 'En armado'
+                                ? 'ink'
+                                : 'neutral'
+                        }
+                      >
+                        {p.faltantesVariante > 0 ? 'Falta talle' : p.estadoArmado}
+                      </StatusPill>
+                    )}
                   </div>
 
                   <div className="inline-flex items-center gap-1.5 shrink-0">

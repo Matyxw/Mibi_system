@@ -2577,8 +2577,10 @@ export function ErpShell({
         <CobroRapidoModal
           pedido={cobroRapidoPedido}
           busy={pendingKeys.has(`pago:reg:${cobroRapidoPedido.id}`)}
+          busyCheques={pendingKeys.has(`cheques:add:${cobroRapidoPedido.id}`)}
           onClose={() => setCobroRapidoPedidoId(null)}
           onConfirmar={handleRegistrarPagoPedido}
+          onAgregarCheques={handleAgregarChequesPedido}
         />
       )}
 
