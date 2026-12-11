@@ -69,6 +69,13 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     return NextResponse.next();
   }
 
+  // Endpoint público SRE solo-lectura de salud (sin secretos ni cookies)
+  if (pathname === '/api/health') {
+    const res = NextResponse.next();
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
+  }
+
   // Webhooks externos validan firma criptográfica HMAC en el handler
   if (pathname.startsWith('/api/webhooks/')) {
     const res = NextResponse.next();

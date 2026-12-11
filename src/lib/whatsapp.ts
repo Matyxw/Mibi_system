@@ -1,5 +1,7 @@
 import { CATALOGO_EXTENDIDO_BY_GRUPO } from './catalogo-mibi';
-import { formatARS, formatShortDate } from './finanzas';
+import { formatARS, formatShortDate, toCents } from './finanzas';
+import type { CuentaCorrienteCliente } from './tesoreria';
+import { formatDateAR, getTodayARISO } from './tiempo-ar';
 import type {
   ChequePedido,
   GuiaExpresoRecord,
@@ -154,4 +156,49 @@ export const buildWhatsAppUrl = (telefonoRaw: string, mensaje: string): string |
 
   if (digits.length < 10) return null;
   return `https://wa.me/${digits}?text=${encodeURIComponent(texto)}`;
+};
+
+export const generarMensajeEstadoCuentaWhatsApp = (
+  cuenta: CuentaCorrienteCliente,
+  fechaHoyAR: string = getTodayARISO()
+): string => {
+  const nombre = cuenta.nombreVisible.trim() || 'cliente';
+  const saludo = `¡Hola ${nombre}! Te enviamos el resumen de tu cuenta corriente en Mibi® al ${formatDateAR(fechaHoyAR)}.`;
+
+  const abiertos = cuenta.pedidos.filter(
+    (p) => toCents(p.saldoPendiente) > 0 || toCents(p.deudaSinRespaldo) > 0
+  );
+  const ordenados = [...abiertos].sort((a, b) => a.fechaPedido.localeCompare(b.fechaPedido));
+  const mostrados = ordenados.slice(0, 12);
+
+  const lineas = mostrados.map((p) => {
+    const fecha = formatShortDate(p.fechaPedido);
+    const partes: string[] = [];
+    if (toCents(p.deudaSinRespaldo) > 0) {
+      partes.push(`Saldo sin cubrir: ${formatARS(p.deudaSinRespaldo)}`);
+    }
+    if (toCents(p.montoCheque) > 0) {
+      partes.push(`En cheques: ${formatARS(p.montoCheque)}`);
+    }
+    const detalle = partes.length > 0 ? partes.join(' · ') : `Pendiente: ${formatARS(p.saldoPendiente)}`;
+    return `• Pedido #${p.numeroPedido} (${fecha}) — ${detalle}`;
+  });
+
+  const extraCount = ordenados.length - mostrados.length;
+  if (extraCount > 0) {
+    lineas.push(`• ... y ${extraCount} pedido${extraCount === 1 ? '' : 's'} abierto${extraCount === 1 ? '' : 's'} más.`);
+  }
+
+  const cuerpoPedidos =
+    lineas.length > 0
+      ? `\n\nDetalle de pedidos abiertos:\n${lineas.join('\n')}`
+      : '\n\nNo registrás pedidos con saldo abierto a la fecha.';
+
+  const resumenTotales: string[] = [];
+  if (toCents(cuenta.totalEnChequesPendientes) > 0) {
+    resumenTotales.push(`• Total en cheques en cartera: ${formatARS(cuenta.totalEnChequesPendientes)}`);
+  }
+  resumenTotales.push(`• Saldo neto sin cubrir: ${formatARS(cuenta.totalSinCubrir)}`);
+
+  return `${saludo}${cuerpoPedidos}\n\n${resumenTotales.join('\n')}\n\nMIBI · Ciudad de la Paz 2467, Belgrano, CABA · WhatsApp 11-5606-9384`;
 };

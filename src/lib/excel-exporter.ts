@@ -6,7 +6,22 @@ import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { MIBI_BRAND } from './catalogo-mibi';
 import { limpiarTextoInvisible } from './excel-parser';
-import { esDespachoAtrasado, formatShortDate, getTodayISO, resumirChequesPedido, round2, sortLineasDeterministico } from './finanzas';
+import {
+  esDespachoAtrasado,
+  formatShortDate,
+  getTodayISO,
+  MEDIOS_PAGO_LEDGER_LABELS,
+  resumirChequesPedido,
+  round2,
+  sortLineasDeterministico
+} from './finanzas';
+import {
+  consolidarCuentasCorrientes,
+  construirCarteraGlobalCheques,
+  construirLibroCaja,
+  type BucketChequeGlobal
+} from './tesoreria';
+import { formatDateAR, getTodayARISO } from './tiempo-ar';
 import type {
   CellPrimitive,
   Pedido,
@@ -576,4 +591,210 @@ export const generarBufferTableroMaestro = async (
   XLSX.utils.book_append_sheet(wb, ws, 'PEDIDOS MAYORISTA MIBI');
   const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Uint8Array;
   return { buffer: new Uint8Array(buffer), filename: nombreArchivo };
+};
+
+const LABEL_BUCKET_CHEQUE: Record<BucketChequeGlobal, string> = {
+  AL_COBRO: 'Al cobro',
+  PROX_7D: 'Próx. 7 días',
+  PROX_30D: 'Próx. 30 días',
+  MAS_30D: 'Más de 30 días',
+  POR_RECIBIR: 'Por recibir (Web)',
+  ACREDITADO: 'Acreditado',
+  RECHAZADO: 'Rechazado'
+};
+
+export const generarExcelTesoreria = (
+  pedidos: ReadonlyArray<Pedido>,
+  hoyISO: string = getTodayARISO()
+): Buffer => {
+  const resumenCuentas = consolidarCuentasCorrientes(pedidos, hoyISO);
+  const carteraCheques = construirCarteraGlobalCheques(pedidos, hoyISO);
+  const libroCaja = construirLibroCaja(pedidos, { incluirAnulados: true });
+
+  // Hoja 1 — Cuentas Corrientes
+  const h1Rows: CellPrimitive[][] = [
+    [
+      'Cliente',
+      'Vendedores',
+      'Pedidos Abiertos',
+      'Total Facturado',
+      'Cobrado en Mano',
+      'En Cheques',
+      'Saldo Pendiente',
+      'Sin Cubrir',
+      '0-30 días',
+      '31-60 días',
+      '61-90 días',
+      '+90 días',
+      'Al Cobro (ch.)',
+      'Último Pedido'
+    ],
+    ...resumenCuentas.cuentas.map((c) => [
+      c.nombreVisible,
+      c.vendedores.join(', ') || '—',
+      c.cantidadPedidosAbiertos,
+      round2(c.totalFacturado),
+      round2(c.totalCobrado),
+      round2(c.totalEnChequesPendientes),
+      round2(c.totalSaldoPendiente),
+      round2(c.totalSinCubrir),
+      round2(c.aging.d0a30),
+      round2(c.aging.d31a60),
+      round2(c.aging.d61a90),
+      round2(c.aging.mas90),
+      c.cantidadChequesAlCobro,
+      c.ultimaFechaPedido ? formatDateAR(c.ultimaFechaPedido) : '—'
+    ]),
+    [
+      'TOTAL GENERAL',
+      `${resumenCuentas.cantidadClientesTotal} cuentas (${resumenCuentas.cantidadClientesConDeuda} con deuda)`,
+      resumenCuentas.cuentas.reduce((acc, c) => acc + c.cantidadPedidosAbiertos, 0),
+      round2(resumenCuentas.totalFacturado),
+      round2(resumenCuentas.totalCobrado),
+      round2(resumenCuentas.totalEnChequesPendientes),
+      round2(resumenCuentas.totalSaldoPendiente),
+      round2(resumenCuentas.totalSinCubrir),
+      round2(resumenCuentas.agingGlobal.d0a30),
+      round2(resumenCuentas.agingGlobal.d31a60),
+      round2(resumenCuentas.agingGlobal.d61a90),
+      round2(resumenCuentas.agingGlobal.mas90),
+      resumenCuentas.cuentas.reduce((acc, c) => acc + c.cantidadChequesAlCobro, 0),
+      formatDateAR(hoyISO)
+    ]
+  ];
+  const ws1 = XLSX.utils.aoa_to_sheet(h1Rows);
+  ws1['!cols'] = [
+    { wch: 30 },
+    { wch: 20 },
+    { wch: 15 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 14 }
+  ];
+  aplicarFormatoMoneda(ws1, [3, 4, 5, 6, 7, 8, 9, 10, 11]);
+
+  // Hoja 2 — Cartera de Cheques
+  const h2Rows: CellPrimitive[][] = [
+    [
+      'Estado',
+      'Urgencia',
+      'Fecha Cobro',
+      'Monto',
+      'Tipo',
+      'Banco',
+      'N.º Cheque',
+      'Emisor',
+      'Cliente',
+      'Pedido',
+      'Origen'
+    ],
+    ...carteraCheques.items.map((item) => {
+      const urgencia =
+        item.cheque.estado === 'ACREDITADO'
+          ? 'Acreditado'
+          : item.cheque.estado === 'RECHAZADO'
+            ? 'Rechazado'
+            : item.cheque.estado === 'POR_RECIBIR'
+              ? 'Por recibir'
+              : item.diasParaVencimiento < 0
+                ? `Vencido ${Math.abs(item.diasParaVencimiento)}d`
+                : item.diasParaVencimiento === 0
+                  ? 'Hoy'
+                  : `En ${item.diasParaVencimiento}d`;
+
+      return [
+        LABEL_BUCKET_CHEQUE[item.bucket],
+        urgencia,
+        item.cheque.fechaAcreditacion ? formatDateAR(item.cheque.fechaAcreditacion) : '—',
+        round2(item.cheque.monto),
+        item.cheque.tipo === 'ECHEQ' ? 'ECHEQ' : 'Físico',
+        item.cheque.banco || '—',
+        item.cheque.numeroCheque || '—',
+        item.cheque.emisor || '—',
+        item.cliente,
+        `#${item.numeroPedido}`,
+        item.cheque.origenCarga === 'TIENDA_CLIENTE' ? 'Tienda Web' : 'ERP'
+      ];
+    })
+  ];
+  const ws2 = XLSX.utils.aoa_to_sheet(h2Rows);
+  ws2['!cols'] = [
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 18 },
+    { wch: 10 },
+    { wch: 18 },
+    { wch: 15 },
+    { wch: 24 },
+    { wch: 28 },
+    { wch: 11 },
+    { wch: 12 }
+  ];
+  aplicarFormatoMoneda(ws2, [3]);
+
+  // Hoja 3 — Libro de Caja
+  const h3Rows: CellPrimitive[][] = [
+    [
+      'Fecha Pago',
+      'Cuenta Destino',
+      'Medio',
+      'Monto',
+      'Estado',
+      'Referencia',
+      'Cliente',
+      'Pedido',
+      'Origen',
+      'Registrado Por',
+      'Motivo Anulación'
+    ],
+    ...libroCaja.movimientos.map((mov) => [
+      mov.pago.fechaPago ? formatDateAR(mov.pago.fechaPago) : '—',
+      mov.pago.cuentaDestino,
+      MEDIOS_PAGO_LEDGER_LABELS[mov.pago.medio] ?? mov.pago.medio,
+      round2(mov.pago.monto),
+      mov.pago.estado === 'ANULADO' ? 'Anulado' : 'Acreditado',
+      mov.pago.referencia || '—',
+      mov.cliente,
+      `#${mov.numeroPedido}`,
+      mov.pago.origenCarga === 'TIENDA_WEB'
+        ? 'Tienda Web'
+        : mov.pago.origenCarga === 'MIGRACION'
+          ? 'Migración'
+          : 'ERP',
+      mov.pago.creadoPorNombre || '—',
+      mov.pago.motivoAnulacion || ''
+    ])
+  ];
+  const ws3 = XLSX.utils.aoa_to_sheet(h3Rows);
+  ws3['!cols'] = [
+    { wch: 13 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 18 },
+    { wch: 28 },
+    { wch: 11 },
+    { wch: 12 },
+    { wch: 18 },
+    { wch: 28 }
+  ];
+  aplicarFormatoMoneda(ws3, [3]);
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws1, 'Cuentas Corrientes');
+  XLSX.utils.book_append_sheet(wb, ws2, 'Cartera de Cheques');
+  XLSX.utils.book_append_sheet(wb, ws3, 'Libro de Caja');
+
+  const rawBuffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer | Uint8Array;
+  return Buffer.from(rawBuffer);
 };

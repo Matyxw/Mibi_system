@@ -133,6 +133,52 @@ html.dark {
     break-after: page;
     page-break-after: always;
   }
+
+  /* Portal aislado para Estado de Cuenta Corriente A4 (100% papel blanco inmune a Dark Mode) */
+  body.mibi-printing-estado-cuenta > *:not(.mibi-estado-cuenta-print-root) {
+    display: none !important;
+  }
+
+  html:has(body.mibi-printing-estado-cuenta),
+  body.mibi-printing-estado-cuenta {
+    color-scheme: light !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    overflow: visible !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .mibi-estado-cuenta-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    color-scheme: light !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .mibi-estado-cuenta-print-root thead {
+    display: table-header-group;
+  }
+
+  .mibi-estado-cuenta-print-root tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .mibi-estado-cuenta-print-root .mibi-estado-cuenta-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
 
 @page mibi-guia-a4 {

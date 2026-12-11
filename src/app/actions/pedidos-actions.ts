@@ -17,6 +17,7 @@ import {
   eliminarChequePedidoDal,
   enviarPedidosACuentasDal,
   importarPedidosHistoricosDal,
+  imputarPagoMultiPedidoDal,
   listarPedidosDal,
   marcarPedidoVistoDal,
   patchPedidoDal,
@@ -30,6 +31,7 @@ import {
   type ActualizarArticulosResult,
   type BatchActionInput,
   type EnviarCuentasResult,
+  type ImputacionMultiPedidoResult,
   type PatchPedidoInput
 } from '@/lib/dal/pedidos';
 import { importarPlanillaGeneral } from '@/lib/excel-parser';
@@ -610,4 +612,54 @@ export async function anularPagoPedidoAction(
     anularPagoPedidoDal,
     'No se pudo anular el cobro.'
   );
+}
+
+const ImputarPagoMultiPedidoAsignacionSchema = z.object({
+  pedidoId: z.string().trim().min(1, 'Pedido inválido.').max(80),
+  expectedVersion: z.number().int().min(1, 'Versión esperada inválida.'),
+  monto: z.number().finite().positive('Cada monto a imputar debe ser mayor a $0.').max(500_000_000)
+});
+
+const ImputarPagoMultiPedidoSchema = z
+  .object({
+    clientRequestId: z.string().uuid('Identificador de operación inválido.'),
+    fechaPago: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha de pago inválida.'),
+    medio: z.enum(['TRANSFERENCIA', 'EFECTIVO', 'QR_MODO', 'TARJETA', 'RETENCION_NC']),
+    cuentaDestino: z.enum(['Santander', 'Supervielle', 'Caja Belgrano', 'Otra']),
+    referencia: z.string().trim().max(120).optional(),
+    observaciones: z.string().trim().max(400).optional(),
+    asignaciones: z
+      .array(ImputarPagoMultiPedidoAsignacionSchema)
+      .min(1, 'Seleccioná al menos un pedido para imputar.')
+      .max(30, 'Máximo 30 pedidos por imputación.')
+  })
+  .refine(
+    (data) => {
+      const ids = data.asignaciones.map((a) => a.pedidoId);
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'No se permiten pedidos duplicados dentro del lote de imputación.' }
+  );
+
+export async function imputarPagoMultiPedidoAction(
+  raw: z.infer<typeof ImputarPagoMultiPedidoSchema>
+): Promise<ActionResponse<ImputacionMultiPedidoResult>> {
+  try {
+    const session = await requireAdmin();
+    const parsed = ImputarPagoMultiPedidoSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: parsed.error.issues[0]?.message ?? 'Datos de imputación multi-pedido inválidos.'
+      };
+    }
+    const result = await imputarPagoMultiPedidoDal(parsed.data, session);
+    revalidatePath('/');
+    return { ok: true, data: result };
+  } catch (err) {
+    if (err instanceof ConflictError) {
+      return { ok: false, conflict: true, error: err.message };
+    }
+    return { ok: false, error: toActionError(err, 'No se pudo imputar el cobro multi-pedido.') };
+  }
 }

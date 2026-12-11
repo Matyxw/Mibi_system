@@ -27,6 +27,7 @@ import {
   formatShortDate,
   fromCents,
   getTodayISO,
+  MEDIOS_PAGO_LEDGER_LABELS,
   ordenarChequesPedido,
   ordenarPagosPedido,
   recalcularPedido,
@@ -65,7 +66,10 @@ import {
 import { AuthError, requireAdmin, requireSession } from './auth';
 import { listarProductosCustomDal } from './catalogo';
 import { deleteComprobanteObjectBestEffort } from './cheques-comprobantes';
+import { derivarClientRequestIdItem } from './tesoreria-idempotency';
 import { revalidateCatalogoSafely } from './tienda-catalogo';
+
+export { derivarClientRequestIdItem };
 
 export interface CrearPedidoInput {
   cliente: string;
@@ -2008,7 +2012,6 @@ export const patchPedidoDal = async (
 
   return sanitizePedidoForRole(res, session.rol, session.userId);
 };
-
 export const enviarPedidosACuentasDal = async (
   input: EnviarCuentasInput
 ): Promise<EnviarCuentasResult> => {
@@ -4644,7 +4647,6 @@ export const registrarPagoPedidoDal = async (
 
   return sanitizePedidoForRole(res, session.rol, session.userId);
 };
-
 export const anularPagoPedidoDal = async (
   input: AnularPagoPedidoInput
 ): Promise<Pedido> => {
@@ -4788,4 +4790,403 @@ export const anularPagoPedidoDal = async (
   });
 
   return sanitizePedidoForRole(res, session.rol, session.userId);
+};
+
+export interface ImputacionMultiPedidoAsignacionInput {
+  pedidoId: string;
+  expectedVersion: number;
+  monto: number;
+}
+
+export interface ImputacionMultiPedidoInput {
+  clientRequestId: string;
+  fechaPago: string;
+  medio: MedioPagoLedger;
+  cuentaDestino: CuentaDestinoPago;
+  referencia?: string;
+  observaciones?: string;
+  asignaciones: ImputacionMultiPedidoAsignacionInput[];
+}
+
+export interface ImputacionMultiPedidoResult {
+  pedidosActualizados: Pedido[];
+  totalImputado: number;
+  cantidadPedidos: number;
+  idempotente: boolean;
+}
+
+export const imputarPagoMultiPedidoDal = async (
+  input: ImputacionMultiPedidoInput,
+  sessionOverride?: SessionUser
+): Promise<ImputacionMultiPedidoResult> => {
+  const session = sessionOverride
+    ? (() => {
+        if (sessionOverride.rol !== 'ADMIN') {
+          throw new AuthError('Solo Administración puede imputar cobros en lote.', 403);
+        }
+        return sessionOverride;
+      })()
+    : await requireAdmin();
+
+  if (session.rol !== 'ADMIN') {
+    throw new AuthError('Solo Administración puede imputar cobros en lote.', 403);
+  }
+
+  const baseRequestId = (input.clientRequestId ?? '').trim();
+  if (!baseRequestId) {
+    throw new Error('Identificador de operación inválido.');
+  }
+
+  if (!Array.isArray(input.asignaciones) || input.asignaciones.length < 1 || input.asignaciones.length > 30) {
+    throw new Error('La imputación en lote admite entre 1 y 30 pedidos.');
+  }
+
+  const seenIds = new Set<string>();
+  for (const a of input.asignaciones) {
+    const pid = (a.pedidoId ?? '').trim();
+    if (!pid) {
+      throw new Error('Todos los pedidos de la imputación deben ser válidos.');
+    }
+    if (seenIds.has(pid)) {
+      throw new Error('No se permiten pedidos duplicados en el mismo lote de imputación.');
+    }
+    seenIds.add(pid);
+    if (!Number.isFinite(a.monto) || toCents(a.monto) <= 0) {
+      throw new Error('Todos los montos de imputación deben ser mayores a $0.');
+    }
+  }
+
+  const hoy = getTodayISO();
+  const rolLabel = rolUsuarioToLabel(session.rol);
+  const nowMs = Date.now();
+  const fechaPagoValidada = /^\d{4}-\d{2}-\d{2}$/.test((input.fechaPago ?? '').trim())
+    ? input.fechaPago.trim()
+    : hoy;
+  const medioValidado: MedioPagoLedger = MEDIOS_LEDGER_VALIDOS.has(input.medio)
+    ? input.medio
+    : 'TRANSFERENCIA';
+  const cuentaDefault: CuentaDestinoPago = medioValidado === 'EFECTIVO' ? 'Caja Belgrano' : 'Santander';
+  const cuentaValidada: CuentaDestinoPago = CUENTAS_DESTINO_VALIDAS.has(input.cuentaDestino)
+    ? input.cuentaDestino
+    : cuentaDefault;
+  const refLimpia = (input.referencia ?? '').trim().slice(0, 120);
+  const obsLimpia = (input.observaciones ?? '').trim().slice(0, 300);
+
+  // Ordenamiento determinístico por pedidoId para prevenir deadlocks (40P01) bajo FOR UPDATE
+  const asignacionesOrdenadas = [...input.asignaciones]
+    .map((a) => ({
+      pedidoId: a.pedidoId.trim(),
+      expectedVersion: a.expectedVersion,
+      monto: fromCents(toCents(a.monto))
+    }))
+    .sort((a, b) => a.pedidoId.localeCompare(b.pedidoId));
+
+  const targetIds = asignacionesOrdenadas.map((a) => a.pedidoId);
+  const itemReqIdByPedido = new Map<string, string>(
+    asignacionesOrdenadas.map((a) => [a.pedidoId, derivarClientRequestIdItem(baseRequestId, a.pedidoId)])
+  );
+
+  const prepararActualizacionPedido = (actual: Pedido, montoItem: number, expectedVersion: number, itemReqId: string) => {
+    if (actual.version !== expectedVersion) {
+      throw new ConflictError(
+        `El pedido #${actual.numeroPedido} fue modificado por otro usuario. Actualizá e intentá nuevamente.`
+      );
+    }
+
+    const chequesAcredCents = Array.isArray(actual.cheques)
+      ? actual.cheques.reduce((acc, c) => (c.estado === 'ACREDITADO' ? acc + toCents(c.monto) : acc), 0)
+      : actual.chequeAcreditado
+        ? toCents(actual.montoCheque)
+        : 0;
+    const directoActualCents = toCents(actual.montoAbonadoDirecto ?? 0);
+    const abonadoActualCents = directoActualCents + chequesAcredCents;
+    const chequesPendientesCents = toCents(actual.montoCheque);
+    const totalFacturadoCents = toCents(actual.totalFacturado);
+    const montoCents = toCents(montoItem);
+
+    if (abonadoActualCents + chequesPendientesCents + montoCents > totalFacturadoCents) {
+      throw new Error(
+        `El monto imputado al pedido #${actual.numeroPedido} supera su saldo sin cubrir (${formatARS(actual.deudaSinRespaldo)}).`
+      );
+    }
+
+    const migrationPagos: PagoPedido[] =
+      !Array.isArray(actual.pagos) && directoActualCents > 0
+        ? [
+            normalizarPagoInput(
+              {
+                fechaPago: actual.fechaPedido || hoy,
+                monto: fromCents(directoActualCents),
+                medio: 'TRANSFERENCIA',
+                cuentaDestino: 'Santander',
+                referencia: '',
+                observaciones: 'Saldo previo consolidado'
+              },
+              hoy,
+              actual.createdAt || nowMs,
+              'Migración',
+              'MIGRACION'
+            )
+          ]
+        : [];
+
+    const basePagos: PagoPedido[] = Array.isArray(actual.pagos) ? [...actual.pagos] : [...migrationPagos];
+    const nuevoPago = normalizarPagoInput(
+      {
+        clientRequestId: itemReqId,
+        fechaPago: fechaPagoValidada,
+        monto: montoItem,
+        medio: medioValidado,
+        cuentaDestino: cuentaValidada,
+        referencia: refLimpia,
+        observaciones: obsLimpia
+      },
+      hoy,
+      nowMs,
+      session.nombre,
+      'ERP'
+    );
+
+    const nextPagos = ordenarPagosPedido([nuevoPago, ...basePagos]);
+    const refPart = nuevoPago.referencia ? ` · Ref. ${nuevoPago.referencia}` : '';
+
+    const preliminar = recalcularPedido({
+      ...actual,
+      medioPago: actual.medioPago === 'Sin pagar' ? 'Transferencia / Efectivo' : actual.medioPago,
+      pagos: nextPagos,
+      version: actual.version + 1,
+      updatedAt: nowMs,
+      historial: actual.historial
+    });
+
+    const accion = `Imputó cobro en lote (${MEDIOS_PAGO_LEDGER_LABELS[nuevoPago.medio]} · ${nuevoPago.cuentaDestino}): ${formatARS(nuevoPago.monto)}${refPart} · Saldo pendiente: ${formatARS(preliminar.saldoPendiente)}`;
+
+    const actualizado: Pedido = {
+      ...preliminar,
+      historial: [
+        {
+          fechaHora: formatNowDateTime(),
+          usuario: session.nombre,
+          rol: rolLabel,
+          accion
+        },
+        ...actual.historial
+      ]
+    };
+
+    return { actualizado, nuevoPago, migrationPagos, accion, montoCents };
+  };
+
+  if (isLocalFallbackMode()) {
+    const store = readLocalStore();
+    const indexById = new Map<string, number>();
+    const actualById = new Map<string, Pedido>();
+
+    for (const pid of targetIds) {
+      const idx = store.pedidos.findIndex((p) => p.id === pid && !p.deletedAt);
+      if (idx === -1) {
+        throw new Error('Uno o más pedidos no existen o fueron eliminados.');
+      }
+      indexById.set(pid, idx);
+      const enriched = attachLocalAsignaciones([store.pedidos[idx]!], store.pedidoAsignaciones)[0]!;
+      actualById.set(pid, enriched);
+    }
+
+    // Chequeo de idempotencia del lote antes de validar versiones o mutar
+    let encontradosReqIds = 0;
+    let sumaIdempotenteCents = 0;
+    for (const a of asignacionesOrdenadas) {
+      const ped = actualById.get(a.pedidoId)!;
+      const reqId = itemReqIdByPedido.get(a.pedidoId)!;
+      const matchPago = (ped.pagos ?? []).find((pg) => pg.clientRequestId === reqId);
+      if (matchPago) {
+        encontradosReqIds += 1;
+        sumaIdempotenteCents += toCents(matchPago.monto);
+      }
+    }
+
+    if (encontradosReqIds === asignacionesOrdenadas.length) {
+      const pedidosExistentes = asignacionesOrdenadas.map((a) =>
+        sanitizePedidoForRole(actualById.get(a.pedidoId)!, session.rol, session.userId)
+      );
+      return {
+        pedidosActualizados: pedidosExistentes,
+        totalImputado: fromCents(sumaIdempotenteCents),
+        cantidadPedidos: pedidosExistentes.length,
+        idempotente: true
+      };
+    }
+
+    if (encontradosReqIds > 0) {
+      throw new ConflictError('El identificador de operación ya fue utilizado parcialmente.');
+    }
+
+    // Todo-o-Nada: validar el 100% de las asignaciones antes de mutar el store
+    const staged: Array<{ idx: number; actualizado: Pedido; montoCents: number }> = [];
+    for (const a of asignacionesOrdenadas) {
+      const actual = actualById.get(a.pedidoId)!;
+      const idx = indexById.get(a.pedidoId)!;
+      const reqId = itemReqIdByPedido.get(a.pedidoId)!;
+      const prep = prepararActualizacionPedido(actual, a.monto, a.expectedVersion, reqId);
+      const finalAsig = store.pedidoAsignaciones.filter((asig) => asig.pedidoId === a.pedidoId);
+      staged.push({
+        idx,
+        actualizado: { ...prep.actualizado, asignaciones: finalAsig },
+        montoCents: prep.montoCents
+      });
+    }
+
+    let totalImputadoCents = 0;
+    for (const entry of staged) {
+      store.pedidos[entry.idx] = entry.actualizado;
+      totalImputadoCents += entry.montoCents;
+    }
+    writeLocalStore(store);
+
+    const pedidosActualizados = staged.map((s) =>
+      sanitizePedidoForRole(s.actualizado, session.rol, session.userId)
+    );
+    return {
+      pedidosActualizados,
+      totalImputado: fromCents(totalImputadoCents),
+      cantidadPedidos: pedidosActualizados.length,
+      idempotente: false
+    };
+  }
+
+  const db = getDb();
+  const result = await db.transaction(async (tx) => {
+    const lockedRows = await tx
+      .select()
+      .from(pedidos)
+      .where(and(inArray(pedidos.id, targetIds), isNull(pedidos.deletedAt)))
+      .orderBy(asc(pedidos.id))
+      .for('update');
+
+    if (lockedRows.length !== targetIds.length) {
+      throw new Error('Uno o más pedidos no existen o fueron eliminados.');
+    }
+
+    const reqIds = Array.from(itemReqIdByPedido.values());
+    const existingPagos = await tx
+      .select({
+        pedidoId: pedidoPagos.pedidoId,
+        clientRequestId: pedidoPagos.clientRequestId,
+        monto: pedidoPagos.monto
+      })
+      .from(pedidoPagos)
+      .where(inArray(pedidoPagos.clientRequestId, reqIds));
+
+    if (existingPagos.length === targetIds.length) {
+      const validSubset = existingPagos.every(
+        (ep) => ep.clientRequestId && itemReqIdByPedido.get(ep.pedidoId) === ep.clientRequestId
+      );
+      if (!validSubset) {
+        throw new ConflictError('El identificador de operación ya fue utilizado con otro lote de pedidos.');
+      }
+      const rel = await fetchRelacionesPedidos(tx, targetIds);
+      const mapped = mapDbRowsToPedidos(
+        lockedRows,
+        rel.lineasRows,
+        rel.historialRows,
+        rel.asignacionesRows,
+        rel.chequesRows,
+        rel.pagosRows
+      );
+      const totalExistenteCents = existingPagos.reduce(
+        (acc, row) => acc + toCents(fromNumericString(row.monto)),
+        0
+      );
+      return {
+        pedidosActualizados: mapped,
+        totalImputado: fromCents(totalExistenteCents),
+        cantidadPedidos: mapped.length,
+        idempotente: true
+      };
+    }
+
+    if (existingPagos.length > 0) {
+      throw new ConflictError('El identificador de operación ya fue utilizado parcialmente.');
+    }
+
+    const rel = await fetchRelacionesPedidos(tx, targetIds);
+    const mappedActuales = mapDbRowsToPedidos(
+      lockedRows,
+      rel.lineasRows,
+      rel.historialRows,
+      rel.asignacionesRows,
+      rel.chequesRows,
+      rel.pagosRows
+    );
+    const actualById = new Map<string, Pedido>(mappedActuales.map((p) => [p.id, p]));
+
+    const staged = asignacionesOrdenadas.map((a) => {
+      const actual = actualById.get(a.pedidoId);
+      if (!actual) {
+        throw new Error('Uno o más pedidos no existen o fueron eliminados.');
+      }
+      const reqId = itemReqIdByPedido.get(a.pedidoId)!;
+      return {
+        pedidoId: a.pedidoId,
+        versionEsperada: actual.version,
+        ...prepararActualizacionPedido(actual, a.monto, a.expectedVersion, reqId)
+      };
+    });
+
+    const nowDate = new Date(nowMs);
+    let totalImputadoCents = 0;
+
+    for (const item of staged) {
+      const rowsToInsert = [
+        ...item.migrationPagos.map((mp) => toPagoDbInsertRow(mp, item.pedidoId, session.userId)),
+        toPagoDbInsertRow(item.nuevoPago, item.pedidoId, session.userId)
+      ];
+      await tx.insert(pedidoPagos).values(rowsToInsert);
+
+      const updatedRows = await tx
+        .update(pedidos)
+        .set({
+          medioPago: item.actualizado.medioPago,
+          montoAbonado: toNumericString(item.actualizado.montoAbonado),
+          montoAbonadoDirecto: toNumericString(item.actualizado.montoAbonadoDirecto ?? 0),
+          montoCheque: toNumericString(item.actualizado.montoCheque),
+          chequeAcreditado: item.actualizado.chequeAcreditado,
+          saldoPendiente: toNumericString(item.actualizado.saldoPendiente),
+          deudaSinRespaldo: toNumericString(item.actualizado.deudaSinRespaldo),
+          estadoPago: item.actualizado.estadoPago,
+          version: item.actualizado.version,
+          updatedAt: nowDate
+        })
+        .where(and(eq(pedidos.id, item.pedidoId), eq(pedidos.version, item.versionEsperada)))
+        .returning({ id: pedidos.id });
+
+      if (updatedRows.length === 0) {
+        throw new ConflictError();
+      }
+
+      await tx.insert(pedidoHistorial).values({
+        pedidoId: item.pedidoId,
+        usuarioId: session.userId,
+        usuarioNombre: session.nombre,
+        rol: rolLabel,
+        accion: item.accion
+      });
+
+      totalImputadoCents += item.montoCents;
+    }
+
+    return {
+      pedidosActualizados: staged.map((s) => s.actualizado),
+      totalImputado: fromCents(totalImputadoCents),
+      cantidadPedidos: staged.length,
+      idempotente: false
+    };
+  });
+
+  return {
+    ...result,
+    pedidosActualizados: result.pedidosActualizados.map((p) =>
+      sanitizePedidoForRole(p, session.rol, session.userId)
+    )
+  };
 };

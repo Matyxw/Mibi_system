@@ -27,6 +27,7 @@ import {
   eliminarChequePedidoAction,
   enviarPedidosACuentasAction,
   importarPlanillaAction,
+  imputarPagoMultiPedidoAction,
   listarPedidosAction,
   marcarPedidoVistoAction,
   patchPedidoAction,
@@ -40,7 +41,12 @@ import {
 } from '@/app/actions/pedidos-actions';
 import { listarCuentasAsignablesAction } from '@/app/actions/usuarios-actions';
 import { CATALOGO_EXTENDIDO_MIBI, MIBI_BRAND } from '@/lib/catalogo-mibi';
-import type { EnviarCuentasResult, SyncStatusResult } from '@/lib/dal/pedidos';
+import type {
+  EnviarCuentasResult,
+  ImputacionMultiPedidoInput,
+  ImputacionMultiPedidoResult,
+  SyncStatusResult
+} from '@/lib/dal/pedidos';
 import { aplicarResolucionLinea } from '@/lib/excel-parser';
 import {
   addDaysISO,
@@ -87,6 +93,7 @@ import { GuiaExpresoModal } from './guia-expreso-modal';
 import { crearFormInicial, NuevoPedidoView, type FormNuevoPedidoState } from './nuevo-pedido-view';
 import { PedidoDrawer } from './pedido-drawer';
 import { PedidosTable, type PedidoSortCol } from './pedidos-table';
+import { TesoreriaModal } from './tesoreria/tesoreria-modal';
 import { SegmentedControl } from './ui/segmented-control';
 
 const LS_FILTERS_KEY = 'mibi_erp_filtros_v3';
@@ -167,6 +174,7 @@ export function ErpShell({
   const [modalEquipoAbierto, setModalEquipoAbierto] = useState<boolean>(false);
   const [modalCatalogoAbierto, setModalCatalogoAbierto] = useState<boolean>(false);
   const [modalClientesAbierto, setModalClientesAbierto] = useState<boolean>(false);
+  const [modalTesoreriaAbierto, setModalTesoreriaAbierto] = useState<boolean>(false);
   const [modalGuiaState, setModalGuiaState] = useState<{ open: boolean; pedido: Pedido | null }>({
     open: false,
     pedido: null
@@ -527,6 +535,10 @@ export function ErpShell({
           setModalClientesAbierto(false);
           return;
         }
+        if (modalTesoreriaAbierto) {
+          setModalTesoreriaAbierto(false);
+          return;
+        }
         if (modalCatalogoAbierto) {
           setModalCatalogoAbierto(false);
           return;
@@ -569,7 +581,8 @@ export function ErpShell({
         modalGuiaState.open ||
         modalEquipoAbierto ||
         modalCatalogoAbierto ||
-        modalClientesAbierto;
+        modalClientesAbierto ||
+        modalTesoreriaAbierto;
 
       if (!isEditing && e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
@@ -599,6 +612,21 @@ export function ErpShell({
       ) {
         e.preventDefault();
         setVista('nuevo');
+      }
+
+      if (
+        esAdmin &&
+        !isEditing &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 't' &&
+        !modalActivo &&
+        !drawerPedidoId
+      ) {
+        e.preventDefault();
+        setModalTesoreriaAbierto(true);
+        return;
       }
 
       if (
@@ -681,6 +709,7 @@ export function ErpShell({
     modalEquipoAbierto,
     modalCatalogoAbierto,
     modalClientesAbierto,
+    modalTesoreriaAbierto,
     drawerPedidoId,
     batchPanel,
     selectedIds.size,
@@ -974,38 +1003,51 @@ export function ErpShell({
 
   const handleSelectNavArea = (area: NavAreaActiva): void => {
     if (area === 'pedidos') {
+      setModalTesoreriaAbierto(false);
       setModalClientesAbierto(false);
       setModalCatalogoAbierto(false);
       setModalGuiaState({ open: false, pedido: null });
       setVista('pedidos');
       return;
     }
+    if (area === 'tesoreria' && esAdmin) {
+      setModalClientesAbierto(false);
+      setModalCatalogoAbierto(false);
+      setModalGuiaState({ open: false, pedido: null });
+      setModalTesoreriaAbierto(true);
+      return;
+    }
     if (area === 'guias') {
+      setModalTesoreriaAbierto(false);
       setModalClientesAbierto(false);
       setModalCatalogoAbierto(false);
       setModalGuiaState({ open: true, pedido: null });
       return;
     }
     if (area === 'catalogo' && !esDeposito) {
+      setModalTesoreriaAbierto(false);
       setModalClientesAbierto(false);
       setModalGuiaState({ open: false, pedido: null });
       setModalCatalogoAbierto(true);
       return;
     }
     if (area === 'clientes' && esAdmin) {
+      setModalTesoreriaAbierto(false);
       setModalCatalogoAbierto(false);
       setModalGuiaState({ open: false, pedido: null });
       setModalClientesAbierto(true);
     }
   };
 
-  const activeNavArea: NavAreaActiva = modalClientesAbierto
-    ? 'clientes'
-    : modalCatalogoAbierto
-      ? 'catalogo'
-      : modalGuiaState.open
-        ? 'guias'
-        : 'pedidos';
+  const activeNavArea: NavAreaActiva = modalTesoreriaAbierto
+    ? 'tesoreria'
+    : modalClientesAbierto
+      ? 'clientes'
+      : modalCatalogoAbierto
+        ? 'catalogo'
+        : modalGuiaState.open
+          ? 'guias'
+          : 'pedidos';
 
   const handleOpenDrawer = (id: string, focusTarget: DrawerFocusTarget = null): void => {
     setDrawerPedidoId(id);
@@ -1125,6 +1167,43 @@ export function ErpShell({
         : `${cheques.length} cheques agregados al pedido #${pedido.numeroPedido}.`,
       'No se pudieron cargar los cheques.'
     );
+  };
+
+  const handleImputarPagoMultiPedido = async (
+    input: ImputacionMultiPedidoInput
+  ): Promise<ImputacionMultiPedidoResult | null> => {
+    if (!esAdmin) {
+      notify('Solo Administración puede imputar cobros en lote.', 'amber');
+      return null;
+    }
+    try {
+      const outcome = await withLock('tesoreria:imputar', async () => {
+        const res = await imputarPagoMultiPedidoAction(input);
+        if (!res.ok || !res.data) {
+          if (res.conflict) {
+            setConflictoVersion(true);
+            await refrescarPedidosDesdeServidor();
+          }
+          notify(res.error ?? 'No se pudo imputar el cobro en lote.', 'red');
+          return null;
+        }
+        const resultData = res.data;
+        const byId = new Map<string, Pedido>(
+          resultData.pedidosActualizados.map((p) => [p.id, p])
+        );
+        setConflictoVersion(false);
+        setPedidos((prev) => prev.map((p) => byId.get(p.id) ?? p));
+        notify(
+          `Imputación aplicada en ${resultData.cantidadPedidos} pedido(s): ${formatARS(resultData.totalImputado)}`,
+          'green'
+        );
+        return resultData;
+      });
+      return outcome ?? null;
+    } catch {
+      notify('Error de conexión al imputar el cobro en lote.', 'red');
+      return null;
+    }
   };
 
   const handleActualizarEstadoCheque = async (
@@ -2570,6 +2649,23 @@ export function ErpShell({
         <ClientesModal
           onClose={() => setModalClientesAbierto(false)}
           onNotify={notify}
+        />
+      )}
+
+      {modalTesoreriaAbierto && esAdmin && (
+        <TesoreriaModal
+          pedidos={pedidos}
+          pendingKeys={pendingKeys}
+          copiadoId={copiadoId}
+          onClose={() => setModalTesoreriaAbierto(false)}
+          onNotify={notify}
+          onCopyText={handleCopyText}
+          onAbrirPedido={(pedidoId) => {
+            setModalTesoreriaAbierto(false);
+            handleOpenDrawer(pedidoId);
+          }}
+          onActualizarEstadoCheque={handleActualizarEstadoCheque}
+          onImputarPagoMultiPedido={handleImputarPagoMultiPedido}
         />
       )}
 

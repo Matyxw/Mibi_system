@@ -19,6 +19,7 @@ export function ErpShortcutsModal({ esAdmin, esDeposito, onClose }: ErpShortcuts
     { keys: ['Enter'], label: 'Abrir inspector del pedido enfocado' },
     { keys: ['/'], label: 'Enfocar buscador global (o Ctrl/Cmd + K)' },
     ...(esAdmin ? [{ keys: ['C'], label: 'Cobro rápido sobre el pedido enfocado' }] : []),
+    ...(esAdmin ? [{ keys: ['T'], label: 'Abrir Tesorería (Cuentas, Cheques y Caja)' }] : []),
     { keys: ['G'], label: 'Emitir / ver Guía para Expresos' },
     ...(!esDeposito ? [{ keys: ['N'], label: 'Crear nuevo pedido' }] : []),
     { keys: ['1', '4'], label: 'Cambiar vista operativa rápida' },

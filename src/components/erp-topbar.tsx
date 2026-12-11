@@ -20,7 +20,7 @@ import { MibiLogo } from './mibi-logo';
 import { ThemeToggle } from './theme-toggle';
 import { SegmentedControl, type SegmentedOption } from './ui/segmented-control';
 
-export type NavAreaActiva = 'pedidos' | 'guias' | 'catalogo' | 'clientes';
+export type NavAreaActiva = 'pedidos' | 'tesoreria' | 'guias' | 'catalogo' | 'clientes';
 
 interface ErpTopbarProps {
   session: SessionUser;
@@ -83,11 +83,12 @@ export function ErpTopbar({
         { value: 'guias', label: 'Guías' }
       ];
     }
-    const items: SegmentedOption<NavAreaActiva>[] = [
-      { value: 'pedidos', label: 'Pedidos' },
-      { value: 'guias', label: 'Guías' },
-      { value: 'catalogo', label: 'Catálogo' }
-    ];
+    const items: SegmentedOption<NavAreaActiva>[] = [{ value: 'pedidos', label: 'Pedidos' }];
+    if (esAdmin) {
+      items.push({ value: 'tesoreria', label: 'Tesorería' });
+    }
+    items.push({ value: 'guias', label: 'Guías' });
+    items.push({ value: 'catalogo', label: 'Catálogo' });
     if (esAdmin) {
       items.push({ value: 'clientes', label: 'Clientes' });
     }
